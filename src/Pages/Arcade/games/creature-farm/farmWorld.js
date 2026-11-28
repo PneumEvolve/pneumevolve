@@ -598,13 +598,17 @@ export function farmReducer(w0, a) {
     }
     // ── The Gauntlet ─────────────────────────────────────────────────────────
     // A run started: up to 3 of your grown-ups are away (no farm work) until gauntlet_end.
+    // In co-op the partner sends their own (coop: true) and they join the run that just started.
     case "gauntlet_go": {
-      if (!by || w.gauntlet) return w;
+      if (!by) return w;
+      const joining = a.coop && w.gauntlet && w.gauntlet.by !== by && a.t - w.gauntlet.at < 2 * 60 * 1000;
+      if (a.coop ? !joining : w.gauntlet) return w;      // a co-op join only ever adds to the host's run, never starts one
       const ids = [...new Set(a.cids || [])].filter(id => { const c = w.creatures[id]; return c && canManage(c, by) && !c.away && !c.nest && c.grow == null; }).slice(0, 3);
       if (!ids.length) return w;
       const creatures = { ...w.creatures };
       for (const id of ids) creatures[id] = { ...creatures[id], away: "gauntlet", resting: false };
-      return { ...w, creatures, gauntlet: { at: a.t, cids: ids, by }, log: addLog(w.log, a, `took ${ids.map(id => creatures[id].name).join(", ")} into the Gauntlet`, "info") };
+      const gauntlet = joining ? { ...w.gauntlet, cids: [...w.gauntlet.cids, ...ids].slice(0, 6) } : { at: a.t, cids: ids, by };
+      return { ...w, creatures, gauntlet, log: addLog(w.log, a, `took ${ids.map(id => creatures[id].name).join(", ")} into the Gauntlet`, "info") };
     }
     // A run ended (won, lost or left): the team comes home with Fight practice; coins, Medals and maybe an egg.
     case "gauntlet_end": {

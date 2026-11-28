@@ -3,54 +3,76 @@
 // home with Fight practice, plus coins, Medals and (if you beat it) an egg.
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { C } from "../../../ui";
-import { Shell, btn, bigBtn, Pic, Section } from "../minis/MiniShell";
+import { Shell, btn, bigBtn, Pic, Section, P_COLORS } from "../minis/MiniShell";
+import { useMini } from "../minis/useMini";
+import { makeRoom, roomAct, roomTick, pickLimit, canControl, PICKS_SOLO, PICKS_COOP } from "./gauntletRoom";
 import { SPECIES } from "../species";
 import { canManage } from "../ranch";
 import { RARITY_INFO } from "../eggs";
 import {
-  newRun, FIGHTS, GOOP, REWARDS, MOVES, clone, reach, attackTarget, canMove, moveTo, attack, endTurn, goopStep,
-  finishFight, takeReward, nextFight, bonusProgress, unitAt, memberFromCreature, moveOf,
+  FIGHTS, GOOP, REWARDS, MOVES, clone, reach, attackTarget, canMove, attack,
+  bonusProgress, unitAt, memberFromCreature, moveOf,
   GAUNTLET_COINS, BONUS_COINS, MEDALS_FOR_WIN, MEDAL_SHOP, gauntletEgg,
 } from "./gauntletSim";
 import { drawBoard, tileAt } from "./drawGauntlet";
 
-const STEP_MS = 650;
 const picOf = (m) => ({ species: m.kind || m.species, traits: m.traits && m.traits.hue != null ? m.traits : { hue: SPECIES[m.kind || m.species]?.hue ?? 0, size: 1 } });
 const freshAnim = () => ({ pos: {}, flash: {}, fading: {}, fx: [], seen: 0, busy: false });
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-export default function Gauntlet({ world, W, myId, nameOf = (x) => x, onExit }) {
-  const runRef = useRef(null);
+export default function Gauntlet({ net, host = true, world, W, myId, partnerId, partnerHere = false, nameOf = (x) => x, onExit }) {
+  const worldRef = useRef(world); worldRef.current = world;
+  const partnerRef = useRef(partnerHere); partnerRef.current = partnerHere;
+  const undoRef = useRef([]);                           // host only: states before each move this turn
+  const m = useMini({
+    net, host, prefix: "ga", partnerHere,
+    make: () => makeRoom(),
+    onAct: (st, slot, i) => {
+      const ok = roomAct(st, slot, i, { world: worldRef.current, users: [String(myId), String(partnerId)], undo: undoRef.current, partnerHere: partnerRef.current });
+      if (ok && i.k === "start") W.dispatch({ type: "gauntlet_go", cids: st.players[0].picks });     // the host's creatures leave the farm
+      return ok;
+    },
+    onTick: roomTick,
+    onEnd: (st) => {
+      const r = st.run;
+      if (!r) return;
+      W.dispatch({ type: "gauntlet_end", r: Math.random(), quit: !!st.quit, fightsWon: r.fightsWon, bonuses: r.bonuses, won: r.phase === "won", team: r.team.map(x => ({ cid: x.id, hp: x.hp, down: x.down })) });
+    },
+  });
+  const { st: room, mySlot, act } = m;
   const [, setTick] = useState(0);
   const redraw = useCallback(() => setTick(n => (n + 1) % 1e9), []);
-  const [picks, setPicks] = useState([]);               // lobby: chosen creature ids
   const [sel, setSel] = useState(null);                 // selected creature id
   const [mi, setMi] = useState(0);                      // which of its attacks
   const [look, setLook] = useState(null);               // goop being looked at
   const [previewDir, setPreviewDir] = useState(null);
   const [rewardFor, setRewardFor] = useState(null);     // reward waiting for a creature pick
-  const sent = useRef(false);                           // gauntlet_end already sent
-  const undo = useRef([]);                              // states since the start of this turn
   const canvasRef = useRef(null), layoutRef = useRef(null);
   const anim = useRef(freshAnim());
   const viewRef = useRef({});
+  const fightKey = useRef(null);
+  const roomRef = useRef(room); roomRef.current = room;
+  const pName = cap(nameOf(partnerId));
 
-  const run = runRef.current, st = run?.st;
-  if (typeof window !== "undefined" && window.__ARCADE_DEBUG__) window.__ARCADE_DEBUG__.gauntlet = { run: runRef, layout: layoutRef };
+  const run = room?.run, st = run?.st;
+  // new fight → fresh animation state
+  const key = run ? `${run.seed}:${run.fight}:${run.phase}` : null;
+  if (key !== fightKey.current) { fightKey.current = key; anim.current = freshAnim(); }
+  if (typeof window !== "undefined" && window.__ARCADE_DEBUG__) window.__ARCADE_DEBUG__.gauntlet = { room: roomRef, layout: layoutRef, act };
 
-  // ── tell the farm the run is over (once) ────────────────────────────────────
-  const sendEnd = useCallback((quit) => {
-    const r = runRef.current;
-    if (!r || sent.current) return;
-    sent.current = true;
-    W.dispatch({
-      type: "gauntlet_end", r: Math.random(), quit: !!quit,
-      fightsWon: r.fightsWon, bonuses: r.bonuses, won: r.phase === "won",
-      team: r.team.map(m => ({ cid: m.id, hp: m.hp, down: m.down })),
-    });
-  }, [W]);
-  useEffect(() => { if (run && (run.phase === "won" || run.phase === "lost")) sendEnd(false); });
-  const leave = () => { if (runRef.current && !sent.current) sendEnd(true); onExit(); };
+  // partner: send my own creatures off to the Gauntlet once the run starts (retry until the farm has them)
+  const goTries = useRef(0), goAt = useRef(0), goneIn = useRef(null);
+  useEffect(() => {
+    if (host || !room || room.phase !== "run" || !room.run) return;
+    if (goneIn.current === room.run.seed) return;                      // already on the farm for this run
+    const mine = room.players[1]?.picks || [];
+    if (!mine.length) return;
+    if (mine.every(id => world.gauntlet?.cids?.includes(id))) { goneIn.current = room.run.seed; return; }
+    if (goTries.current >= 6 || Date.now() - goAt.current < 1500) return;
+    goTries.current++; goAt.current = Date.now();
+    W.dispatch({ type: "gauntlet_go", cids: mine, coop: true });
+  });
+  const leave = () => { if (host && room?.phase === "run") act({ k: "quit" }); onExit(); };
 
   // ── animation: positions glide, hits flash, numbers float ───────────────────
   useEffect(() => {
@@ -58,9 +80,10 @@ export default function Gauntlet({ world, W, myId, nameOf = (x) => x, onExit }) 
     const loop = (ms) => {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (ms - last) / 1000); last = ms;
-      const s = runRef.current?.st;
+      const s = roomRef.current?.run?.st;
       if (!s || !canvasRef.current) return;
       const A = anim.current;
+      if (A.seen > s.events.length) A.seen = s.events.length;             // someone pressed undo
       for (; A.seen < s.events.length; A.seen++) {
         const e = s.events[A.seen];
         if (e.k === "hit") { A.flash[e.id] = 0.35; A.fx.push({ k: "num", text: `-${e.n}`, color: e.why === "bump" ? "#ffe066" : "#ff465a", x: e.x, y: e.y, age: 0, life: 1 }); }
@@ -91,141 +114,118 @@ export default function Gauntlet({ world, W, myId, nameOf = (x) => x, onExit }) 
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
   }, []);
-
   useEffect(() => { window.addEventListener("resize", redraw); return () => window.removeEventListener("resize", redraw); }, [redraw]);
 
   // ── selection state for the board ───────────────────────────────────────────
+  const mineToMove = (u) => !!u && canControl(room, mySlot, u.id, partnerHere || !host);
   const selU = st && sel ? st.units.find(u => u.id === sel && u.hp > 0) : null;
   const curMi = selU && (selU.moves || []).length > 1 ? Math.min(mi, selU.moves.length - 1) : 0;
-  const reachable = selU && canMove(st, selU) ? reach(st, selU) : null;
+  const myTurn = st && st.phase === "player";
+  const reachable = selU && myTurn && mineToMove(selU) && canMove(st, selU) ? reach(st, selU) : null;
   // Attack squares. One that wouldn't hit anything is left out when you could walk there instead,
   // so tapping an empty square next to your creature always means "move there".
-  const targets = selU && !selU.acted && st.phase === "player"
+  const targets = selU && !selU.acted && myTurn && mineToMove(selU)
     ? [0, 1, 2, 3].map(d => attackTarget(st, selU, d, curMi)).filter(Boolean)
         .filter(g => unitAt(st, g.x, g.y) || !(reachable || []).some(p => p.x === g.x && p.y === g.y))
     : null;
   const preview = selU && previewDir != null ? (() => { const s = clone(st); attack(s, selU.id, previewDir, curMi); return s; })() : null;
   viewRef.current = { sel, reachable, targets, preview, previewDir };
 
-  // ── actions ─────────────────────────────────────────────────────────────────
-  const snapshot = () => { undo.current.push({ st: clone(run.st), seen: run.st.events.length }); };
-  const doUndo = () => {
-    const last = undo.current.pop();
-    if (!last) return;
-    last.st.events = run.st.events.slice(0, last.seen);    // keep the event log in step so nothing replays
-    run.st = last.st; anim.current.seen = run.st.events.length;
-    for (const u of run.st.units) anim.current.fading[u.id] = 0;
-    setPreviewDir(null); redraw();
-  };
-  const resetTurn = () => { while (undo.current.length) doUndo(); };
   const selectUnit = (id) => { setSel(id); setMi(0); setLook(null); setPreviewDir(null); };
-
   const onTap = (e) => {
-    if (!st || anim.current.busy || st.phase !== "player" || !layoutRef.current) return;
+    if (!st || !myTurn || !layoutRef.current) return;
     const r = canvasRef.current.getBoundingClientRect();
     const { x, y } = tileAt(layoutRef.current, e.clientX - r.left, e.clientY - r.top);
     if (selU && targets) {
       const tg = targets.find(g => g.x === x && g.y === y);
       if (tg) {
-        if (previewDir === tg.dir) { snapshot(); attack(run.st, selU.id, tg.dir, curMi); setPreviewDir(null); setSel(null); redraw(); return; }
+        if (previewDir === tg.dir) { act({ k: "attack", id: selU.id, dir: tg.dir, mi: curMi }); setPreviewDir(null); setSel(null); return; }
         setPreviewDir(tg.dir); return;
       }
     }
     setPreviewDir(null);
-    if (reachable && reachable.some(p => p.x === x && p.y === y)) { snapshot(); moveTo(run.st, selU.id, x, y); redraw(); return; }
+    if (reachable && reachable.some(p => p.x === x && p.y === y)) { act({ k: "move", id: selU.id, x, y }); return; }
     const u = unitAt(st, x, y);
     if (u && u.side === "me") { if (u.id === sel) setSel(null); else selectUnit(u.id); return; }
     if (u && u.side === "goop") { setLook(u.id); setSel(null); return; }
     setSel(null); setLook(null);
   };
-
-  const doEndTurn = () => {
-    if (!st || anim.current.busy || st.phase !== "player") return;
-    setSel(null); setPreviewDir(null); setLook(null);
-    undo.current = [];
-    endTurn(run.st); anim.current.busy = true; redraw();
-    const step = () => {
-      const more = goopStep(run.st);
-      redraw();
-      if (more) setTimeout(step, STEP_MS);
-      else { anim.current.busy = false; redraw(); }
-    };
-    setTimeout(step, 350);
-  };
+  const ready = () => { if (myTurn) { setSel(null); setPreviewDir(null); act({ k: "ready" }); } };
+  const undo = () => { setPreviewDir(null); act({ k: "undo" }); };
 
   useEffect(() => {
     const k = (e) => {
-      if (!runRef.current || runRef.current.phase !== "fight") return;
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); doEndTurn(); }
-      else if (e.key === "z" || e.key === "Z" || e.key === "Backspace") doUndo();
+      if (!roomRef.current?.run || roomRef.current.run.phase !== "fight") return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ready(); }
+      else if (e.key === "z" || e.key === "Z" || e.key === "Backspace") undo();
       else if (e.key === "Escape") { setSel(null); setPreviewDir(null); }
       else if ((e.key === "1" || e.key === "2") && selU && (selU.moves || []).length > 1) { setMi(Number(e.key) - 1); setPreviewDir(null); }
     };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   });
 
-  // ── starting and between fights ─────────────────────────────────────────────
-  const start = () => {
-    const team = picks.map(id => world.creatures[id]).filter(Boolean);
-    if (!team.length) return;
-    W.dispatch({ type: "gauntlet_go", cids: team.map(c => c.id) });
-    runRef.current = newRun(team.map(c => memberFromCreature(c, team.map(t => t.id))));
-    runRef.current.firstWin = !world.gauntletWins;
-    sent.current = false; anim.current = freshAnim(); undo.current = []; setSel(null); redraw();
-  };
-  const afterFight = () => { finishFight(run); undo.current = []; anim.current = freshAnim(); redraw(); };
-  const goNext = () => { nextFight(run); anim.current = freshAnim(); setSel(null); redraw(); };
-  const again = () => { runRef.current = null; sent.current = false; setPicks([]); anim.current = freshAnim(); undo.current = []; setSel(null); redraw(); };
+  if (!room) return <Shell title="The Gauntlet" onLeave={onExit} bg="#16141f"><div style={{ padding: 30, color: C.dim }}>Joining {pName} at the Gauntlet…</div></Shell>;
 
   // ── Lobby ───────────────────────────────────────────────────────────────────
-  if (!run) {
+  if (room.phase === "lobby") {
     const busy = world.gauntlet;
-    const mine = busy && busy.by === String(myId);
+    const mineBusy = busy && busy.by === String(myId);
+    const me = room.players[mySlot] || { picks: [] }, other = room.players[1 - mySlot];
+    const limit = pickLimit(room);
     const list = Object.values(world.creatures || {})
       .filter(c => canManage(c, myId) && !c.away && !c.nest && c.grow == null)
       .sort((a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1) || (a.name || "").localeCompare(b.name || ""));
-    const team = picks.map(id => world.creatures[id]).filter(Boolean);
+    const allPicks = room.players.flatMap(p => (p ? p.picks : []));
+    const team = allPicks.map(id => world.creatures[id]).filter(Boolean);
     const preview = team.map(c => memberFromCreature(c, team.map(t => t.id)));
     const medals = world.medals || 0;
+    const canStart = host && !busy && room.players.every(p => !p || p.picks.length);
     return (
       <Shell title="The Gauntlet" onLeave={onExit} bg="#16141f">
         <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 14, color: C.dim, maxWidth: 700 }}>
-            Puzzle fights on a small board, one turn at a time. The goop show you what they'll do next; block it, dodge it, or push them into each other. <b style={{ color: C.text }}>Pick 3 of your creatures.</b> Their type decides their attack (hybrids get two), higher Fight means more health, and buddies standing side by side push further.
-            They're away from the farm while you play and come home with Fight practice.
+            Puzzle fights on a small board, one turn at a time. The goop show you what they'll do next; block it, dodge it, or push them into each other. Each run is 3 fights picked from {FIGHTS.length}: an easy one, a medium one, then a hard one.
+            <b style={{ color: C.text }}> {room.players[1] ? `Playing together: you each bring ${PICKS_COOP} and move your own.` : `Pick ${PICKS_SOLO} of your creatures.`}</b> Type decides the attack (hybrids get two), Fight adds health, buddies side by side push further. They're away from the farm while you play.
           </div>
           {busy ? (
-            <Section title={mine ? "Your team is still out" : "Someone's already in the Gauntlet"}>
-              <div style={{ fontSize: 13, color: C.dim }}>{mine ? "Looks like a run got cut off (maybe the page reloaded). Bring them home to start a new one." : `${cap(nameOf(busy.by))} has a team in there right now. One run at a time per farm.`}</div>
-              {mine && <button data-bringhome onClick={() => { runRef.current = { fightsWon: 0, bonuses: 0, phase: "lost", team: [] }; sendEnd(true); runRef.current = null; redraw(); }} style={btn(true, { alignSelf: "flex-start" })}>Bring them home</button>}
+            <Section title={mineBusy ? "Your team is still out" : "Someone's already in the Gauntlet"}>
+              <div style={{ fontSize: 13, color: C.dim }}>{mineBusy ? "Looks like a run got cut off (maybe the page reloaded). Bring them home to start a new one." : `${cap(nameOf(busy.by))} has a team in there right now. One run at a time per farm (join them from the signpost!).`}</div>
+              {mineBusy && <button data-bringhome onClick={() => W.dispatch({ type: "gauntlet_end", quit: true, fightsWon: 0, bonuses: 0, won: false, team: [] })} style={btn(true, { alignSelf: "flex-start" })}>Bring them home</button>}
             </Section>
           ) : (
-            <Section title={`Your team · ${team.length}/3`}>
+            <Section title={`Your creatures · ${me.picks.length}/${limit}`}>
               {!list.length && <div style={{ fontSize: 13, color: C.dim }}>None of your grown-ups are free right now.</div>}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {list.map(c => {
-                  const on = picks.includes(c.id), m = memberFromCreature(c, [...picks, c.id]);
+                  const on = me.picks.includes(c.id), taken = !on && allPicks.includes(c.id), full = !on && me.picks.length >= limit;
+                  const mm = memberFromCreature(c, [...allPicks, c.id]);
                   return (
-                    <button key={c.id} data-pick={c.id} onClick={() => setPicks(p => (on ? p.filter(x => x !== c.id) : p.length >= 3 ? p : [...p, c.id]))}
-                      style={btn(on, { padding: 8, width: 220, display: "flex", alignItems: "center", gap: 8, textAlign: "left", opacity: !on && picks.length >= 3 ? 0.5 : 1 })}>
+                    <button key={c.id} data-pick={c.id} disabled={taken} onClick={() => act({ k: "pick", cid: c.id })}
+                      style={btn(on, { padding: 8, width: 220, display: "flex", alignItems: "center", gap: 8, textAlign: "left", opacity: taken || full ? 0.45 : 1 })}>
                       <Pic c={c} size={42} />
                       <span style={{ minWidth: 0 }}>
-                        <span style={{ display: "block", fontWeight: 900, fontSize: 13 }}>{c.name}{c.traits?.rare ? " ★" : ""} <span style={{ fontWeight: 700, opacity: 0.8 }}>Fight {m.fight}</span></span>
-                        <span style={{ display: "block", fontSize: 11, fontWeight: 700, opacity: 0.85 }}>{m.maxHp} health · {m.moves.map(id => MOVES[id].name).join(" + ")}{m.power ? " (purebred: stronger)" : ""}</span>
+                        <span style={{ display: "block", fontWeight: 900, fontSize: 13 }}>{c.name}{c.traits?.rare ? " ★" : ""} <span style={{ fontWeight: 700, opacity: 0.8 }}>Fight {mm.fight}</span></span>
+                        <span style={{ display: "block", fontSize: 11, fontWeight: 700, opacity: 0.85 }}>{mm.maxHp} health · {mm.moves.map(id => MOVES[id].name).join(" + ")}{mm.power ? " (purebred: stronger)" : ""}</span>
                       </span>
                     </button>
                   );
                 })}
               </div>
-              {preview.some(m => m.buddy) && <div style={{ fontSize: 12, color: "#ff8fc4", fontWeight: 700 }}>Buddies on the team: {preview.filter(m => m.buddy).map(m => m.name).join(" & ")}. Side by side, their pushes go 1 further.</div>}
+              {room.players[1] && (
+                <div style={{ fontSize: 12, color: other?.picks.length ? C.good : C.dim, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  {pName} {other?.picks.length ? "is bringing:" : "is picking…"}
+                  {(other?.picks || []).map(id => world.creatures[id]).filter(Boolean).map(c => <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 800, color: P_COLORS[1 - mySlot] }}><Pic c={c} size={26} />{c.name}</span>)}
+                </div>
+              )}
+              {preview.some(x => x.buddy) && <div style={{ fontSize: 12, color: "#ff8fc4", fontWeight: 700 }}>Buddies on the team: {preview.filter(x => x.buddy).map(x => x.name).join(" & ")}. Side by side, their pushes go 1 further.</div>}
             </Section>
           )}
           <Section title="What you can win">
             <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.6 }}>
-              Coins for each fight won ({GAUNTLET_COINS.slice(1).join(" / ")}) + {BONUS_COINS} per bonus goal · a Medal per bonus goal, +{MEDALS_FOR_WIN} for beating all {FIGHTS.length} fights · beat it and get an egg (uncommon; rare with a bonus goal; epic with all {FIGHTS.length}) · Fight practice for everyone who goes.
+              Coins for each fight won ({GAUNTLET_COINS.slice(1).join(" / ")}) + {BONUS_COINS} per bonus goal · a Medal per bonus goal, +{MEDALS_FOR_WIN} for beating all 3 fights · beat it and get an egg (uncommon; rare with a bonus goal; epic with all 3) · Fight practice for everyone who goes.
             </div>
           </Section>
-          <Section title={`Medal Shop · you have ${medals} Medal${medals === 1 ? "" : "s"}`}>
+          <Section title={`Medal Shop · ${medals} Medal${medals === 1 ? "" : "s"} (shared by the farm)`}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {Object.entries(MEDAL_SHOP).map(([k, it]) => (
                 <button key={k} data-shop={k} disabled={medals < it.cost} onClick={() => W.dispatch({ type: "medal_buy", item: k, r: Math.random() })} style={btn(false, { width: 170, padding: 10, textAlign: "left", opacity: medals >= it.cost ? 1 : 0.45 })}>
@@ -237,71 +237,69 @@ export default function Gauntlet({ world, W, myId, nameOf = (x) => x, onExit }) 
           </Section>
         </div>
         <div style={{ display: "flex", gap: 8, padding: 12, borderTop: "1px solid rgba(255,255,255,0.08)", justifyContent: "flex-end", alignItems: "center" }}>
-          <span style={{ fontSize: 12, color: C.dim, flex: 1 }}>{world.gauntletWins ? `Beaten ${world.gauntletWins} time${world.gauntletWins === 1 ? "" : "s"}.` : "Not beaten yet."}</span>
-          <button data-go disabled={!team.length || !!busy} onClick={start} style={bigBtn(!!team.length && !busy)}>Enter the Gauntlet{team.length && team.length < 3 ? ` with ${team.length}` : ""}</button>
+          <span style={{ fontSize: 12, color: C.dim, flex: 1 }}>{!room.players[1] && partnerHere ? `${pName} can join from the signpost.` : ""} {world.gauntletWins ? `Beaten ${world.gauntletWins} time${world.gauntletWins === 1 ? "" : "s"}.` : "Not beaten yet."}</span>
+          {host ? <button data-go disabled={!canStart} onClick={() => act({ k: "start" })} style={bigBtn(canStart)}>Enter the Gauntlet</button>
+            : <span style={{ fontSize: 13, color: C.dim }}>{me.picks.length ? `Waiting for ${pName} to start…` : "Pick your creatures!"}</span>}
         </div>
       </Shell>
     );
   }
 
-  const F = FIGHTS[run.fight];
+  const F = run ? FIGHTS[run.fights[run.fight]] : null;
 
-  if (run.phase === "reward") {
-    const alive = run.team.filter(m => !m.down);
+  if (room.phase === "run" && run.phase === "reward") {
+    const alive = run.team.filter(x => !x.down);
     return (
       <Shell title="The Gauntlet · pick a reward" onLeave={leave} bg="#16141f">
         <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
           <div style={{ fontSize: 22, fontWeight: 900, color: "#ffd65a" }}>Fight {run.fight + 1} won!{run.st.result?.bonus ? " Bonus goal too: pick 2." : ""}</div>
-          <Team team={run.team} />
-          {run.team.some(m => !m.down && m.careHeal) && <div style={{ fontSize: 12, color: "#7fdc8a" }}>Good carers patched themselves up a little.</div>}
-          <div style={{ fontWeight: 800 }}>{run.rewardsLeft} pick{run.rewardsLeft === 1 ? "" : "s"} left</div>
+          <Team team={run.team} mySlot={mySlot} />
+          {run.team.some(x => !x.down && x.careHeal) && <div style={{ fontSize: 12, color: "#7fdc8a" }}>Good carers patched themselves up a little.</div>}
+          <div style={{ fontWeight: 800 }}>{run.rewardsLeft} pick{run.rewardsLeft === 1 ? "" : "s"} left{room.players[1] ? " (either of you can pick)" : ""}</div>
           {rewardFor ? (
             <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
               <div style={{ fontWeight: 800 }}>{REWARDS[rewardFor].name}: which creature?</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{alive.map(m => (
-                <button key={m.id} onClick={() => { takeReward(run, rewardFor, m.id); setRewardFor(null); redraw(); }} style={btn(false, { padding: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 })}>
-                  <Pic c={picOf(m)} size={56} />{m.name}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>{alive.map(x => (
+                <button key={x.id} onClick={() => { act({ k: "reward", key: rewardFor, member: x.id }); setRewardFor(null); }} style={btn(false, { padding: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 })}>
+                  <Pic c={picOf(x)} size={56} />{x.name}
                 </button>))}</div>
               <button onClick={() => setRewardFor(null)} style={btn(false)}>back</button>
             </div>
           ) : run.rewardsLeft > 0 ? (
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
               {Object.entries(REWARDS).map(([k, r]) => (
-                <button key={k} data-reward={k} onClick={() => { if (r.pick) setRewardFor(k); else { takeReward(run, k); redraw(); } }} style={btn(false, { width: 190, padding: 14, textAlign: "left" })}>
+                <button key={k} data-reward={k} onClick={() => { if (r.pick) setRewardFor(k); else act({ k: "reward", key: k }); }} style={btn(false, { width: 190, padding: 14, textAlign: "left" })}>
                   <div style={{ fontWeight: 900, fontSize: 17 }}>{r.name}</div>
                   <div style={{ fontSize: 12, fontWeight: 600, opacity: 0.8, marginTop: 4 }}>{r.desc}</div>
                 </button>
               ))}
             </div>
           ) : (
-            <button data-next onClick={goNext} style={bigBtn(true)}>On to fight {run.fight + 2}: {FIGHTS[run.fight + 1].name}</button>
+            <button data-next onClick={() => { act({ k: "next" }); setSel(null); }} style={bigBtn(true)}>On to fight {run.fight + 2}: {FIGHTS[run.fights[run.fight + 1]].name}</button>
           )}
         </div>
       </Shell>
     );
   }
 
-  if (run.phase === "won" || run.phase === "lost") {
-    const won = run.phase === "won";
-    const coins = GAUNTLET_COINS[run.fightsWon] + BONUS_COINS * run.bonuses;
-    const medals = run.bonuses + (won ? MEDALS_FOR_WIN : 0);
+  if (room.phase === "end") {
+    const won = run?.phase === "won";
+    const coins = run ? GAUNTLET_COINS[run.fightsWon] + BONUS_COINS * run.bonuses : 0;
+    const medals = run ? run.bonuses + (won ? MEDALS_FOR_WIN : 0) : 0;
     const egg = won ? gauntletEgg(run.bonuses, !!run.firstWin) : null;
     return (
       <Shell title="The Gauntlet" onLeave={onExit} bg="#16141f">
         <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", alignItems: "center", gap: 14, textAlign: "center" }}>
-          <div style={{ fontSize: 30, fontWeight: 900, color: won ? "#ffd65a" : C.text }}>{won ? "You beat the Gauntlet!" : `Out in fight ${run.fight + 1}`}</div>
-          {!won && <div style={{ color: C.dim }}>{run.st?.result?.why}</div>}
-          <Team team={run.team} />
+          <div style={{ fontSize: 30, fontWeight: 900, color: won ? "#ffd65a" : C.text }}>{won ? "You beat the Gauntlet!" : room.quit ? "Left the Gauntlet" : `Out in fight ${run.fight + 1}`}</div>
+          {!won && !room.quit && <div style={{ color: C.dim }}>{run.st?.result?.why}</div>}
+          {run && <Team team={run.team} mySlot={mySlot} />}
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "center", fontWeight: 900, fontSize: 16 }}>
             {coins > 0 && <span style={{ color: "#ffd65a" }}>+{coins} coins</span>}
             {medals > 0 && <span style={{ color: "#c9a0ff" }}>+{medals} Medal{medals === 1 ? "" : "s"}</span>}
             {egg && <span style={{ color: RARITY_INFO[egg]?.color || "#fff" }}>a {RARITY_INFO[egg]?.name.toLowerCase()} egg!</span>}
           </div>
-          <div style={{ fontSize: 12, color: C.dim }}>Everyone's home with some Fight practice{run.team.some(m => m.down) ? "; the ones who went down are worn out and need a rest" : ""}.{egg ? " The egg is waiting for a Hatchery." : ""}</div>
-          <div style={{ display: "flex", gap: 10 }}>
-            <button data-again onClick={again} style={bigBtn(true)}>Pick a new team</button>
-            <button onClick={onExit} style={bigBtn(false)}>Back to the farm</button>
-          </div>
+          <div style={{ fontSize: 12, color: C.dim }}>Everyone's home with some Fight practice{run?.team.some(x => x.down) ? "; the ones who went down are worn out and need a rest" : ""}.{egg ? " The egg is waiting for a Hatchery." : ""}</div>
+          <button onClick={onExit} style={bigBtn(true)}>Back to the farm</button>
         </div>
       </Shell>
     );
@@ -311,9 +309,11 @@ export default function Gauntlet({ world, W, myId, nameOf = (x) => x, onExit }) 
   const res = st.result;
   const wide = typeof window === "undefined" || window.innerWidth >= window.innerHeight;
   const lookU = look ? st.units.find(u => u.id === look && u.hp > 0) : null;
-  const busy = anim.current.busy;
+  const busy = st.phase === "goop";
+  const meReady = room.players[mySlot]?.ready, otherReady = room.players[1 - mySlot]?.ready;
+  const coop = !!room.players[1];
   return (
-    <Shell title={`The Gauntlet · ${run.fight + 1}/${FIGHTS.length} ${F.name}`} onLeave={leave} bg="#16141f"
+    <Shell title={`The Gauntlet · ${run.fight + 1}/3 ${F.name}`} onLeave={leave} bg="#16141f"
       right={<span style={{ fontWeight: 900, color: st.turn === st.turns ? "#ff9a8a" : C.text }}>Turn {Math.min(st.turn, st.turns)}/{st.turns}</span>}>
       <div style={{ display: "flex", flex: 1, minHeight: 0, flexDirection: wide ? "row" : "column" }}>
         <div style={{ position: "relative", flex: wide ? "1 1 0" : "0 0 auto", height: wide ? "auto" : "min(100vw, 58vh)", minHeight: 0, minWidth: 0 }}>
@@ -324,31 +324,33 @@ export default function Gauntlet({ world, W, myId, nameOf = (x) => x, onExit }) 
               <div style={{ fontSize: 34, fontWeight: 900, color: res.won ? "#ffd65a" : "#ff8a9a" }}>{res.won ? "Fight won!" : "Fight lost"}</div>
               <div style={{ fontWeight: 700 }}>{res.why}</div>
               {res.won && <div style={{ color: res.bonus ? "#7fdc8a" : C.dim, fontWeight: 800 }}>{res.bonus ? `Bonus: ${F.bonus}` : `Bonus missed: ${F.bonus}`}</div>}
-              <button data-continue onClick={afterFight} style={bigBtn(true)}>{res.won ? "Continue" : "See the run"}</button>
+              <button data-continue onClick={() => act({ k: "continue" })} style={bigBtn(true)}>{res.won ? "Continue" : "See the run"}</button>
             </div>
           )}
         </div>
         <div style={{ flex: wide ? "0 0 min(300px, 42vw)" : "1 1 0", minHeight: 0, padding: wide ? 12 : 10, display: "flex", flexDirection: "column", gap: 10, borderLeft: wide ? "1px solid rgba(255,255,255,0.08)" : "none", borderTop: wide ? "none" : "1px solid rgba(255,255,255,0.08)", overflowY: "auto" }}>
           <div style={{ fontSize: 13 }}><b>Goal:</b> {F.goal}<br /><span style={{ color: "#7fdc8a" }}><b>Bonus:</b> {F.bonus}</span> <span style={{ color: C.dim }}>({bonusProgress(st)})</span></div>
-          {selU ? <UnitCard u={selU} st={st} mi={curMi} setMi={(i) => { setMi(i); setPreviewDir(null); }} previewing={previewDir != null} /> : lookU ? <GoopCard u={lookU} /> : (
+          {selU ? <UnitCard u={selU} mi={curMi} setMi={(i) => { setMi(i); setPreviewDir(null); }} previewing={previewDir != null} yours={mineToMove(selU)} owner={pName} /> : lookU ? <GoopCard u={lookU} /> : (
             <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
-              Tap one of your creatures. <span style={{ color: "#6fd3ff" }}>Blue</span> squares: walk there. <span style={{ color: "#ff9a3c" }}>Orange</span> squares: its attack. Tap an orange square once to see what would happen, again to do it.<br />
-              <span style={{ color: "#ff8a9a" }}>Red arrows</span> are what the goop will do at the end of your turn, in the numbered order. Push a goop and its attack moves with it!
+              Tap one of your creatures{coop ? " (your colour)" : ""}. <span style={{ color: "#6fd3ff" }}>Blue</span> squares: walk there. <span style={{ color: "#ff9a3c" }}>Orange</span> squares: its attack. Tap an orange square once to see what would happen, again to do it.<br />
+              <span style={{ color: "#ff8a9a" }}>Red arrows</span> are what the goop will do at the end of the turn, in the numbered order. Push a goop and its attack moves with it!
             </div>
           )}
-          <Team team={run.team} st={st} onPick={(id) => { if (!busy) selectUnit(id); }} sel={sel} />
+          <Team team={run.team} st={st} mySlot={mySlot} onPick={(id) => { if (!busy) selectUnit(id); }} sel={sel} />
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button data-undo disabled={!undo.current.length || busy} onClick={doUndo} style={btn(false, { opacity: undo.current.length && !busy ? 1 : 0.4 })}>Undo (Z)</button>
-            <button disabled={!undo.current.length || busy} onClick={resetTurn} style={btn(false, { opacity: undo.current.length && !busy ? 1 : 0.4 })}>Reset turn</button>
+            <button data-undo disabled={busy} onClick={undo} style={btn(false, { opacity: busy ? 0.4 : 1 })}>Undo (Z)</button>
           </div>
-          <button data-end disabled={busy || st.phase !== "player"} onClick={doEndTurn} style={bigBtn(!busy && st.phase === "player")}>End turn</button>
+          <button data-end disabled={busy || !myTurn} onClick={ready} style={bigBtn(!busy && myTurn)}>
+            {!coop ? "End turn" : meReady ? `Ready! Waiting for ${pName}…` : `Ready${otherReady ? ` (${pName} is ready)` : ""}`}
+          </button>
+          {coop && <div style={{ fontSize: 11, color: C.dim }}>The goop go when you're both ready. Undo takes back the last move, whoever made it.</div>}
         </div>
       </div>
     </Shell>
   );
 }
 
-function UnitCard({ u, mi, setMi, previewing }) {
+function UnitCard({ u, mi, setMi, previewing, yours = true, owner }) {
   const M = moveOf(u, mi);
   return (
     <div style={{ padding: 10, borderRadius: 12, background: "rgba(255,214,90,0.08)", border: "1px solid rgba(255,214,90,0.3)", display: "flex", flexDirection: "column", gap: 6 }}>
@@ -364,7 +366,7 @@ function UnitCard({ u, mi, setMi, previewing }) {
           {u.moves.map((id, i) => <button key={id} data-move={i} onClick={() => setMi(i)} style={btn(i === mi, { padding: "5px 10px", fontSize: 12 })}>{i + 1}. {MOVES[id].name}</button>)}
         </div>
       )}
-      <div style={{ color: C.dim, fontSize: 12 }}>{u.acted ? "Done this turn." : previewing ? "Tap the white square again to do it." : u.moved ? "Moved. It can still attack." : "Can move, then attack."}</div>
+      <div style={{ color: C.dim, fontSize: 12 }}>{!yours ? `${owner}'s creature: they move it.` : u.acted ? "Done this turn." : previewing ? "Tap the white square again to do it." : u.moved ? "Moved. It can still attack." : "Can move, then attack."}</div>
     </div>
   );
 }
@@ -378,14 +380,14 @@ function GoopCard({ u }) {
     </div>
   );
 }
-function Team({ team, st, onPick, sel }) {
+function Team({ team, st, onPick, sel, mySlot = 0 }) {
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
       {team.map(m => {
         const u = st?.units.find(v => v.id === m.id);
         const hp = u ? u.hp : m.hp, down = m.down || (u && u.hp <= 0);
         return (
-          <button key={m.id} disabled={!onPick || down} onClick={() => onPick?.(m.id)} style={btn(sel === m.id, { padding: 6, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, opacity: down ? 0.35 : 1, minWidth: 74 })}>
+          <button key={m.id} disabled={!onPick || down} onClick={() => onPick?.(m.id)} style={btn(sel === m.id, { padding: 6, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, opacity: down ? 0.35 : 1, minWidth: 74, borderBottom: `3px solid ${P_COLORS[m.slot || 0]}` })}>
             <Pic c={picOf(m)} size={40} />
             <span style={{ fontSize: 11 }}>{m.name}</span>
             <span style={{ fontSize: 11, color: down ? C.bad : "#7fdc8a" }}>{down ? "out" : `${hp}/${m.maxHp}`}{m.bonusDmg ? ` · +${m.bonusDmg}` : ""}{u?.acted ? " · done" : ""}</span>

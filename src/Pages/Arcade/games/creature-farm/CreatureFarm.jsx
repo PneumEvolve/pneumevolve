@@ -69,7 +69,7 @@ const RUNS = [
   { id: "hill", name: "Hill Climb Rally", ready: true, mini: true, group: "Farm games", time: "1 minute", play: "Start engines",
     desc: "Drive a cart over the hills to the finish. Hold gas to go; in the air, gas and brake tip the cart so you land on your wheels. Crash and you're put back a little way. Race each other and the neighbours." },
   { id: "gauntlet", name: "The Gauntlet", ready: true, mini: true, group: "Adventures", time: "10 minutes", play: "Pick a team",
-    desc: "Puzzle fights on a small board, one turn at a time. The goop show what they'll do next: block it, dodge it, or push them into each other. Take 3 of your creatures through 3 fights for coins, Medals, Fight practice and an egg. Spend Medals on eggs and pen spots." },
+    desc: "Co-op puzzle fights on a small board, one turn at a time. The goop show what they'll do next: block it, dodge it, or push them into each other. 3 fights picked from 10 for coins, Medals, Fight practice and an egg. Spend Medals on eggs and pen spots." },
   { id: "stampede", name: "Critter Stampede", ready: true, group: "Adventures",
     desc: "Endless field. Run circles around critters to tame them; every species in your herd gives you an ability (keys 1-7), and your herd can be 10 + your pen spots big. Your herd makes goods as you run, goop drop coins, and the Goop King drops an egg. Bring some critters home too." },
   { id: "wilds", name: "The Wilds", ready: true, group: "Adventures",
@@ -758,7 +758,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       {myRun?.kind === "fair" && (
         <CreatureFair net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
-      {myRun?.kind === "gauntlet" && <Gauntlet world={world} W={W} myId={myId} nameOf={nameOf} onExit={exitRun} />}
+      {myRun?.kind === "gauntlet" && <Gauntlet net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "hill" && (
         <HillClimb net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}

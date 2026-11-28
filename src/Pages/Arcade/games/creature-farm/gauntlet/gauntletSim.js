@@ -1,4 +1,5 @@
 import { typeCounts } from "../eggs";
+import { mulberry } from "../minis/rng";
 // Gauntlet: a turn-based puzzle fight on a 5x5 board (Into the Breach style).
 //
 // Everything is known; nothing is random. Losses come from your own decisions.
@@ -74,52 +75,98 @@ export function memberFromKind(kind, i) {
 
 // ── Fights ────────────────────────────────────────────────────────────────────
 // map rows: . grass, # rock, ~ water, H haystack (must survive in "protect" fights)
-// me: where your creatures start (in team order). goop: [kind, x, y]. spawn: { turn: [[kind, x, y]] }
+// me: where your creatures start (team order; the 4th spot is for co-op teams). goop: [kind, x, y].
+// coopGoop: one more goop when the team has 4 creatures. spawn: { turn: [[kind, x, y]] }
 // cliff: board sides that drop away (pushed off there = gone). Other sides are fences.
+// tier: 1 easy, 2 medium, 3 hard. A run is one fight from each tier, picked at random.
 export const FIGHTS = [
+  // ── tier 1 ──
   {
-    name: "Goop in the Garden", turns: 3, kind: "clear",
+    name: "Goop in the Garden", tier: 1, turns: 3, kind: "clear",
     goal: "Survive 3 turns.", bonus: "Squash every goop.", bonusId: "clearAll",
-    map: [
-      ".....",
-      ".#...",
-      ".....",
-      "...#.",
-      ".....",
-    ],
-    me: [[1, 3], [2, 4], [3, 2]],
-    goop: [["biter", 1, 0], ["biter", 4, 1], ["spitter", 0, 2]],
+    map: [".....", ".#...", ".....", "...#.", "....."],
+    me: [[1, 3], [2, 4], [3, 2], [0, 4]],
+    goop: [["biter", 1, 0], ["biter", 4, 1], ["spitter", 0, 2]], coopGoop: [["biter", 4, 4]],
   },
   {
-    name: "Save the Haystack", turns: 3, kind: "protect",
+    name: "Rocky Path", tier: 1, turns: 3, kind: "clear",
+    goal: "Survive 3 turns.", bonus: "Nobody on your team gets hurt.", bonusId: "noHurt",
+    map: [".#...", "...#.", "#....", "..#..", "....."],
+    me: [[0, 4], [2, 4], [4, 4], [1, 3]],
+    goop: [["biter", 0, 1], ["spitter", 4, 0], ["biter", 3, 2]], coopGoop: [["biter", 4, 2]],
+  },
+  {
+    name: "Morning Dew", tier: 1, turns: 3, kind: "clear",
+    goal: "Survive 3 turns. Mind the puddles: they're deep!", bonus: "Knock a goop into the water.", bonusId: "ringOut1",
+    map: [".....", ".....", "..~..", ".~...", "....."],
+    me: [[0, 4], [4, 4], [2, 4], [0, 3]],
+    goop: [["biter", 1, 0], ["spitter", 4, 1], ["biter", 3, 2]], coopGoop: [["spitter", 0, 0]],
+  },
+  // ── tier 2 ──
+  {
+    name: "Save the Haystack", tier: 2, turns: 3, kind: "protect",
     goal: "Keep the haystack safe for 3 turns.", bonus: "Don't let the haystack get hit at all.", bonusId: "noHay",
-    map: [
-      ".....",
-      ".....",
-      "..H..",
-      ".#...",
-      ".....",
-    ],
-    me: [[2, 3], [1, 2], [3, 2]],
-    goop: [["biter", 0, 0], ["biter", 4, 0], ["spitter", 4, 4]],
+    map: [".....", ".....", "..H..", ".#...", "....."],
+    me: [[2, 3], [1, 2], [3, 2], [3, 3]],
+    goop: [["biter", 0, 0], ["biter", 4, 0], ["spitter", 4, 4]], coopGoop: [["biter", 2, 0]],
     spawn: { 2: [["biter", 0, 4]] },
   },
   {
-    name: "Pond Push", turns: 4, kind: "clear", cliff: ["right"],
+    name: "Two Haystacks", tier: 2, turns: 3, kind: "protect",
+    goal: "Keep BOTH haystacks safe for 3 turns.", bonus: "Neither haystack gets hit.", bonusId: "noHay",
+    map: [".....", ".H...", ".....", "...H.", "....."],
+    me: [[2, 2], [0, 2], [4, 2], [2, 4]],
+    goop: [["biter", 0, 0], ["spitter", 4, 0], ["biter", 4, 4]], coopGoop: [["biter", 2, 0]],
+    spawn: { 2: [["biter", 0, 4]] },
+  },
+  {
+    name: "Spitter Alley", tier: 2, turns: 4, kind: "clear",
+    goal: "Survive 4 turns. Spitters hit from far away: use the rocks!", bonus: "Squash every goop.", bonusId: "clearAll",
+    map: ["..#..", ".....", "#...#", ".....", "..#.."],
+    me: [[0, 4], [1, 3], [3, 3], [4, 4]],
+    goop: [["spitter", 0, 0], ["spitter", 4, 0], ["spitter", 2, 1], ["biter", 1, 1]], coopGoop: [["biter", 1, 0]],
+    spawn: { 2: [["biter", 2, 4]], 3: [["spitter", 3, 1], ["biter", 0, 3]], 4: [["biter", 4, 3]] },
+  },
+  {
+    name: "Cliffside", tier: 2, turns: 4, kind: "clear", cliff: ["top"],
+    goal: "Survive 4 turns. The top edge is a cliff!", bonus: "Ring out 2 goop (cliff or water).", bonusId: "ringOut2",
+    map: [".....", "..#..", ".....", ".~...", "....."],
+    me: [[1, 4], [3, 4], [2, 3], [4, 3]],
+    goop: [["biter", 1, 1], ["biter", 3, 0], ["spitter", 4, 1], ["biter", 0, 0]], coopGoop: [["spitter", 2, 0]],
+    spawn: { 2: [["biter", 2, 0]], 3: [["spitter", 0, 2], ["biter", 4, 0]], 4: [["biter", 1, 0], ["biter", 3, 2]] },
+  },
+  // ── tier 3 ──
+  {
+    name: "Pond Push", tier: 3, turns: 4, kind: "clear", cliff: ["right"],
     goal: "Survive 4 turns. The right edge is a cliff, and the pond is deep!", bonus: "Ring out 2 goop (pond or cliff).", bonusId: "ringOut2",
-    map: [
-      ".....",
-      "..~..",
-      "..~..",
-      ".....",
-      "#....",
-    ],
-    me: [[0, 2], [1, 4], [1, 0]],
-    goop: [["biter", 3, 1], ["biter", 3, 3], ["spitter", 4, 0], ["biter", 4, 4], ["spitter", 0, 4]],
+    map: [".....", "..~..", "..~..", ".....", "#...."],
+    me: [[0, 2], [1, 4], [1, 0], [0, 0]],
+    goop: [["biter", 3, 1], ["biter", 3, 3], ["spitter", 4, 0], ["biter", 4, 4], ["spitter", 0, 4]], coopGoop: [["biter", 2, 3]],
     spawn: { 2: [["biter", 4, 2]], 3: [["biter", 3, 0], ["spitter", 2, 4]] },
   },
+  {
+    name: "The Swarm", tier: 3, turns: 4, kind: "clear",
+    goal: "Survive 4 turns. More goop keep coming!", bonus: "Nobody on your team goes down.", bonusId: "noneDown",
+    map: [".....", ".#...", ".....", "...#.", "....."],
+    me: [[2, 2], [1, 2], [3, 2], [2, 3]],
+    goop: [["biter", 0, 0], ["biter", 4, 4], ["spitter", 4, 0]], coopGoop: [["biter", 2, 4]],
+    spawn: { 2: [["biter", 0, 4], ["spitter", 4, 2]], 3: [["biter", 2, 0], ["biter", 0, 2]], 4: [["biter", 4, 4]] },
+  },
+  {
+    name: "Barn Raid", tier: 3, turns: 4, kind: "protect", cliff: ["right"],
+    goal: "Keep the haystack safe for 4 turns. The right edge is a cliff!", bonus: "Push a goop off the cliff.", bonusId: "ringOut1",
+    map: ["#....", ".....", ".H...", ".....", "....#"],
+    me: [[2, 2], [1, 3], [1, 1], [0, 2]],
+    goop: [["biter", 3, 1], ["biter", 3, 3], ["spitter", 4, 0]], coopGoop: [["biter", 0, 4]],
+    spawn: { 2: [["biter", 4, 2]], 3: [["spitter", 3, 4], ["biter", 2, 0]] },
+  },
 ];
-
+export const RUN_LENGTH = 3;
+// One fight from each tier, in order, picked with the run's seed.
+export function pickFights(seed) {
+  const r = mulberry(seed);
+  return [1, 2, 3].map(t => { const ids = FIGHTS.map((f, i) => (f.tier === t ? i : -1)).filter(i => i >= 0); return ids[Math.floor(r() * ids.length)]; });
+}
 export const REWARDS = {
   heal:   { name: "Picnic", desc: "Every creature heals 2." },
   tough:  { name: "Tougher", desc: "One creature gets +1 max health (and heals 1).", pick: true },
@@ -128,13 +175,13 @@ export const REWARDS = {
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
 // team: member objects (memberFromCreature) or species names (test team).
-export function newRun(team = ["pebblet", "fluffwing", "emberpup"]) {
+export function newRun(team = ["pebblet", "fluffwing", "emberpup"], seed = Math.floor(Math.random() * 1e9), fights = null) {
   const run = {
-    phase: "fight", fight: 0,
+    phase: "fight", fight: 0, seed, fights: fights || pickFights(seed),
     team: team.map((m, i) => (typeof m === "string" ? memberFromKind(m, i) : { ...m })),
     bonuses: 0, rewardsLeft: 0, fightsWon: 0,
   };
-  run.st = startFight(run, 0);
+  run.st = startFight(run, run.fights[0]);
   return run;
 }
 
@@ -144,16 +191,18 @@ export function startFight(run, idx) {
   const st = {
     fight: idx, turn: 1, turns: F.turns, kind: F.kind, cliff: F.cliff || [], phase: "player",
     tiles: tiles.map(r => r.map(c => (c === "#" ? "rock" : c === "~" ? "water" : "grass"))),
-    units: [], nextId: 1, spawns: [], events: [], stats: { ringOuts: 0, hayHit: 0, kills: 0 }, result: null,
+    units: [], nextId: 1, spawns: [], events: [], stats: { ringOuts: 0, hayHit: 0, kills: 0, hurtMe: 0, downMe: 0 }, result: null,
   };
   // haystack is an object (has health, blocks, can be pushed)
-  F.map.forEach((row, y) => row.split("").forEach((c, x) => { if (c === "H") st.units.push({ id: "hay", side: "obj", kind: "hay", x, y, hp: 3, maxHp: 3 }); }));
+  let hays = 0;
+  F.map.forEach((row, y) => row.split("").forEach((c, x) => { if (c === "H") st.units.push({ id: "hay" + hays++, side: "obj", kind: "hay", x, y, hp: 3, maxHp: 3 }); }));
   run.team.forEach((m, i) => {
     if (m.down) return;
-    const [x, y] = F.me[i];
+    const [x, y] = F.me[i] || F.me[F.me.length - 1];
     st.units.push({ id: m.id, side: "me", kind: m.kind, name: m.name, traits: m.traits, x, y, hp: m.hp, maxHp: m.maxHp, bonusDmg: m.bonusDmg, moves: m.moves, power: m.power || 0, buddy: m.buddy, moved: false, acted: false });
   });
   for (const [kind, x, y] of F.goop) addGoop(st, kind, x, y);
+  if (run.team.length > 3) for (const [kind, x, y] of F.coopGoop || []) if (!unitAt(st, x, y)) addGoop(st, kind, x, y);
   planSpawns(st, F);
   for (const g of goops(st)) planGoop(st, g, true);
   return st;
@@ -234,14 +283,16 @@ export function attackTarget(st, u, dir, mi = 0) {
 function hurt(st, u, n, why) {
   if (!u || u.hp <= 0 || n <= 0) return;
   u.hp -= n;
-  if (u.id === "hay") st.stats.hayHit += n;
+  if (u.kind === "hay") st.stats.hayHit += n;
+  if (u.side === "me") st.stats.hurtMe += n;
   st.events.push({ k: "hit", id: u.id, n, x: u.x, y: u.y, why });
-  if (u.hp <= 0) { u.hp = 0; st.events.push({ k: "down", id: u.id, x: u.x, y: u.y }); if (u.side === "goop") st.stats.kills++; }
+  if (u.hp <= 0) { u.hp = 0; st.events.push({ k: "down", id: u.id, x: u.x, y: u.y }); if (u.side === "goop") st.stats.kills++; if (u.side === "me") st.stats.downMe++; }
 }
 function ringOut(st, u, x, y, how) {
   u.x = x; u.y = y; u.hp = 0; u.gone = how;
   st.events.push({ k: "ringout", id: u.id, x, y, how });
   if (u.side === "goop") { st.stats.ringOuts++; st.stats.kills++; }
+  if (u.side === "me") st.stats.downMe++;
 }
 export function push(st, u, dir, n = 1) {
   const [dx, dy] = DIRS[dir];
@@ -375,7 +426,7 @@ function planGoop(st, g, first) {
       if (!t || t.empty) continue;
       const v = unitAt(st, t.x, t.y);
       if (!v || v === g) continue;
-      let score = v.side === "me" ? 10 + (v.hp <= GOOP[g.kind].dmg ? 3 : 0) : v.id === "hay" ? 9 : -8;
+      let score = v.side === "me" ? 10 + (v.hp <= GOOP[g.kind].dmg ? 3 : 0) : v.kind === "hay" ? 9 : -8;
       score -= p.d * 0.1;
       // tie-break: prefer standing nearer the middle, then the lower spot index (fixed order, no randomness)
       score -= (Math.abs(p.x - 2) + Math.abs(p.y - 2)) * 0.01;
@@ -388,7 +439,7 @@ function planGoop(st, g, first) {
     g.intent = best.dir;
   } else {
     // nothing to hit: shuffle toward the nearest creature
-    const targets = [...mine(st), ...st.units.filter(u => u.id === "hay" && u.hp > 0)];
+    const targets = [...mine(st), ...st.units.filter(u => u.kind === "hay" && u.hp > 0)];
     let step = null;
     for (const p of spots) { const dist = Math.min(...targets.map(t => Math.abs(t.x - p.x) + Math.abs(t.y - p.y))); if (!step || dist < step.dist) step = { ...p, dist }; }
     if (step && (step.x !== g.x || step.y !== g.y)) { g.x = step.x; g.y = step.y; st.events.push({ k: "slide", id: g.id, x: g.x, y: g.y, walk: true }); }
@@ -399,9 +450,9 @@ function planGoop(st, g, first) {
 // ── Winning and losing ────────────────────────────────────────────────────────
 function checkEnd(st, timeUp) {
   if (st.result) return true;
-  const hay = st.units.find(u => u.id === "hay");
+  const squashed = st.units.some(u => u.kind === "hay" && u.hp <= 0);
   if (!mine(st).length) { st.result = { won: false, why: "Everyone's down." }; }
-  else if (st.kind === "protect" && hay && hay.hp <= 0) { st.result = { won: false, why: "The haystack got squashed." }; }
+  else if (st.kind === "protect" && squashed) { st.result = { won: false, why: "A haystack got squashed." }; }
   else if (!goops(st).length && !st.spawns.length && !hasLaterSpawns(st)) { st.result = { won: true, why: "All the goop are gone!" }; }
   else if (timeUp) { st.result = { won: true, why: "You held them off!" }; }
   if (st.result) { st.phase = "done"; st.result.bonus = bonusMet(st); }
@@ -413,6 +464,9 @@ export function bonusMet(st) {
   if (id === "clearAll") return !goops(st).length;
   if (id === "noHay") return st.stats.hayHit === 0;
   if (id === "ringOut2") return st.stats.ringOuts >= 2;
+  if (id === "ringOut1") return st.stats.ringOuts >= 1;
+  if (id === "noHurt") return st.stats.hurtMe === 0;
+  if (id === "noneDown") return st.stats.downMe === 0;
   return false;
 }
 export function bonusProgress(st) {
@@ -420,6 +474,9 @@ export function bonusProgress(st) {
   if (id === "clearAll") return `${st.stats.kills} squashed, ${goops(st).length} left`;
   if (id === "noHay") return st.stats.hayHit ? "the haystack got hit" : "not a scratch so far";
   if (id === "ringOut2") return `${st.stats.ringOuts}/2 rung out`;
+  if (id === "ringOut1") return st.stats.ringOuts ? "done!" : "not yet";
+  if (id === "noHurt") return st.stats.hurtMe ? "someone got hurt" : "no scratches so far";
+  if (id === "noneDown") return st.stats.downMe ? "someone went down" : "everyone's standing";
   return "";
 }
 
@@ -438,7 +495,7 @@ export function finishFight(run) {
   run.fightsWon++;
   if (st.result.bonus) run.bonuses++;
   for (const m of run.team) if (!m.down && m.careHeal) m.hp = Math.min(m.maxHp, m.hp + m.careHeal);   // good carers patch themselves up
-  if (run.fight >= FIGHTS.length - 1) { run.phase = "won"; return true; }
+  if (run.fight >= run.fights.length - 1) { run.phase = "won"; return true; }
   run.phase = "reward"; run.rewardsLeft = st.result.bonus ? 2 : 1;
   return true;
 }
@@ -457,7 +514,7 @@ export function takeReward(run, key, memberId) {
 export function nextFight(run) {
   if (run.phase !== "reward") return false;
   run.fight++; run.phase = "fight"; run.rewardsLeft = 0;
-  run.st = startFight(run, run.fight);
+  run.st = startFight(run, run.fights[run.fight]);
   return true;
 }
 export function retryFight(run) {
