@@ -5,6 +5,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { C } from "../../../ui";
 import { Shell, btn, bigBtn, Pic, Section, P_COLORS } from "../minis/MiniShell";
 import { useMini } from "../minis/useMini";
+import TeamPicker from "../minis/TeamPicker";
+import { typeCounts } from "../eggs";
 import { makeRoom, roomAct, roomTick, pickLimit, canControl, PICKS_SOLO, PICKS_COOP } from "./gauntletRoom";
 import { SPECIES } from "../species";
 import { canManage } from "../ranch";
@@ -193,24 +195,13 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
               {mineBusy && <button data-bringhome onClick={() => W.dispatch({ type: "gauntlet_end", quit: true, fightsWon: 0, bonuses: 0, won: false, team: [] })} style={btn(true, { alignSelf: "flex-start" })}>Bring them home</button>}
             </Section>
           ) : (
-            <Section title={`Your creatures · ${me.picks.length}/${limit}`}>
+            <Section title="Your creatures">
               {!list.length && <div style={{ fontSize: 13, color: C.dim }}>None of your grown-ups are free right now.</div>}
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {list.map(c => {
-                  const on = me.picks.includes(c.id), taken = !on && allPicks.includes(c.id), full = !on && me.picks.length >= limit;
-                  const mm = memberFromCreature(c, [...allPicks, c.id]);
-                  return (
-                    <button key={c.id} data-pick={c.id} disabled={taken} onClick={() => act({ k: "pick", cid: c.id })}
-                      style={btn(on, { padding: 8, width: 220, display: "flex", alignItems: "center", gap: 8, textAlign: "left", opacity: taken || full ? 0.45 : 1 })}>
-                      <Pic c={c} size={42} />
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: "block", fontWeight: 900, fontSize: 13 }}>{c.name}{c.traits?.rare ? " ★" : ""} <span style={{ fontWeight: 700, opacity: 0.8 }}>Fight {mm.fight}</span></span>
-                        <span style={{ display: "block", fontSize: 11, fontWeight: 700, opacity: 0.85 }}>{mm.maxHp} health · {mm.moves.map(id => MOVES[id].name).join(" + ")}{mm.power ? " (purebred: stronger)" : ""}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              {list.length > 0 && (
+                <TeamPicker n={limit} picks={me.picks} list={list} taken={allPicks.filter(id => !me.picks.includes(id))}
+                  onSet={(ids) => act({ k: "setpicks", ids })} best={() => gauntletBest(list.filter(c => !allPicks.includes(c.id) || me.picks.includes(c.id)), limit)}
+                  sub={(c) => { const mm = memberFromCreature(c, [...allPicks, c.id]); return `Fight ${mm.fight} · ${mm.maxHp} health · ${mm.moves.map(id => MOVES[id].name).join(" + ")}`; }} />
+              )}
               {room.players[1] && (
                 <div style={{ fontSize: 12, color: other?.picks.length ? C.good : C.dim, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   {pName} {other?.picks.length ? "is bringing:" : "is picking…"}
@@ -348,6 +339,18 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
       </div>
     </Shell>
   );
+}
+
+// "Pick best team" for the Gauntlet: highest Fight first, but try not to double up on the same
+// attack (a mix of pushes, pulls and roots solves more boards), and keep buddies together.
+function gauntletBest(list, n) {
+  const by = [...list].sort((a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1) || (typeCounts(b).length - typeCounts(a).length));
+  const out = [], moves = new Set();
+  for (const c of by) { if (out.length >= n) break; const mv = memberFromCreature(c).moves; if (!mv.some(m => moves.has(m))) { out.push(c); mv.forEach(m => moves.add(m)); } }
+  for (const c of by) if (out.length < n && !out.includes(c)) out.push(c);
+  const bud = out.find(c => c.buddy && !out.some(o => o.id === c.buddy) && list.some(l => l.id === c.buddy));
+  if (bud && out.length === n && n > 1) { const mate = list.find(l => l.id === bud.buddy); const weakest = out.filter(c => c !== bud).at(-1); out[out.indexOf(weakest)] = mate; }
+  return out.map(c => c.id);
 }
 
 function UnitCard({ u, mi, setMi, previewing, yours = true, owner }) {

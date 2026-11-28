@@ -5,6 +5,7 @@ import { useMini } from "../minis/useMini";
 import { Shell, btn, bigBtn, Section, Pic, CreaturePick, Ribbon, P_COLORS } from "../minis/MiniShell";
 import {
   MAPS, makeTerrain, makeCoins, newCart, stepCart, cartStats, newHill, hillAct, hillTick, npcX, DT, COUNTDOWN, RACE_MAX, CART_TRAIT,
+  cartStats as rankCart,
 } from "./hillSim";
 import { drawHill, drawProgress, makeCamera, moveCamera } from "./drawHill";
 
@@ -40,7 +41,7 @@ export default function HillClimb({ net, host, world, W, myId, partnerId, partne
           </div>
           <Section title="Pick your driver">
             <CreaturePick world={world} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
-              sub={(c) => `Cart: ${CART_TRAIT[c.species] || ""}`} />
+              sub={(c) => `Cart: ${CART_TRAIT[c.species] || ""}`} rank={(c) => { const s = rankCart(c); return s.vmax + (s.engine / s.mass) * 0.5 + s.grip * 30; }} />
           </Section>
           <Section title={`Track · ${M.name}`}>
             <div style={{ fontSize: 13, color: C.dim }}>{M.desc} {world.hillBest?.[st.map] ? `Your best: ${world.hillBest[st.map].toFixed(1)}s.` : ""}</div>

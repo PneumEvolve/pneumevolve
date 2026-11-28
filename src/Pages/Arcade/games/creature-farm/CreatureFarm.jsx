@@ -43,8 +43,9 @@ import {
 } from "./drawFarm";
 import StampedeRun from "./stampede/StampedeRun";
 import { RARITY_INFO, eggPreview, canAfford, typeLabel, comboKey, roomForBaby } from "./eggs";
-import { ItemIcon, EggIcon } from "./RanchPanel";
+import { ItemIcon, EggIcon, clock as fmtClock } from "./RanchPanel";
 import { Postcard } from "./expeditions/ExpeditionsTab";
+import ExpeditionWatch from "./expeditions/ExpeditionWatch";
 import StickerBook, { StickerBadge } from "./StickerBook";
 import { suggestPair, newStickerChance, isNewSticker } from "./stickers";
 import WildsRun from "./wilds/WildsRun";
@@ -72,7 +73,7 @@ const RUNS = [
   { id: "gauntlet", name: "The Gauntlet", ready: true, mini: true, group: "Adventures", time: "10 minutes", play: "Pick a team",
     desc: "Co-op puzzle fights on a small board, one turn at a time. The goop show what they'll do next: block it, dodge it, or push them into each other. 3 fights picked from 10 for coins, Medals, Fight practice and an egg. Spend Medals on eggs and pen spots." },
   { id: "expeditions", name: "Expeditions", ready: true, group: "Adventures",
-    desc: "Send a team of 3 off exploring for 20 minutes, an hour or overnight while you do other things. Pick the zone, how long and how deep. They bring back goods, materials that teach Gauntlet moves, skill practice and sometimes rare eggs, plus a postcard." },
+    desc: "Send up to 4 fighters and a hauler off into the wilds with food. They fight goop on their own for as long as the food lasts; the hauler walks the loot home and brings more food back. Push deeper for better loot, or hold for a steady run. Watch any time and fire their abilities yourself." },
   { id: "stampede", name: "Critter Stampede", ready: true, group: "Adventures",
     desc: "Endless field. Run circles around critters to tame them; every species in your herd gives you an ability (keys 1-7), and your herd can be 10 + your pen spots big. Your herd makes goods as you run, goop drop coins, and the Goop King drops an egg. Bring some critters home too." },
   { id: "wilds", name: "The Wilds", ready: true, group: "Adventures",
@@ -124,7 +125,8 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
   const [board,     setBoard]     = useState(false);   // run board open
   const [book,      setBook]      = useState(false);   // Sticker Book open (walk mode)
   const [eggPick,   setEggPick]   = useState(null);    // hatchery id: the big "who makes an egg?" picker (walk mode)
-  const [party,     setParty]     = useState(null);    // a baby that just hatched: the big celebration
+  const [party,     setParty]     = useState(null);
+  const [watchExp,  setWatchExp]  = useState(null);    // expedition being watched (full screen)    // a baby that just hatched: the big celebration
   const overlayOpen = useRef(false);
   overlayOpen.current = !!(eggPick || party || book);              // the action key does nothing behind these
   const [myRun,     setMyRun]     = useState(null);    // { kind, host } while I'm on a run
@@ -132,7 +134,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
 
   // Everything the loop/handlers need, always fresh.
   const live = useRef({});
-  live.current = { W, world: W.world, myId, partnerId, seed, solo, net, colorOf, nameOf, role, inRun: !!myRun, myRun, partnerRun, manager };
+  live.current = { W, world: W.world, myId, partnerId, seed, solo, net, colorOf, nameOf, role, inRun: !!myRun || !!watchExp, myRun, partnerRun, manager };
 
   const canvasRef = useRef(null);
   const keysRef   = useRef({});
@@ -718,6 +720,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
           onClose={() => { setRoster(false); setReportSeen(readSeen()); }}
           onSwitchMode={() => setMode(manager ? "walk" : "manage")}
           onFollow={(cid) => W.dispatch({ type: "follow", cid })}
+          onWatchExpedition={(id) => { setWatchExp(id); setRoster(false); }}
           reportKey={reportKey} />
       )}
 
@@ -745,7 +748,12 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         <HatchParty c={world.creatures[party]} world={world} mine={world.creatures[party].owner === myId}
           onName={(name) => name && W.dispatch({ type: "rename", cid: party, name })} onClose={() => setParty(null)} />
       )}
-      {!myRun && !board && !party && world && (() => {
+      {watchExp && world && !myRun && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 70, display: "flex", flexDirection: "column" }}>
+          <ExpeditionWatch world={world} W={W} myId={myId} expId={watchExp} nameOf={nameOf} ui={{ ItemIcon, EggIcon, clock: fmtClock }} onExit={() => setWatchExp(null)} />
+        </div>
+      )}
+      {!myRun && !board && !party && !watchExp && world && (() => {
         const pc = (world.postcards || []).find(p => p.by === String(myId));
         return pc ? <Postcard key={pc.id} pc={pc} world={world} ui={{ ItemIcon, EggIcon, Portrait }} onClose={() => W.dispatch({ type: "postcard_seen", id: pc.id })} /> : null;
       })()}

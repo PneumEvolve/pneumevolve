@@ -61,7 +61,7 @@ export function memberFromCreature(c, teamCids = []) {
   const maxHp = BASE_HP + Math.floor((fight - 1) / 2) + (c.traits?.rare ? 1 : 0);
   return {
     id: c.id, kind: c.species, name: c.name, traits: c.traits || {}, fight,
-    moves: [main, second, c.learned].filter((m, i, all) => m && MOVES[m] && all.indexOf(m) === i),   // type move, hybrid move, move taught with expedition materials
+    moves: second && second !== main ? [main, second] : [main],
     power: tc.length === 1 ? 1 : 0,                         // purebred power (main attack only)
     careHeal: Math.floor(care / 4),                         // heals this much after each fight
     buddy: c.buddy && teamCids.includes(c.buddy) ? c.buddy : null,

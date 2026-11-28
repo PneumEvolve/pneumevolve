@@ -6,6 +6,7 @@ import { useMini } from "./useMini";
 import {
   newRace, raceAct, raceTick, makeTrack, runnerStats, newRunner, stepRunner, npcX, OB, TRACK_LEN, COUNTDOWN, RACE_MAX,
   RACE_LEVELS, TRICK_TEXT,
+  runnerStats as rankRunner,
 } from "./raceSim";
 import { Shell, btn, bigBtn, Section, Pic, CreaturePick, Ribbon, P_COLORS } from "./MiniShell";
 
@@ -39,7 +40,7 @@ export default function CritterRaces({ net, host, world, W, myId, partnerId, par
           </div>
           <Section title="Pick your racer">
             <CreaturePick world={world} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
-              sub={(c) => `${SP_NAME(c)} ${TRICK_TEXT[c.species] || ""}`} />
+              sub={(c) => `${SP_NAME(c)} ${TRICK_TEXT[c.species] || ""}`} rank={(c) => rankRunner(c).speed} />
           </Section>
           <Section title="Track">
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

@@ -42,7 +42,7 @@ export const MANAGER_PANEL_W = "min(100%, max(58%, 560px))";
 
 const TABS = [["overview", "Overview"], ["forecast", "Forecast"], ["creatures", "Creatures"], ["expeditions", "Expeditions"], ["workshops", "Workshops"], ["hatchery", "Hatchery"], ["stickers", "Stickers"], ["market", "Market"], ["buildings", "Buildings"], ["storage", "Storage"]];
 
-export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey }) {
+export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition }) {
   const [tab, setTab] = useState(tab0);
   useEffect(() => setTab(tab0), [tab0]);
   const coins = Math.floor(world.coins || 0);
@@ -78,7 +78,7 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         {tab === "overview" && <Overview world={world} now={now} alerts={alerts} setTab={setTab} reportKey={reportKey} />}
         {tab === "forecast" && <Forecast world={world} now={now} setTab={setTab} />}
         {tab === "creatures" && <Creatures world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow} />}
-        {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
+        {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} onWatch={onWatchExpedition} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}
         {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} />}
         {tab === "stickers" && <StickerBook world={world} W={W} />}
@@ -612,7 +612,7 @@ function CraftingCard({ c, world }) {
     </div>
   );
 }
-function clock(secs) {
+export function clock(secs) {
   if (secs == null || !isFinite(secs)) return "—";
   const s = Math.max(0, Math.ceil(secs));
   if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;

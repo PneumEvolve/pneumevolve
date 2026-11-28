@@ -30,6 +30,13 @@ export function roomAct(st, slot, i, ctx) {
 
   // ── lobby ──
   if (st.phase === "lobby") {
+    if (i.k === "setpicks") {           // "Pick best team" / swapping: the whole line-up at once
+      const ids = [...new Set(i.ids || [])].filter(id => {
+        const c = ctx.world.creatures?.[id];
+        return c && canManage(c, ctx.users[slot]) && !c.away && !c.nest && c.grow == null && !c.hurt && !st.players.some((p, s2) => p && s2 !== slot && p.picks.includes(id));
+      }).slice(0, pickLimit(st));
+      P.picks = ids; return true;
+    }
     if (i.k === "pick") {
       const c = ctx.world.creatures?.[i.cid];
       if (!c) return false;

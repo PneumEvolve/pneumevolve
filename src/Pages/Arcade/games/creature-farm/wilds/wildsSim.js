@@ -244,6 +244,11 @@ export function applyIntent(st, slot, i, ctx) {
       if (st.picks[slot].length >= pickLimit(st, slot)) return false;
       st.picks[slot] = [...st.picks[slot], i.cid]; st.ready[slot] = false; return true;
     }
+    if (k === "setpicks") {             // "Pick best team" / swapping: the whole line-up at once
+      const ok = new Set(eligible(ctx.world, ctx.users[slot]).map(c => c.id));
+      const ids = [...new Set(i.ids || [])].filter(id => ok.has(id) && !st.picks[1 - slot].includes(id)).slice(0, pickLimit(st, slot));
+      st.picks[slot] = ids; st.ready[slot] = false; return true;
+    }
     if (k === "unpick") { st.picks[slot] = st.picks[slot].filter(id => id !== i.cid); st.ready[slot] = false; return true; }
     if (k === "lantern" && st.mode === "defend") {
       const have = Math.floor(ctx.world?.food?.lantern || 0);

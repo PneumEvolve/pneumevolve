@@ -41,18 +41,26 @@ export function Pic({ c, size = 48 }) {
 export function canEnter(c, userId) {
   return c && !c.away && c.grow == null && !c.nest && (c.owner === String(userId) || (c.bond?.[String(userId)] || 0) >= 50);
 }
-export function CreaturePick({ world, userId, picked, taken = [], onPick, sub }) {
-  const list = Object.values(world.creatures || {}).filter(c => canEnter(c, userId));
+// rank(c): bigger = better for this game. The list is sorted best first, the top one is
+// marked, and "Pick my best" picks it (tap any other to swap).
+export function CreaturePick({ world, userId, picked, taken = [], onPick, sub, rank }) {
+  let list = Object.values(world.creatures || {}).filter(c => canEnter(c, userId));
+  if (rank) list = list.map(c => [c, rank(c)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
   if (!list.length) return <div style={{ fontSize: 12, color: C.dim }}>No creatures free right now.</div>;
+  const top = rank ? list.find(c => !taken.includes(c.id)) : null;
   return (
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      {top && <div style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "center" }}>
+        <button data-best disabled={picked === top.id} onClick={() => onPick(top.id)} style={btn(true, { padding: "6px 12px", fontSize: 12, opacity: picked === top.id ? 0.5 : 1 })}>Pick my best</button>
+        <span style={{ fontSize: 11, color: C.dim }}>Best first. Tap any of them to swap.</span>
+      </div>}
       {list.map(c => {
         const on = picked === c.id, gone = taken.includes(c.id);
         return (
           <button key={c.id} disabled={gone} onClick={() => onPick(c.id)} style={btn(on, { padding: 8, width: 190, display: "flex", alignItems: "center", gap: 8, textAlign: "left", opacity: gone ? 0.35 : 1 })}>
             <Pic c={c} size={40} />
             <span style={{ minWidth: 0 }}>
-              <span style={{ display: "block", fontWeight: 900, fontSize: 13 }}>{c.name}{c.traits?.rare ? " ★" : ""}</span>
+              <span style={{ display: "block", fontWeight: 900, fontSize: 13 }}>{c.name}{c.traits?.rare ? " ★" : ""}{top && c.id === top.id ? <span style={{ fontSize: 10, color: on ? "#3a2a00" : "#ffd65a" }}> · best</span> : null}</span>
               <span style={{ display: "block", fontSize: 10, fontWeight: 700, opacity: 0.8 }}>{typeLabel(c)}</span>
               {sub && <span style={{ display: "block", fontSize: 10, fontWeight: 600, opacity: 0.7 }}>{sub(c)}</span>}
             </span>

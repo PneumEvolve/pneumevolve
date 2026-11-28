@@ -4,7 +4,7 @@ import { C } from "../../../ui";
 import { typeLabel } from "../eggs";
 import { useMini } from "./useMini";
 import { mulberry } from "./rng";
-import { newFair, fairAct, fairTick, zoneFor, trickSpeed, SCRUB_SECS, TRICK_SECS, JUDGE_SECS, SCRUB_SPOTS, SCRUB_FULL, TRICKS, RIBBON_NAMES } from "./fairSim";
+import { newFair, fairAct, fairTick, scoreOf, zoneFor, trickSpeed, SCRUB_SECS, TRICK_SECS, JUDGE_SECS, SCRUB_SPOTS, SCRUB_FULL, TRICKS, RIBBON_NAMES } from "./fairSim";
 import { Shell, btn, bigBtn, Section, Pic, CreaturePick, Ribbon, P_COLORS } from "./MiniShell";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -37,7 +37,7 @@ export default function CreatureFair({ net, host, world, W, myId, partnerId, par
           </div>
           <Section title="Pick your creature">
             <CreaturePick world={world} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
-              sub={(c) => `happy ${Math.round(c.happy)} · Care ${c.skills?.care || 1}${c.traits?.rare ? " · golden" : ""}`} />
+              sub={(c) => `happy ${Math.round(c.happy)} · Care ${c.skills?.care || 1}${c.traits?.rare ? " · golden" : ""}`} rank={(c) => scoreOf(c, {}).total} />
           </Section>
           {st.players[1] && <div style={{ fontSize: 13, color: other?.cid ? C.good : C.dim }}>{pName} {other?.cid ? `is entering ${otherC?.name || "a creature"}` : "is picking a creature…"} (you're up against each other too!)</div>}
           <Section title="Also entered">

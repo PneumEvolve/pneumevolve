@@ -26,8 +26,7 @@ import {
   PEACE_SECS, PEACE_BOOST, DEFEND_FIRST,
 } from "./ranch";
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
-import { ZONES, DURATIONS, RISKS, MATS, TEACH, BALM, EXP_MAX, TEAM_MAX, planExpedition, xpFor } from "./expeditions/expeditionSim";
-import { MOVES as GAUNTLET_MOVES, MOVE_OF } from "./gauntlet/gauntletSim";
+import { ZONES, FIGHTERS, FOODS, PACK_MAX, FIGHTS_PER_TICK, newExpedition, advanceExpedition, applyFight, endExpedition, settle, postcardLine } from "./expeditions/expeditionSim";
 import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby } from "./eggs";
 
@@ -286,44 +285,75 @@ function ensureRanch(w, a) {
 }
 
 // ── Rules ─────────────────────────────────────────────────────────────────────
-// Expedition teams whose time is up come home: practice, goods, materials, coins,
-// maybe an egg, maybe a scrape, and a postcard for whoever sent them.
+// ── Expeditions ──────────────────────────────────────────────────────────────
+// Every tick moves each expedition forward (fights, hauler trips) with a fixed
+// fight budget, so both players' copies match. Loot the hauler brings home lands
+// in storage; finished expeditions bring the team home and leave a postcard.
 const POSTCARDS_MAX = 12;
-function returnExpeditions(w, a) {
-  const due = (w.expeditions || []).filter(e => e.until <= a.t);
-  if (!due.length) return w;
-  const creatures = { ...w.creatures }, food = { ...w.food }, mats = { ...(w.mats || {}) };
-  let log = w.log, nextId = w.nextId, coins = w.coins || 0, eggs = w.eggs || [], postcards = w.postcards || [];
-  for (const e of due) {
-    const Z = ZONES[e.zone], R = RISKS[e.risk], P = e.plan;
-    const xp = xpFor(e.dur, e.risk);
-    const back = [];
-    for (const id of e.cids) {
+const cloneExp = (e) => JSON.parse(JSON.stringify(e));
+const newExpCtx = (w) => ({ creatures: w.creatures, food: { ...w.food }, deliver: { coins: 0, goods: {}, eggs: [] }, budget: { fights: FIGHTS_PER_TICK } });
+function expDue(e, t) {
+  return (e.haul && e.haul.where !== "team" && e.haul.at <= t) || (!(e.watch && e.watch.until > t) && e.nextAt <= t);
+}
+// Put a context's deliveries into the world, bring ended teams home. list: the updated expeditions.
+function mergeExp(w, a, ctx, list) {
+  const food = ctx.food, D = ctx.deliver;
+  for (const [k, n] of Object.entries(D.goods)) food[k] = (food[k] || 0) + n;
+  let nextId = w.nextId, eggs = w.eggs || [], log = w.log, postcards = w.postcards || [];
+  const creatures = { ...w.creatures };
+  if (D.eggs.length) {
+    const rng = rngFrom(((Number(a.r) || 0.5) * 4.7 + nextId * 0.17) % 1);
+    for (const e of D.eggs) eggs = [...eggs, { id: `e${nextId++}`, ...wildEgg(e.rarity, rng), by: e.by, name: freshName(rng, w) }];
+  }
+  const keep = [];
+  for (const e of list) {
+    if (!e.ended) { keep.push(e); continue; }
+    const cids = [...e.fighters, ...(e.hauler ? [e.hauler] : [])];
+    const hurt = {};
+    for (const id of cids) {
       const c0 = creatures[id];
       if (!c0 || c0.away !== "expedition") continue;
       const c = { ...c0, away: false, resting: false, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };
-      c.energy = Math.max(8, (c0.energy ?? 100) - R.energy);
+      const hp = e.hp[id];
+      if (hp != null && hp <= 0) hurt[id] = 45 * 60; else if (hp != null && hp < 0.3) hurt[id] = 15 * 60;
+      if (hurt[id]) c.hurt = (c0.hurt || 0) + hurt[id];
+      c.energy = Math.max(10, (c0.energy ?? 100) - Math.min(70, e.fights * 2 + (id === e.hauler ? e.trips * 2 : 0)));
       if (c.energy < 30 && c.job) c.resting = true;
-      c.happy = Math.min(100, (c0.happy || 0) + (e.risk === "safe" ? 8 : 4));
-      if (P.hurt[id]) c.hurt = (c0.hurt || 0) + P.hurt[id];
-      for (const line of addSkillXp(c, Z.skills[0], xp.main)) log = addLog(log, { ...a, by: null }, line, "catch");
-      for (const line of addSkillXp(c, Z.skills[1], xp.second)) log = addLog(log, { ...a, by: null }, line, "catch");
-      creatures[id] = c; back.push(id);
+      c.happy = Math.min(100, (c0.happy || 0) + (e.ended.why === "beaten" ? 0 : 6));
+      const skill = id === e.hauler ? "haul" : "fight";
+      for (const line of addSkillXp(c, skill, e.xp[id] || 0)) log = addLog(log, { ...a, by: null }, line, "catch");
+      creatures[id] = c;
     }
-    for (const [k, n] of Object.entries(P.loot)) food[k] = (food[k] || 0) + n;
-    mats[Z.mat] = (mats[Z.mat] || 0) + P.mats;
-    coins += P.coins;
-    let eggId = null;
-    if (P.egg) {
-      const rng = rngFrom((P.seed % 100000) / 100000);
-      eggId = `e${nextId++}`;
-      eggs = [...eggs, { id: eggId, ...wildEgg(P.egg, rng), by: e.by, name: freshName(rng, w) }];
-    }
-    postcards = [...postcards, { id: e.id, by: e.by, zone: e.zone, dur: e.dur, risk: e.risk, cids: back, at: a.t, loot: P.loot, mats: P.mats, coins: P.coins, egg: P.egg, hurt: P.hurt, line: P.line }].slice(-POSTCARDS_MAX);
-    const names = back.map(id => creatures[id].name).join(", ");
-    log = addLog(log, { ...a, by: e.by }, `'s team (${names}) came back from ${Z.name}${P.egg ? ` with a ${RARITY_INFO[P.egg].name.toLowerCase()} egg!` : ""}`, "catch");
+    const names = cids.map(id => creatures[id]?.name).filter(Boolean);
+    postcards = [...postcards, {
+      id: e.id, by: e.by, zone: e.zone, why: e.ended.why, at: e.ended.at, cids, hauler: e.hauler, hurt,
+      fights: e.fights, wins: e.wins, maxDepth: e.maxDepth, eaten: e.eaten, trips: e.trips, home: e.home, line: postcardLine(e, names),
+    }].slice(-POSTCARDS_MAX);
+    const why = e.ended.why === "beaten" ? "after a tough fight" : e.ended.why === "food" ? "when the food ran out" : "early";
+    log = addLog(log, { ...a, by: e.by }, `welcomed the expedition home from ${ZONES[e.zone].name} ${why}: ${e.wins} fight${e.wins === 1 ? "" : "s"} won${e.home.eggs.length ? `, ${e.home.eggs.length} egg${e.home.eggs.length > 1 ? "s" : ""}` : ""}`, "catch");
   }
-  return { ...w, creatures, food, mats, coins: Math.round(coins * 100) / 100, eggs, postcards, nextId, log, expeditions: (w.expeditions || []).filter(e => e.until > a.t) };
+  return { ...w, food, creatures, coins: Math.round(((w.coins || 0) + D.coins) * 100) / 100, eggs, nextId, log, postcards, expeditions: keep };
+}
+function tickExpeditions(w, a) {
+  const list = w.expeditions || [];
+  if (!list.some(e => expDue(e, a.t))) return w;
+  const ctx = newExpCtx(w);
+  const out = list.map(e0 => {
+    if (!expDue(e0, a.t)) return e0;
+    const e = advanceExpedition(cloneExp(e0), a.t, ctx);
+    if (e.ended) settle(e, ctx);
+    return e;
+  });
+  return mergeExp(w, a, ctx, out);
+}
+// Change one expedition (owner only). fn(e, ctx) mutates a copy.
+function withExp(w, a, fn) {
+  const e0 = (w.expeditions || []).find(x => x.id === a.id);
+  if (!e0 || a.by == null || e0.by !== String(a.by)) return w;
+  const ctx = newExpCtx(w), e = cloneExp(e0);
+  if (fn(e, ctx) === false) return w;
+  if (e.ended) settle(e, ctx);
+  return mergeExp(w, a, ctx, w.expeditions.map(x => (x.id === e.id ? e : x)));
 }
 
 export function farmReducer(w0, a) {
@@ -343,7 +373,7 @@ export function farmReducer(w0, a) {
     case "tick": {
       const real = clamp((a.t - w.simAt) / 1000, 0, CATCHUP_MAX);
       if (real < 0.2) return w;
-      if ((w.expeditions || []).some(e => e.until <= a.t)) w = returnExpeditions(w, a);
+      if ((w.expeditions || []).length) w = tickExpeditions(w, a);
       if (w.stampede && a.t - w.stampede.at > 15 * 60 * 1000) {    // a Stampede crew that never got sent home (closed tab)
         const creatures = { ...w.creatures };
         for (const id of w.stampede.cids) if (creatures[id]?.away === "stampede") creatures[id] = { ...creatures[id], away: false };
@@ -644,45 +674,36 @@ export function farmReducer(w0, a) {
     // In co-op the partner sends their own (coop: true) and they join the run that just started.
     // ── Expeditions ──
     case "exp_go": {
-      if (!by || !ZONES[a.zone] || !DURATIONS[a.dur] || !RISKS[a.risk]) return w;
-      if ((w.expeditions || []).length >= EXP_MAX) return w;
-      const ids = [...new Set(a.cids || [])].filter(id => { const c = w.creatures[id]; return c && canManage(c, by) && !c.away && !c.nest && c.grow == null && !c.hurt; }).slice(0, TEAM_MAX);
-      if (!ids.length) return w;
-      const rng = rngFrom(a.r);
-      const plan = planExpedition(a.zone, a.dur, a.risk, ids.map(id => w.creatures[id]), rng);
-      const creatures = { ...w.creatures };
-      for (const id of ids) creatures[id] = { ...creatures[id], away: "expedition", resting: false, follow: null };
+      if (!by || !ZONES[a.zone] || !FOODS.includes(a.food)) return w;
+      const free = (id) => { const c = w.creatures[id]; return c && canManage(c, by) && !c.away && !c.nest && c.grow == null && !c.hurt; };
+      const fighters = [...new Set(a.fighters || [])].filter(free).slice(0, FIGHTERS);
+      const hauler = a.hauler && free(a.hauler) && !fighters.includes(a.hauler) ? a.hauler : null;
+      const packed = Math.max(0, Math.min(PACK_MAX, Math.floor(Number(a.packed) || 0), Math.floor(w.food?.[a.food] || 0)));
+      if (!fighters.length || packed < fighters.length) return w;
       const id = `x${w.nextId}`;
-      const exp = { id, by, zone: a.zone, dur: a.dur, risk: a.risk, cids: ids, at: a.t, until: a.t + DURATIONS[a.dur].secs * 1000, plan };
-      return { ...w, creatures, nextId: w.nextId + 1, expeditions: [...(w.expeditions || []), exp],
-        log: addLog(w.log, a, `sent ${ids.map(i => creatures[i].name).join(", ")} to ${ZONES[a.zone].name} (${DURATIONS[a.dur].name.toLowerCase()}, ${RISKS[a.risk].name.toLowerCase()})`, "info") };
-    }
-    // Call a team home early: everyone comes back, but they bring nothing.
-    case "exp_recall": {
-      const e = (w.expeditions || []).find(x => x.id === a.id);
-      if (!e || (by && e.by !== by)) return w;
+      const exp = newExpedition({ id, by, zone: a.zone, fighters, hauler, food: a.food, packed, mode: a.mode, t: a.t, seed: Math.floor((Number(a.r) || 0.5) * 4294967295), creatures: w.creatures });
       const creatures = { ...w.creatures };
-      for (const id of e.cids) if (creatures[id]?.away === "expedition") creatures[id] = { ...creatures[id], away: false };
-      return { ...w, creatures, expeditions: w.expeditions.filter(x => x.id !== a.id), log: addLog(w.log, a, `called the ${ZONES[e.zone].name} team home early`, "info") };
+      for (const cid of [...fighters, ...(hauler ? [hauler] : [])]) creatures[cid] = { ...creatures[cid], away: "expedition", resting: false, follow: null };
+      return { ...w, creatures, food: { ...w.food, [a.food]: w.food[a.food] - packed }, nextId: w.nextId + 1, expeditions: [...(w.expeditions || []), exp],
+        log: addLog(w.log, a, `sent ${fighters.map(i => creatures[i].name).join(", ")}${hauler ? ` (with ${creatures[hauler].name} hauling)` : ""} to ${ZONES[a.zone].name} with ${packed} ${ITEMS[a.food].name.toLowerCase()}`, "info") };
     }
+    case "exp_recall": return withExp(w, a, (e) => { endExpedition(e, "home", a.t); });
+    case "exp_mode": return withExp(w, a, (e) => { if (a.mode !== "push" && a.mode !== "hold") return false; e.mode = a.mode; });
+    case "exp_back": return withExp(w, a, (e) => { if (e.depth <= 0) return false; e.depth--; e.log = [`Backed up to level ${e.depth + 1}.`, ...e.log].slice(0, 8); });
+    // Someone's watching: the fights wait for them (they keep this fresh every few seconds).
+    case "exp_watch": return withExp(w, a, (e) => { e.watch = a.off ? null : { by, until: a.t + 15000 }; });
+    case "exp_skip": return withExp(w, a, (e) => { if (!e.watch || e.watch.by !== by || e.nextAt <= a.t) return false; e.nextAt = a.t; });
+    // A fight the watcher played live.
+    case "exp_fight": return withExp(w, a, (e, ctx) => {
+      if (!e.watch || e.watch.by !== by || a.n !== e.fights || a.t < e.nextAt - 5000) return false;
+      const hp = {};
+      for (const cid of e.fighters) hp[cid] = Math.max(0, Math.min(1, Number(a.hp?.[cid]) || 0));
+      applyFight(e, { won: !!a.won, hp, secs: a.secs }, Math.min(e.nextAt, a.t), ctx.creatures);
+    });
     case "postcard_seen": {
       const pc = (w.postcards || []).find(x => x.id === a.id);
       if (!pc || (by && pc.by !== by)) return w;
       return { ...w, postcards: w.postcards.filter(x => x.id !== a.id) };
-    }
-    // Teach a Gauntlet move with expedition materials (one extra move; teaching again replaces it).
-    case "teach_move": {
-      const c = w.creatures[a.cid], T = TEACH[a.move];
-      if (!by || !c || !T || !canManage(c, by) || c.grow != null) return w;
-      if (MOVE_OF[c.species] === a.move || c.learned === a.move || (w.mats?.[T.mat] || 0) < T.n) return w;
-      return { ...w, mats: { ...w.mats, [T.mat]: w.mats[T.mat] - T.n }, creatures: { ...w.creatures, [c.id]: { ...c, learned: a.move } },
-        log: addLog(w.log, a, `taught ${c.name} ${GAUNTLET_MOVES[a.move].name} for the Gauntlet (${T.n} ${MATS[T.mat].name.toLowerCase()})`, "catch") };
-    }
-    case "balm": {
-      const c = w.creatures[a.cid];
-      if (!by || !c || !c.hurt || (w.mats?.[BALM.mat] || 0) < BALM.n) return w;
-      return { ...w, mats: { ...w.mats, [BALM.mat]: w.mats[BALM.mat] - BALM.n }, creatures: { ...w.creatures, [c.id]: { ...c, hurt: 0 } },
-        log: addLog(w.log, a, `patched up ${c.name} with goop balm`, "catch") };
     }
 
     case "gauntlet_go": {
