@@ -38,7 +38,7 @@ import {
 import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, ITEMS, missingInputs, penSlots, penCost, canManage } from "./ranch";
 import RanchPanel, { alertsFor, MANAGER_PANEL_W } from "./RanchPanel";
 import {
-  drawCreature, drawFarmer, drawMap, drawBar,
+  drawCreature, drawCreatureFast, drawFarmer, drawMap, drawBar,
   drawCropSprite, drawHeart, drawBowl, drawSun, drawPaw, drawQuestion, drawWorkIcon,
 } from "./drawFarm";
 import StampedeRun from "./stampede/StampedeRun";
@@ -569,7 +569,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
           drawFarmer(ctx, d.p.x, d.p.y, L.colorOf(d.who), d.p.face, tSec, d.p.moving, d.who === L.myId ? "you" : L.nameOf(d.who));
         } else if (d.kind === "creature") {
           const c = d.c;
-          drawCreature(ctx, d.pos.x, d.pos.y, c.species, c.traits, { face: d.pos.face, t: tSec, moving: d.pos.moving, scale: CREATURE_SCALE * (c.grow != null ? 0.55 + 0.45 * c.grow : 1) });   // babies start small
+          drawCreatureFast(ctx, d.pos.x, d.pos.y, c.species, c.traits, { face: d.pos.face, t: tSec, moving: d.pos.moving, scale: CREATURE_SCALE * (c.grow != null ? 0.55 + 0.45 * Math.round(c.grow * 10) / 10 : 1) });   // babies start small
           // owner heart + hunger warning
           if (c.owner) drawHeart(ctx, d.pos.x + 15, d.pos.y - 10, 9, L.colorOf(c.owner));
           const cst = stateOf(c);
@@ -581,7 +581,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
           }
         } else if (d.kind === "visitor") {
           const v = d.v;
-          drawCreature(ctx, d.pos.x, d.pos.y, v.species, v.traits, { face: d.pos.face, t: tSec, moving: v.age + tickFrac < 5, scale: CREATURE_SCALE, alpha: 0.95 });
+          drawCreatureFast(ctx, d.pos.x, d.pos.y, v.species, v.traits, { face: d.pos.face, t: tSec, moving: v.age + tickFrac < 5, scale: CREATURE_SCALE, alpha: 0.95 });
           drawQuestion(ctx, d.pos.x, d.pos.y - 48 + Math.sin(tSec * 3) * 2, 18);
           if (v.trust > 0) drawBar(ctx, d.pos.x, d.pos.y - 58, v.trust / 100, "#ff9ad5", 40);
           if (VISITOR_WARN(v)) { ctx.font = "bold 10px system-ui, sans-serif"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText("leaving soon!", d.pos.x, d.pos.y + 14); }

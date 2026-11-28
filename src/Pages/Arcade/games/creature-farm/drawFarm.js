@@ -35,8 +35,11 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
   const dark = creatureColor(species, traits, -18);
   const light = creatureColor(species, traits, 16);
   const line = creatureColor(species, traits, -38);
-  const bob = moving ? Math.abs(Math.sin(t * 10)) * 3 : Math.sin(t * 2.2) * 1.2;
-  const squash = moving ? 1 + Math.sin(t * 20) * 0.04 : 1 + Math.sin(t * 2.2) * 0.015;
+  // opts.anim overrides the moving parts (the sprite cache paints fixed poses); otherwise they follow t
+  const an = opts.anim || null;
+  const bob = an ? an.bob : moving ? Math.abs(Math.sin(t * 10)) * 3 : Math.sin(t * 2.2) * 1.2;
+  const squash = an ? an.squash : moving ? 1 + Math.sin(t * 20) * 0.04 : 1 + Math.sin(t * 2.2) * 0.015;
+  const ph = an ? an.ph : null;                              // pose phase (radians) for wings / tails / antennae
   const LW = 2.4;                                            // outline width (in creature units)
   const outlined = (path, fill, lw = LW) => { ctx.strokeStyle = line; ctx.lineWidth = lw; ctx.lineJoin = "round"; ctx.lineCap = "round"; path(); ctx.stroke(); ctx.fillStyle = fill; path(); ctx.fill(); };
 
@@ -52,17 +55,19 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
   // rare: soft golden glow on the ground
   if (traits.rare) {
     const gg = ctx.createRadialGradient(0, -bh * 0.8, 2, 0, -bh * 0.8, bw * 1.8);
-    gg.addColorStop(0, `rgba(255,214,90,${0.35 + Math.sin(t * 3) * 0.1})`); gg.addColorStop(1, "rgba(255,214,90,0)");
+    gg.addColorStop(0, `rgba(255,214,90,${an ? 0.35 : 0.35 + Math.sin(t * 3) * 0.1})`); gg.addColorStop(1, "rgba(255,214,90,0)");
     ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(0, -bh * 0.8, bw * 1.8, bh * 1.7, 0, 0, TAU); ctx.fill();
   }
 
   // shadow (shrinks a little as it hops)
-  ctx.fillStyle = "rgba(0,0,0,0.25)";
-  ctx.beginPath(); ctx.ellipse(0, 0, bw * (0.95 - bob * 0.03), 4.5, 0, 0, TAU); ctx.fill();
+  if (!opts.noShadow) {
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.beginPath(); ctx.ellipse(0, 0, bw * (0.95 - bob * 0.03), 4.5, 0, 0, TAU); ctx.fill();
+  }
 
   // little feet (not for blobs)
   if (sp.body !== "blob") {
-    const step = moving ? Math.sin(t * 20) * 2 : 0;
+    const step = moving ? Math.sin(ph ?? t * 20) * 2 : 0;
     for (const [fx, ph] of [[-bw * 0.45, 1], [bw * 0.45, -1]]) outlined(() => { ctx.beginPath(); ctx.ellipse(fx + step * ph, -2, 4.2, 3, 0, 0, TAU); }, dark, 2);
   }
 
@@ -71,7 +76,7 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
 
   // wings (behind body)
   if (sp.extra === "wings") {
-    const flap = Math.sin(t * (moving ? 18 : 5)) * 0.35;
+    const flap = Math.sin(ph ?? t * (moving ? 18 : 5)) * 0.35;
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.rotate(side * (0.5 + flap));
@@ -87,7 +92,7 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
   // tail (behind body, at the back = -x)
   const tx = -bw + 2, ty = bh * 0.25;
   if (sp.tail === "flame") {
-    const fl = 1 + Math.sin(t * 14) * 0.15;
+    const fl = 1 + Math.sin(ph ?? t * 14) * 0.15;
     const fg = ctx.createLinearGradient(tx, ty, tx - 10, ty - 22);
     fg.addColorStop(0, "#ff7a1f"); fg.addColorStop(1, "#ffcf3b");
     ctx.fillStyle = fg;
@@ -95,7 +100,7 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
     ctx.fillStyle = "#fff1a0";
     ctx.beginPath(); ctx.moveTo(tx, ty - 2); ctx.quadraticCurveTo(tx - 8 * fl, ty - 7, tx - 6, ty - 13 * fl); ctx.quadraticCurveTo(tx - 2, ty - 5, tx, ty + 2); ctx.fill();
   } else if (sp.tail === "fin") {
-    outlined(() => { ctx.beginPath(); ctx.moveTo(tx + 2, ty); ctx.lineTo(tx - 12, ty - 9 + Math.sin(t * 6) * 2); ctx.quadraticCurveTo(tx - 7, ty, tx - 10, ty + 8); ctx.closePath(); }, dark);
+    outlined(() => { ctx.beginPath(); ctx.moveTo(tx + 2, ty); ctx.lineTo(tx - 12, ty - 9 + Math.sin(ph ?? t * 6) * 2); ctx.quadraticCurveTo(tx - 7, ty, tx - 10, ty + 8); ctx.closePath(); }, dark);
   } else if (sp.tail === "fluffy") {
     outlined(() => { ctx.beginPath(); ctx.arc(tx - 3, ty - 2, 7, 0, TAU); }, light);
     ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.beginPath(); ctx.arc(tx - 5, ty - 4, 2.5, 0, TAU); ctx.fill();
@@ -129,7 +134,7 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
     }
   } else if (sp.ears === "antenna") {
     for (const dx of [-ex * 0.7, ex * 0.7]) {
-      const wob = Math.sin(t * 4 + dx) * 2;
+      const wob = Math.sin((ph ?? t * 4) + dx) * 2;
       ctx.strokeStyle = line; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(dx, ey + 2); ctx.quadraticCurveTo(dx * 1.6, ey - 8, dx * 1.5 + wob, ey - 14); ctx.stroke();
       const ag = ctx.createRadialGradient(dx * 1.5 + wob, ey - 14, 0, dx * 1.5 + wob, ey - 14, 6);
@@ -179,7 +184,7 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
   const eyeX = sp.body === "long" ? bw * 0.7 : bw * 0.32;
   const eyeY = sp.body === "long" ? -bh * 0.6 : -bh * 0.25;
   const sleepy = opts.sleepy || traits.personality === "sleepy";
-  const blink = (Math.sin(t * 1.3 + traits.hue) > 0.985);
+  const blink = an ? an.blink : (Math.sin(t * 1.3 + traits.hue) > 0.985);
   for (const dx of [-4.5, 4.5]) {
     const cx = eyeX + dx * 0.9 - 2;
     if (sleepy || blink) {
@@ -211,7 +216,10 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
   ctx.restore();
 
   // rare: twinkling sparkles around it
-  if (traits.rare) {
+  if (traits.rare && !opts.noSparkle) drawSparkles(ctx, x, y, s, bw, bh, t, alpha);
+}
+function drawSparkles(ctx, x, y, s, bw, bh, t, alpha) {
+  {
     ctx.save();
     ctx.globalAlpha = alpha;
     for (let i = 0; i < 3; i++) {
@@ -222,6 +230,66 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
     ctx.restore();
   }
 }
+
+// ── Creature sprite cache ─────────────────────────────────────────────────────
+// Painting a creature (outlines, gradients, ears, eyes) every frame gets slow with
+// 30+ creatures on the farm. Instead each look is painted once per pose into a
+// small offscreen canvas and stamped with drawImage. Poses: still (4 for wings /
+// flame / fin / antennae), blinking, and 4 walking steps. The bob, the squash,
+// the shadow and the golden sparkles stay live (they're cheap).
+const SPRITES = new Map();
+const SPRITE_MAX = 900;
+const BOX = { l: -42, r: 42, t: -66, b: 10 };            // creature units around the feet
+const BODY_H = { round: 14, blob: 12, long: 11, tall: 18 };
+const BODY_W = { round: 15, blob: 19, long: 21, tall: 12 };
+const animatesIdle = (sp) => sp.extra === "wings" || sp.tail === "flame" || sp.tail === "fin" || sp.ears === "antenna";
+export function drawCreatureFast(ctx, x, y, species, traits, opts = {}) {
+  const base = SPECIES[species];
+  if (!base) return;
+  const sp = traits.look ? { ...base, ...traits.look } : base;
+  const { face = 1, t = 0, moving = false, scale = 1, alpha = 1 } = opts;
+  const s = (traits.size || 1) * scale;
+  const m = ctx.getTransform();
+  const zoom = Math.hypot(m.a, m.b) || 1;
+  const k = Math.max(0.5, Math.round(zoom * s * 4) / 4);   // sprite resolution (pixels per creature unit), in steps
+  const bw = BODY_W[sp.body] || 15, bh = BODY_H[sp.body] || 14;
+  // pose
+  let frame, blink = false, ph = 0;
+  if (moving) { frame = Math.floor(((t * 20) / TAU) * 4) % 4; ph = (frame / 4) * TAU + 0.6; }
+  else if (animatesIdle(sp)) { frame = Math.floor(((t * 5) / TAU) * 4) % 4; ph = (frame / 4) * TAU + 0.6; }
+  else frame = 0;
+  if (!moving) blink = Math.sin(t * 1.3 + (traits.hue || 0)) > 0.985;
+  const key = `${species}|${traits.hue}|${traits.rare ? 1 : 0}|${traits.personality || ""}|${traits.look ? JSON.stringify(traits.look) : ""}|${k}|${moving ? "m" : "i"}${frame}|${blink ? "b" : ""}|${opts.sleepy ? "z" : ""}`;
+  let spr = SPRITES.get(key);
+  if (!spr) {
+    if (SPRITES.size >= SPRITE_MAX) SPRITES.clear();
+    const W = Math.ceil((BOX.r - BOX.l) * k), H = Math.ceil((BOX.b - BOX.t) * k);
+    const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(W, H) : Object.assign(document.createElement("canvas"), { width: W, height: H });
+    const c2 = cv.getContext("2d");
+    c2.setTransform(k, 0, 0, k, -BOX.l * k, -BOX.t * k);
+    drawCreature(c2, 0, 0, species, { ...traits, size: 1 }, { face: 1, moving, sleepy: opts.sleepy, noShadow: true, noSparkle: true, anim: { bob: 0, squash: 1, ph, blink } });
+    spr = { cv, k, W, H };
+    SPRITES.set(key, spr);
+  }
+  const bob = moving ? Math.abs(Math.sin(t * 10)) * 3 : Math.sin(t * 2.2) * 1.2;
+  const squash = moving ? 1 + Math.sin(t * 20) * 0.04 : 1 + Math.sin(t * 2.2) * 0.015;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  // golden glow + shadow stay on the ground
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.beginPath(); ctx.ellipse(0, 0, bw * (0.95 - bob * 0.03), 4.5, 0, 0, TAU); ctx.fill();
+  // the body hops and squashes around its middle; facing left = mirror image
+  const cy = -bh - 2;
+  ctx.translate(0, cy - bob);
+  ctx.scale(face * squash, 2 - squash);
+  ctx.translate(0, -cy);
+  ctx.drawImage(spr.cv, BOX.l, BOX.t, spr.W / spr.k, spr.H / spr.k);
+  ctx.restore();
+  if (traits.rare) drawSparkles(ctx, x, y, s, bw, bh, t, alpha);
+}
+export const creatureSpriteCount = () => SPRITES.size;
 
 function drawTwinkle(ctx, x, y, r, color) {
   ctx.fillStyle = color;
