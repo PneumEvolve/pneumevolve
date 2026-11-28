@@ -201,7 +201,7 @@ export default function WildsRun({ net, tripHost, world, W, myId, partnerId, par
 
   // ── Screens ─────────────────────────────────────────────────────────────────
   if (!st) {
-    return <Shell onLeave={onExit} title={defend ? "Defend the Farm" : "The Wilds"}><div style={{ color: C.dim, padding: 30 }}>Joining {cap(nameOf(partnerId))}'s trip…</div></Shell>;
+    return <Shell onLeave={onExit} title={mode === "defend" ? "Defend the Farm" : "The Wilds"}><div style={{ color: C.dim, padding: 30 }}>Joining {cap(nameOf(partnerId))}'s trip…</div></Shell>;
   }
   const pName = cap(nameOf(partnerId));
   if (st.phase === "lobby") return <Lobby st={st} world={world} myId={myId} partnerId={partnerId} mySlot={mySlot} tripHost={tripHost} partnerName={pName} partnerHere={partnerHere} intent={intent} onLeave={leave} />;
@@ -601,7 +601,7 @@ function EndScreen({ st, onLeave }) {
   const defend = st.mode === "defend";
   const goods = Object.entries(r.goods || {}).filter(([, n]) => n > 0);
   return (
-    <Shell onLeave={onLeave} title={(stRef.current?.mode || mode) === "defend" ? "Defend the Farm" : "The Wilds"}>
+    <Shell onLeave={onLeave} title={defend ? "Defend the Farm" : "The Wilds"}>
       <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", alignItems: "center", gap: 12, textAlign: "center" }}>
         <div style={{ fontSize: 26, fontWeight: 900, color: r.won ? "#ffd65a" : C.text }}>{defend ? (r.won ? "The farm is safe!" : "The goop got in…") : r.won ? "Back home victorious!" : "Back home"}</div>
         {defend && r.won && <div style={{ padding: "8px 14px", borderRadius: 12, background: "rgba(120,170,255,0.12)", border: "1px solid rgba(120,170,255,0.35)", fontWeight: 800, maxWidth: 440 }}>
