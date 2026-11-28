@@ -1284,7 +1284,7 @@ function HatchParty({ c, world, mine, onName, onClose }) {
           <>
             <div style={{ fontSize: 13, color: C.dim }}>Give your baby a name:</div>
             <input value={name} maxLength={14} onChange={e => setName(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === "Enter") done(); }}
-              autoFocus onFocus={e => e.target.select()}
+              ref={el => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus({ preventScroll: true }); el.select(); } }} onFocus={e => e.target.select()}
               style={{ userSelect: "text", WebkitUserSelect: "text", fontSize: 22, fontWeight: 900, textAlign: "center", padding: "8px 10px", borderRadius: 12, border: "2px solid rgba(255,255,255,0.2)", background: "rgba(0,0,0,0.3)", color: C.text, width: 220, fontFamily: "inherit" }} />
           </>
         ) : <div style={{ fontSize: 22, fontWeight: 900 }}>{c.name}</div>}

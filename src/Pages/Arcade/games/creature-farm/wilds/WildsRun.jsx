@@ -481,7 +481,8 @@ function EventCard({ st, intent, nameOf }) {
 function Lobby({ st, world, myId, partnerId, mySlot, tripHost, partnerName, partnerHere, intent, onLeave }) {
   const users = [tripHost ? myId : partnerId, tripHost ? partnerId : myId];
   const guards = guardsFor(st, world, users);
-  const myList = eligible(world, myId).filter(c => !guards.some(g => g.c.id === c.id));
+  const byFight = (a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1) || (a.name || "").localeCompare(b.name || "");   // strongest first
+  const myList = eligible(world, myId).filter(c => !guards.some(g => g.c.id === c.id)).sort(byFight);
   const limit = pickLimit(st, mySlot);
   const myPicks = st.picks[mySlot], otherPicks = st.picks[1 - mySlot];
   const packed = Object.values(st.rations).reduce((a, b) => a + b, 0);
@@ -524,7 +525,7 @@ function Lobby({ st, world, myId, partnerId, mySlot, tripHost, partnerName, part
           <Section title={`On guard · ${guards.length} Defender${guards.length === 1 ? "" : "s"} coming along`}>
             {guards.length ? (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {guards.map(({ c }) => (
+                {guards.slice().sort((a, b) => byFight(a.c, b.c)).map(({ c }) => (
                   <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: 6, borderRadius: 10, background: "rgba(255,214,90,0.08)", border: "1px solid rgba(255,214,90,0.25)" }}>
                     <Portrait c={c} size={32} />
                     <span style={{ fontSize: 12, fontWeight: 800 }}>{c.name}<span style={{ display: "block", fontSize: 10, color: C.dim }}>{ROLES[c.species]?.role} · Fight {c.skills?.fight || 1}</span></span>

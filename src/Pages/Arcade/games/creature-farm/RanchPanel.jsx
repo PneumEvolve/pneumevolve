@@ -17,6 +17,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../ui";
 import { SPECIES, CROPS } from "./species";
 import { drawDummy } from "./drawFarm";
+import { scrollWithin } from "../../noPageScroll";
 import { Ribbon } from "./minis/MiniShell";
 import { RIBBON_NAMES } from "./minis/fairSim";
 import { drawCreature, drawBowl, drawSun, drawItemIcon, drawSprout, drawEgg } from "./drawFarm";
@@ -273,7 +274,7 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
       {sortBy === "type" && list.length > 0 && (
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {Object.entries(typeTally).sort((a, b) => b[1] - a[1]).map(([sp, n]) => (
-            <span key={sp} onClick={() => document.querySelector(`[data-type-head="${sp}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" })} style={{ cursor: "pointer", padding: "3px 9px", borderRadius: 999, background: "rgba(255,255,255,0.07)", fontSize: 12, fontWeight: 800 }}>{SPECIES[sp]?.name || sp} <span style={{ color: C.dim }}>{n}</span></span>
+            <span key={sp} onClick={() => scrollWithin(document.querySelector(`[data-type-head="${sp}"]`))} style={{ cursor: "pointer", padding: "3px 9px", borderRadius: 999, background: "rgba(255,255,255,0.07)", fontSize: 12, fontWeight: 800 }}>{SPECIES[sp]?.name || sp} <span style={{ color: C.dim }}>{n}</span></span>
           ))}
         </div>
       )}

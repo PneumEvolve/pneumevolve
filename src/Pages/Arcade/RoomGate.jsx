@@ -14,11 +14,13 @@
 // Once started, the game stays mounted through partner drops / reconnects.
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
+import { useNoPageScroll } from "./noPageScroll";
 import { useArcadeRoom } from "./net/useArcadeRoom";
 import { S, C } from "./ui";
 import GameIcon from "./games/GameIcon";
 
 export default function RoomGate({ room, game, onLeave }) {
+  const gameRootRef = useNoPageScroll();   // scrolling inside a game never moves the page
   const net    = useArcadeRoom(room.id);
   const role   = room.role;
   const seatP1 = role === "p1";
@@ -123,7 +125,7 @@ export default function RoomGate({ room, game, onLeave }) {
   const gameSolo   = worldGame ? !net.partnerOnline : solo;
 
   return (
-    <div style={{ position: "relative", minHeight: "100svh", background: C.bg }}>
+    <div ref={gameRootRef} style={{ position: "relative", minHeight: "100svh", background: C.bg }}>
       {/* Room code + connection status, top-centre, for every game */}
       <div style={{
         position: "absolute", top: 10, left: "50%", transform: "translateX(-50%)", zIndex: 50,
