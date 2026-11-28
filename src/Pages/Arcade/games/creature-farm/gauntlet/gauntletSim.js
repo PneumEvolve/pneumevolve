@@ -1,3 +1,4 @@
+import { typeCounts } from "../eggs";
 // Gauntlet: a turn-based puzzle fight on a 5x5 board (Into the Breach style).
 //
 // Everything is known; nothing is random. Losses come from your own decisions.
@@ -10,6 +11,11 @@
 //               haystack: it doesn't move, and both things take 1 damage. Into water or off a
 //               cliff edge: gone (a "ring-out").
 //
+// Your team is 3 of your real farm creatures (memberFromCreature): their main type decides their
+// attack, a hybrid also gets its second type's attack, purebreds hit harder, Fight level adds
+// health, golden adds 1 health, Care heals between fights, and buddies standing side by side
+// push 1 further.
+//
 // A run is a chain of fights. Damage carries over; a creature that goes down is out for the run.
 // Between fights you pick a reward (two picks if you hit the bonus goal).
 //
@@ -20,17 +26,51 @@ export const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];          // up, right, d
 export const DIR_NAMES = ["up", "right", "down", "left"];
 export const MOVE = 3;
 
-// ── Your creatures (v1: same movement, different attacks) ─────────────────────
-export const CREATURES = {
-  pebblet:   { name: "Pebblet",   hp: 3, move: "Shell Bash", desc: "Hits the square next to it for 1 and pushes it 1.", dmg: 1 },
-  fluffwing: { name: "Fluffwing", hp: 3, move: "Gust",       desc: "Blows a gust in a straight line: the first thing it reaches is pushed 2 (no damage).", dmg: 0 },
-  emberpup:  { name: "Emberpup",  hp: 3, move: "Blaze Dash", desc: "Charges in a straight line until it hits something: 2 damage and a push of 1.", dmg: 2 },
+// ── Attacks ───────────────────────────────────────────────────────────────────
+// shape: adjacent (the square next to it) · line (first thing in a straight line) · charge (runs
+// along a line and hits the first thing). All your creatures move the same way.
+export const MOVES = {
+  bash:   { name: "Shell Bash", shape: "adjacent", dmg: 1, push: 1, desc: "Hits the square next to it for 1 and pushes it 1.", power: "+1 damage" },
+  gust:   { name: "Gust",       shape: "line",     dmg: 0, push: 2, desc: "A gust in a straight line: the first thing it reaches is pushed 2 (no damage).", power: "+1 push" },
+  dash:   { name: "Blaze Dash", shape: "charge",   dmg: 2, push: 1, desc: "Charges in a straight line until it hits something: 2 damage and a push of 1.", power: "+1 damage" },
+  snare:  { name: "Root Snare", shape: "line",     dmg: 1, root: true, desc: "Vines shoot in a line: the first thing takes 1 and is tangled (a goop can't move next turn).", power: "+1 damage" },
+  dazzle: { name: "Dazzle",     shape: "line",     dmg: 0, turn: true, desc: "A flash in a line: the first goop it reaches spins round and attacks the other way.", power: "also does 1 damage" },
+  splash: { name: "Splash",     shape: "line",     dmg: 0, pull: 1, heal: 1, desc: "Water in a line: pulls the first goop 1 toward you, or heals a friend (or the haystack) 1.", power: "+1 heal" },
+  zap:    { name: "Chain Zap",  shape: "line",     dmg: 1, chain: true, desc: "A bolt in a line: 1 damage to the first thing AND everything touching it, chain-style. Careful: friends too!", power: "+1 damage" },
+  // goop
+  chomp:  { name: "Chomp", shape: "adjacent", dmg: 2 },
+  spit:   { name: "Spit",  shape: "line",     dmg: 1 },
 };
+export const MOVE_OF = { pebblet: "bash", fluffwing: "gust", emberpup: "dash", mossling: "snare", glowmoth: "dazzle", puddlet: "splash", zapling: "zap" };
+export const BASE_HP = 3;
+
 // ── Goop ──────────────────────────────────────────────────────────────────────
 export const GOOP = {
-  biter:   { name: "Biter",   hp: 2, move: 2, dmg: 2, look: "goop",    desc: "Chomps the square next to it for 2." },
-  spitter: { name: "Spitter", hp: 2, move: 2, dmg: 1, look: "spitter", desc: "Spits in a straight line: the first thing in the way takes 1." },
+  biter:   { name: "Biter",   hp: 2, move: 2, attack: "chomp", dmg: 2, look: "goop",    desc: "Chomps the square next to it for 2." },
+  spitter: { name: "Spitter", hp: 2, move: 2, attack: "spit",  dmg: 1, look: "spitter", desc: "Spits in a straight line: the first thing in the way takes 1." },
 };
+
+// ── Your team from the farm ───────────────────────────────────────────────────
+// A farm creature as a Gauntlet fighter. teamCids: the other picks (so buddies can find each other).
+export function memberFromCreature(c, teamCids = []) {
+  const tc = typeCounts(c);
+  const fight = c.skills?.fight || 1, care = c.skills?.care || 1;
+  const main = MOVE_OF[c.species] || "bash";
+  const second = tc.length > 1 ? MOVE_OF[tc.find(t => t.type !== c.species)?.type] : null;
+  const maxHp = BASE_HP + Math.floor((fight - 1) / 2) + (c.traits?.rare ? 1 : 0);
+  return {
+    id: c.id, kind: c.species, name: c.name, traits: c.traits || {}, fight,
+    moves: second && second !== main ? [main, second] : [main],
+    power: tc.length === 1 ? 1 : 0,                         // purebred power (main attack only)
+    careHeal: Math.floor(care / 4),                         // heals this much after each fight
+    buddy: c.buddy && teamCids.includes(c.buddy) ? c.buddy : null,
+    hp: maxHp, maxHp, bonusDmg: 0, down: false,
+  };
+}
+// The built-in test team (no farm creatures).
+export function memberFromKind(kind, i) {
+  return { id: "m" + i, kind, name: kind[0].toUpperCase() + kind.slice(1), traits: {}, fight: 1, moves: [MOVE_OF[kind]], power: 0, careHeal: 0, buddy: null, hp: BASE_HP, maxHp: BASE_HP, bonusDmg: 0, down: false };
+}
 
 // ── Fights ────────────────────────────────────────────────────────────────────
 // map rows: . grass, # rock, ~ water, H haystack (must survive in "protect" fights)
@@ -87,11 +127,12 @@ export const REWARDS = {
 };
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
+// team: member objects (memberFromCreature) or species names (test team).
 export function newRun(team = ["pebblet", "fluffwing", "emberpup"]) {
   const run = {
     phase: "fight", fight: 0,
-    team: team.map((kind, i) => ({ id: "m" + i, kind, hp: CREATURES[kind].hp, maxHp: CREATURES[kind].hp, bonusDmg: 0, down: false })),
-    bonuses: 0, rewardsLeft: 0,
+    team: team.map((m, i) => (typeof m === "string" ? memberFromKind(m, i) : { ...m })),
+    bonuses: 0, rewardsLeft: 0, fightsWon: 0,
   };
   run.st = startFight(run, 0);
   return run;
@@ -110,7 +151,7 @@ export function startFight(run, idx) {
   run.team.forEach((m, i) => {
     if (m.down) return;
     const [x, y] = F.me[i];
-    st.units.push({ id: m.id, side: "me", kind: m.kind, x, y, hp: m.hp, maxHp: m.maxHp, bonusDmg: m.bonusDmg, moved: false, acted: false });
+    st.units.push({ id: m.id, side: "me", kind: m.kind, name: m.name, traits: m.traits, x, y, hp: m.hp, maxHp: m.maxHp, bonusDmg: m.bonusDmg, moves: m.moves, power: m.power || 0, buddy: m.buddy, moved: false, acted: false });
   });
   for (const [kind, x, y] of F.goop) addGoop(st, kind, x, y);
   planSpawns(st, F);
@@ -119,7 +160,7 @@ export function startFight(run, idx) {
 }
 
 function addGoop(st, kind, x, y) {
-  const g = { id: "g" + st.nextId++, side: "goop", kind, x, y, hp: GOOP[kind].hp, maxHp: GOOP[kind].hp, intent: null };
+  const g = { id: "g" + st.nextId++, side: "goop", kind, x, y, hp: GOOP[kind].hp, maxHp: GOOP[kind].hp, intent: null, moves: [GOOP[kind].attack], rooted: false };
   st.units.push(g);
   return g;
 }
@@ -161,20 +202,25 @@ function lineHit(st, x, y, dir) {
   }
 }
 
-// Where a creature's attack in a direction would land (for drawing and tapping).
-export function attackTarget(st, u, dir) {
+// Where an attack in a direction would land (for drawing and tapping). mi = which of its attacks.
+// (a creature without a move list falls back to its type's attack; a goop to its own)
+const movesOf = (u) => (u.moves && u.moves.length ? u.moves : [MOVE_OF[u.kind] || GOOP[u.kind]?.attack].filter(Boolean));
+export const moveOf = (u, mi = 0) => MOVES[movesOf(u)[mi] || movesOf(u)[0]];
+export function attackTarget(st, u, dir, mi = 0) {
+  const M = moveOf(u, mi);
+  if (!M) return null;
   const [dx, dy] = DIRS[dir];
-  if (u.kind === "pebblet" || u.kind === "biter") {
+  if (M.shape === "adjacent") {
     const x = u.x + dx, y = u.y + dy;
     if (!inside(x, y)) return null;
     return { x, y, dir };
   }
-  if (u.kind === "fluffwing" || u.kind === "spitter") {
+  if (M.shape === "line") {
     const h = lineHit(st, u.x, u.y, dir);
     if (h.what === "edge") return h.dist > 0 ? { x: h.x, y: h.y, dir, empty: true } : null;
     return { x: h.x, y: h.y, dir };
   }
-  if (u.kind === "emberpup") {
+  if (M.shape === "charge") {
     const h = lineHit(st, u.x, u.y, dir);
     if (h.what === "edge" && h.dist === 0) return null;
     if (h.what !== "edge" && h.dist === 1) return { x: h.x, y: h.y, dir, land: { x: u.x, y: u.y } };   // hits right next to it
@@ -215,21 +261,57 @@ export function push(st, u, dir, n = 1) {
   }
 }
 
+// A buddy standing right next to you: your pushes go 1 further.
+function buddyNear(st, u) {
+  if (!u.buddy) return false;
+  const b = st.units.find(v => v.id === u.buddy && v.hp > 0);
+  return !!b && Math.abs(b.x - u.x) + Math.abs(b.y - u.y) === 1;
+}
+export const buddyBoost = (st, u) => (buddyNear(st, u) ? 1 : 0);
+
 // Do an attack (yours or a goop's). Returns false if it can't be done.
-export function doAttack(st, u, dir) {
-  const t = attackTarget(st, u, dir);
+export function doAttack(st, u, dir, mi = 0) {
+  const t = attackTarget(st, u, dir, mi);
   if (!t) return false;
-  const dmg = (k) => k + (u.bonusDmg || 0);
-  st.events.push({ k: "attack", id: u.id, dir, x: t.x, y: t.y });
-  if (u.kind === "pebblet") { const v = unitAt(st, t.x, t.y); if (v) { hurt(st, v, dmg(1), u.id); if (v.hp > 0) push(st, v, dir, 1); } }
-  else if (u.kind === "fluffwing") { const v = !t.empty && unitAt(st, t.x, t.y); if (v) { if (u.bonusDmg) hurt(st, v, u.bonusDmg, u.id); if (v.hp > 0) push(st, v, dir, 2); } }
-  else if (u.kind === "emberpup") {
-    if (t.land.x !== u.x || t.land.y !== u.y) { u.x = t.land.x; u.y = t.land.y; st.events.push({ k: "slide", id: u.id, x: u.x, y: u.y }); }
-    const v = !t.empty && unitAt(st, t.x, t.y);
-    if (v) { hurt(st, v, dmg(2), u.id); if (v.hp > 0) push(st, v, dir, 1); }
+  const id = movesOf(u)[mi] || movesOf(u)[0];
+  const M = MOVES[id];
+  const p = mi === 0 ? (u.power || 0) : 0;                  // purebred power: main attack only
+  const extra = u.bonusDmg || 0;                            // "Sharper" reward
+  const shove = buddyBoost(st, u);
+  st.events.push({ k: "attack", id: u.id, dir, x: t.x, y: t.y, move: id });
+  if (M.shape === "charge" && (t.land.x !== u.x || t.land.y !== u.y)) { u.x = t.land.x; u.y = t.land.y; st.events.push({ k: "slide", id: u.id, x: u.x, y: u.y }); }
+  const v = !t.empty && unitAt(st, t.x, t.y);
+  if (!v) return true;
+  const friendly = u.side !== "goop" && (v.side === "me" || v.side === "obj");
+  switch (id) {
+    case "bash": case "dash":
+      hurt(st, v, M.dmg + p + extra, u.id); if (v.hp > 0) push(st, v, dir, M.push + shove); break;
+    case "gust":
+      if (extra) hurt(st, v, extra, u.id); if (v.hp > 0) push(st, v, dir, M.push + p + shove); break;
+    case "snare":
+      hurt(st, v, M.dmg + p + extra, u.id); if (v.hp > 0 && v.side === "goop") { v.rooted = true; st.events.push({ k: "root", id: v.id, x: v.x, y: v.y }); } break;
+    case "dazzle":
+      if (p + extra) hurt(st, v, p + extra, u.id);
+      if (v.hp > 0 && v.side === "goop" && v.intent != null) { v.intent = (v.intent + 2) % 4; st.events.push({ k: "dazzle", id: v.id, x: v.x, y: v.y }); }
+      break;
+    case "splash":
+      if (friendly) { const before = v.hp; v.hp = Math.min(v.maxHp, v.hp + M.heal + p); if (v.hp > before) st.events.push({ k: "heal", id: v.id, n: v.hp - before, x: v.x, y: v.y }); }
+      else { if (extra) hurt(st, v, extra, u.id); if (v.hp > 0) push(st, v, (dir + 2) % 4, M.pull + shove); }
+      break;
+    case "zap": {
+      // the bolt jumps through everything touching the first thing it hits (not back into the zapper)
+      const hitList = [v], seen = new Set([v.id, u.id]);
+      for (let i = 0; i < hitList.length; i++) {
+        const a = hitList[i];
+        for (const [dx, dy] of DIRS) { const n = unitAt(st, a.x + dx, a.y + dy); if (n && !seen.has(n.id)) { seen.add(n.id); hitList.push(n); } }
+      }
+      for (const a of hitList) { st.events.push({ k: "zap", id: a.id, x: a.x, y: a.y }); hurt(st, a, M.dmg + p + extra, u.id); }
+      break;
+    }
+    case "chomp": hurt(st, v, GOOP.biter.dmg, u.id); break;
+    case "spit": hurt(st, v, GOOP.spitter.dmg, u.id); break;
+    default: break;
   }
-  else if (u.kind === "biter") { const v = unitAt(st, t.x, t.y); if (v) hurt(st, v, GOOP.biter.dmg, u.id); }
-  else if (u.kind === "spitter") { const v = !t.empty && unitAt(st, t.x, t.y); if (v) hurt(st, v, GOOP.spitter.dmg, u.id); }
   return true;
 }
 
@@ -243,10 +325,10 @@ export function moveTo(st, id, x, y) {
   st.events.push({ k: "slide", id: u.id, x, y, walk: true });
   return true;
 }
-export function attack(st, id, dir) {
+export function attack(st, id, dir, mi = 0) {
   const u = st.units.find(v => v.id === id);
   if (!u || st.phase !== "player" || u.side !== "me" || u.hp <= 0 || u.acted) return false;
-  if (!doAttack(st, u, dir)) return false;
+  if (!doAttack(st, u, dir, mi)) return false;
   u.acted = true; u.moved = true;
   checkEnd(st, false);
   return true;
@@ -282,7 +364,8 @@ export function goopStep(st) {
 // Goop AI: pick the spot (within 2 squares, or stay) and direction that hits the best target.
 // Creatures and the haystack are what they want; they don't like hitting each other.
 function planGoop(st, g, first) {
-  const spots = [{ x: g.x, y: g.y, d: 0 }, ...reach(st, g, GOOP[g.kind].move)];
+  const spots = [{ x: g.x, y: g.y, d: 0 }, ...(g.rooted ? [] : reach(st, g, GOOP[g.kind].move))];
+  if (g.rooted) { g.rooted = false; st.events.push({ k: "unroot", id: g.id }); }
   let best = null;
   for (const p of spots) {
     if (tile(st, p.x, p.y) !== "grass") continue;
@@ -352,7 +435,9 @@ export function finishFight(run) {
     if (m.hp <= 0) m.down = true;
   }
   if (!st.result.won) { run.phase = "lost"; return true; }
+  run.fightsWon++;
   if (st.result.bonus) run.bonuses++;
+  for (const m of run.team) if (!m.down && m.careHeal) m.hp = Math.min(m.maxHp, m.hp + m.careHeal);   // good carers patch themselves up
   if (run.fight >= FIGHTS.length - 1) { run.phase = "won"; return true; }
   run.phase = "reward"; run.rewardsLeft = st.result.bonus ? 2 : 1;
   return true;
@@ -379,3 +464,20 @@ export function retryFight(run) {
   // (testing helper / "try again" after losing the first fight: fresh run)
   return newRun(run.team.map(m => m.kind));
 }
+
+// ── What a run brings home to the farm (used by farmWorld's gauntlet_end / medal_buy) ──
+export const GAUNTLET_COINS = [0, 40, 100, 200];           // by fights won (whole run: 200)
+export const BONUS_COINS = 25;                               // per bonus goal
+export const FIGHT_XP_SECS = 8 * 60;                         // Fight practice per fight played
+export const MEDALS_FOR_WIN = 2;                             // + 1 per bonus goal
+// Beating the whole run: an egg, better with more bonus goals (your first win: at least rare).
+export function gauntletEgg(bonuses, firstWin) {
+  const r = bonuses >= 3 ? "epic" : bonuses >= 1 ? "rare" : "uncommon";
+  return firstWin && r === "uncommon" ? "rare" : r;
+}
+export const MEDAL_SHOP = {
+  pen:       { name: "Pen spot",        cost: 3,  desc: "One more spot in the pens." },
+  rare:      { name: "Rare egg",        cost: 5,  egg: "rare", desc: "Goes straight to a Hatchery." },
+  epic:      { name: "Epic egg",        cost: 12, egg: "epic", desc: "Goes straight to a Hatchery." },
+  legendary: { name: "Legendary egg",   cost: 25, egg: "legendary", desc: "The best eggs there are." },
+};

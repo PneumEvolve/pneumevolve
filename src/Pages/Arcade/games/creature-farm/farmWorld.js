@@ -26,6 +26,7 @@ import {
   PEACE_SECS, PEACE_BOOST, DEFEND_FIRST,
 } from "./ranch";
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
+import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby } from "./eggs";
 
 // ── Map (world units; the canvas scales to fit) ──────────────────────────────
@@ -304,6 +305,11 @@ export function farmReducer(w0, a) {
         const creatures = { ...w.creatures };
         for (const id of w.stampede.cids) if (creatures[id]?.away === "stampede") creatures[id] = { ...creatures[id], away: false };
         return farmReducer({ ...w, creatures, stampede: null, log: addLog(w.log, a, "The Stampede crew wandered home on their own", "day") }, a);
+      }
+      if (w.gauntlet && a.t - w.gauntlet.at > 45 * 60 * 1000) {   // a Gauntlet team that never got sent home (closed tab)
+        const creatures = { ...w.creatures };
+        for (const id of w.gauntlet.cids) if (creatures[id]?.away === "gauntlet") creatures[id] = { ...creatures[id], away: false, energy: 40 };
+        return farmReducer({ ...w, creatures, gauntlet: null, log: addLog(w.log, a, "The Gauntlet team wandered home on their own", "day") }, a);
       }
       if (w.wilds && a.t - w.wilds.at > 40 * 60 * 1000) {        // a trip that never came back (closed tab): everyone walks home
         const creatures = { ...w.creatures };
@@ -590,6 +596,64 @@ export function farmReducer(w0, a) {
       const cids = (a.cids || []).filter(id => { const c = w.creatures[id]; return c && canManage(c, by) && c.grow == null; }).slice(0, 3);
       return { ...w, crew: { ...(w.crew || {}), [by]: cids } };
     }
+    // ── The Gauntlet ─────────────────────────────────────────────────────────
+    // A run started: up to 3 of your grown-ups are away (no farm work) until gauntlet_end.
+    case "gauntlet_go": {
+      if (!by || w.gauntlet) return w;
+      const ids = [...new Set(a.cids || [])].filter(id => { const c = w.creatures[id]; return c && canManage(c, by) && !c.away && !c.nest && c.grow == null; }).slice(0, 3);
+      if (!ids.length) return w;
+      const creatures = { ...w.creatures };
+      for (const id of ids) creatures[id] = { ...creatures[id], away: "gauntlet", resting: false };
+      return { ...w, creatures, gauntlet: { at: a.t, cids: ids, by }, log: addLog(w.log, a, `took ${ids.map(id => creatures[id].name).join(", ")} into the Gauntlet`, "info") };
+    }
+    // A run ended (won, lost or left): the team comes home with Fight practice; coins, Medals and maybe an egg.
+    case "gauntlet_end": {
+      if (!w.gauntlet || (by && w.gauntlet.by !== by)) return w;
+      const fightsWon = Math.max(0, Math.min(3, Math.floor(Number(a.fightsWon) || 0)));
+      const bonuses = Math.max(0, Math.min(fightsWon, Math.floor(Number(a.bonuses) || 0)));
+      const won = !!a.won && fightsWon === 3;
+      const played = Math.min(3, fightsWon + (won || a.quit ? 0 : 1));
+      const creatures = { ...w.creatures };
+      let log = w.log, nextId = w.nextId;
+      const back = new Map((a.team || []).map(m => [m.cid, m]));
+      for (const id of w.gauntlet.cids) {
+        const c0 = creatures[id];
+        if (!c0) continue;
+        const m = back.get(id) || {};
+        const c = { ...c0, away: false, energy: m.down ? 15 : Math.max(10, (c0.energy ?? 100) - 20), happy: Math.max(0, Math.min(100, (c0.happy || 0) + (won ? 6 : m.down ? -5 : 0))) };
+        for (const line of addSkillXp(c, "fight", FIGHT_XP_SECS * played)) log = addLog(log, a, line, "catch");
+        creatures[id] = c;
+      }
+      const coins = GAUNTLET_COINS[fightsWon] + BONUS_COINS * bonuses;
+      const medals = bonuses + (won ? MEDALS_FOR_WIN : 0);
+      const x = { ...w, creatures, gauntlet: null, coins: Math.round((w.coins + coins) * 100) / 100, medals: (w.medals || 0) + medals, gauntletWins: (w.gauntletWins || 0) + (won ? 1 : 0), gauntletBest: Math.max(w.gauntletBest || 0, won ? 3 + bonuses : fightsWon) };
+      if (won) {
+        const rarity = gauntletEgg(bonuses, !w.gauntletWins);
+        const rng = rngFrom(((Number(a.r) || 0.5) * 5.3 + nextId * 0.23) % 1);
+        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(rarity, rng), by, name: freshName(rng, w) }];
+        log = addLog(log, a, `beat the Gauntlet! +${coins} coins, ${medals} Medal${medals === 1 ? "" : "s"} and a ${RARITY_INFO[rarity].name.toLowerCase()} egg`, "catch");
+      } else {
+        log = addLog(log, a, `came back from the Gauntlet after ${fightsWon} win${fightsWon === 1 ? "" : "s"}${coins ? ` (+${coins} coins${medals ? `, ${medals} Medal${medals === 1 ? "" : "s"}` : ""})` : ""}`, "info");
+      }
+      return { ...x, nextId, log };
+    }
+    // Medal Shop.
+    case "medal_buy": {
+      const item = MEDAL_SHOP[a.item];
+      if (!by || !item || (w.medals || 0) < item.cost) return w;
+      const x = { ...w, medals: w.medals - item.cost };
+      let nextId = w.nextId, log;
+      if (item.egg) {
+        const rng = rngFrom(((Number(a.r) || 0.5) * 3.7 + nextId * 0.31) % 1);
+        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(item.egg, rng), by, name: freshName(rng, w) }];
+        log = addLog(w.log, a, `traded ${item.cost} Medals for a ${item.name.toLowerCase()} (put it in a Hatchery)`, "catch");
+      } else if (a.item === "pen") {
+        x.penSlots = (w.penSlots || 4) + 1;
+        log = addLog(w.log, a, `traded ${item.cost} Medals for a pen spot`, "catch");
+      }
+      return { ...x, nextId, log };
+    }
+
     // A Stampede run started: the crew is out (no farm work) until run_loot brings them back.
     case "stampede_go": {
       if (!by) return w;

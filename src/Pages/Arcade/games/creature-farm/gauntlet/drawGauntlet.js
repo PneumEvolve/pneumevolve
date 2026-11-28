@@ -103,6 +103,14 @@ export function drawBoard(cv, view) {
     if (!tg.empty || true) { ctx.fillStyle = "rgba(255,70,90,0.22)"; ctx.fillRect(ox + tg.x * T + 2, oy + tg.y * T + 2, T - 4, T - 4); }
   }
 
+  // buddies standing side by side: a little heart between them (their pushes go 1 further)
+  for (const u of shown.units) {
+    if (u.side !== "me" || u.hp <= 0 || !u.buddy || u.id > u.buddy) continue;
+    const b = shown.units.find(v => v.id === u.buddy && v.hp > 0);
+    if (!b || Math.abs(b.x - u.x) + Math.abs(b.y - u.y) !== 1) continue;
+    const hx = (cx(u.x) + cx(b.x)) / 2, hy = (cy(u.y) + cy(b.y)) / 2 - T * 0.15, r = T * 0.07;
+    ctx.fillStyle = "#ff6fae"; ctx.beginPath(); ctx.arc(hx - r * 0.5, hy, r * 0.6, 0, TAU); ctx.arc(hx + r * 0.5, hy, r * 0.6, 0, TAU); ctx.moveTo(hx - r * 1.05, hy + r * 0.2); ctx.lineTo(hx, hy + r * 1.2); ctx.lineTo(hx + r * 1.05, hy + r * 0.2); ctx.fill();
+  }
   // things on the board (sorted top to bottom so lower ones overlap)
   const units = shown.units.filter(u => u.hp > 0 || view.fading?.[u.id]).slice().sort((a, b) => (view.pos?.[a.id]?.y ?? a.y) - (view.pos?.[b.id]?.y ?? b.y));
   for (const u of units) {
@@ -115,7 +123,8 @@ export function drawBoard(cv, view) {
       if (view.sel === u.id) { ctx.strokeStyle = P_COL; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(X, Y, T * 0.36, T * 0.13, 0, 0, TAU); ctx.stroke(); }
       const s = T / 70;
       ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
-      drawCreature(ctx, 0, 0, u.kind, { hue: SPECIES[u.kind]?.hue ?? 0, size: 1 }, { face: 1, t: t + Number(u.id.slice(1)), moving: false, scale: 1 });
+      const tr = u.traits && u.traits.hue != null ? { ...u.traits, size: 1 } : { hue: SPECIES[u.kind]?.hue ?? 0, size: 1 };
+      drawCreature(ctx, 0, 0, u.kind, tr, { face: 1, t: t + (u.id.charCodeAt(u.id.length - 1) % 7), moving: false, scale: 1 });
       ctx.restore();
       if (u.acted && st.phase === "player") { ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.font = `900 ${Math.round(T * 0.16)}px system-ui`; ctx.textAlign = "center"; ctx.fillText("done", X, Y - T * 0.62); }
     } else if (u.side === "goop") {
@@ -123,6 +132,11 @@ export function drawBoard(cv, view) {
       ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
       drawGoop(ctx, { kind: GOOP[u.kind].look, x: 0, y: 0, id: Number(u.id.slice(1)), flash, hpFrac: 1 }, t);
       ctx.restore();
+      if (u.rooted) {                                         // tangled in vines: won't move next turn
+        ctx.strokeStyle = "#3f9f3a"; ctx.lineWidth = Math.max(2, T * 0.04);
+        for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(X - T * 0.3 + i * T * 0.3, Y + T * 0.05); ctx.quadraticCurveTo(X - T * 0.15 + i * T * 0.3, Y - T * 0.35, X - T * 0.05 + i * T * 0.25, Y - T * 0.05); ctx.stroke(); }
+        ctx.fillStyle = "#7fdc8a"; ctx.beginPath(); ctx.ellipse(X - T * 0.18, Y - T * 0.25, T * 0.06, T * 0.03, -0.6, 0, TAU); ctx.ellipse(X + T * 0.2, Y - T * 0.2, T * 0.06, T * 0.03, 0.6, 0, TAU); ctx.fill();
+      }
       // attack order number
       const n = goops(shown).filter(g => g.intent != null).findIndex(g => g.id === u.id);
       if (n >= 0 && st.phase !== "done") {
