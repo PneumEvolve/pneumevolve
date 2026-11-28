@@ -29,7 +29,12 @@ export default function Gauntlet({ onExit }) {
   if (typeof window !== "undefined" && window.__ARCADE_DEBUG__) window.__ARCADE_DEBUG__.gauntlet = { run: runRef, layout: layoutRef };
   const selU = sel ? st.units.find(u => u.id === sel && u.hp > 0) : null;
   const reachable = selU && canMove(st, selU) ? reach(st, selU) : null;
-  const targets = selU && !selU.acted && st.phase === "player" ? [0, 1, 2, 3].map(d => attackTarget(st, selU, d)).filter(Boolean) : null;
+  // Attack squares. One that wouldn't hit anything is left out when you could walk there instead,
+  // so tapping an empty square next to your creature always means "move there".
+  const targets = selU && !selU.acted && st.phase === "player"
+    ? [0, 1, 2, 3].map(d => attackTarget(st, selU, d)).filter(Boolean)
+        .filter(g => unitAt(st, g.x, g.y) || !(reachable || []).some(p => p.x === g.x && p.y === g.y))
+    : null;
   const preview = selU && previewDir != null ? (() => { const s = clone(st); attack(s, selU.id, previewDir); return s; })() : null;
 
   // ── animation: positions glide, hits flash, numbers float ───────────────────

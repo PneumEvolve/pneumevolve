@@ -234,7 +234,20 @@ function AwayReport({ rep, onDismiss }) {
 // ── Creatures ─────────────────────────────────────────────────────────────────
 const FILTERS = [["all", "All"], ["mine", "Mine"], ["help", "Need help"], ["idle", "No job"], ["meadow", "Meadow"]];
 // Sorting: by a skill (best first), or by how they're doing.
-const SORTS = [["", "Default"], ...SKILLS.map(s => [s, SKILL_NAMES[s]]), ["type", "Type"], ["happy", "Happiest"], ["hungry", "Hungriest"]];
+const SORTS = [["", "Default"], ...SKILLS.map(s => [s, SKILL_NAMES[s]]), ["type", "Type"], ["jobs", "Jobs"], ["happy", "Happiest"], ["hungry", "Hungriest"]];
+// Which "Jobs" group a creature goes in. Babies, creatures out on a trip and nesting parents get their own groups.
+const JOB_GROUPS = [...Object.keys(JOBS), "nesting", "away", "baby", "none"];
+function jobGroup(c) {
+  if (c.grow != null) return "baby";
+  if (c.away) return "away";
+  if (c.nest) return "nesting";
+  return JOBS[c.job] ? c.job : "none";
+}
+function jobGroupName(k) {
+  if (JOBS[k]) return `${JOBS[k].name}s`;
+  return { nesting: "Nesting", away: "Out on a trip", baby: "Babies", none: "No job" }[k] || k;
+}
+
 function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
   const [filter, setFilter] = useState("all");
   const [sortBy, setSortBy] = useState(() => { try { return localStorage.getItem("ranch_sort") || ""; } catch { return ""; } });
@@ -249,7 +262,13 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
   // Type: group by main species, biggest group first; purebreds lead each group.
   const typeTally = {};
   for (const c of list) typeTally[c.species] = (typeTally[c.species] || 0) + 1;
-  if (sortBy === "type") list.sort((a, b) => typeTally[b.species] - typeTally[a.species] || a.species.localeCompare(b.species) || typeCounts(a).length - typeCounts(b).length || (a.name || "").localeCompare(b.name || ""));
+  // Jobs: one group per job (in the job list's order), best at that job first; then nesting, away, babies, no job.
+  const jobTally = {};
+  for (const c of list) { const k = jobGroup(c); jobTally[k] = (jobTally[k] || 0) + 1; }
+  const jobRank = (k) => { const i = JOB_GROUPS.indexOf(k); return i < 0 ? 99 : i; };
+  const jobSkill = (c) => { const sk = JOBS[c.job]?.skill; return sk ? (c.skills?.[sk] || 1) * 1e6 + (c.xp?.[sk] || 0) : 0; };
+  if (sortBy === "jobs") list.sort((a, b) => jobRank(jobGroup(a)) - jobRank(jobGroup(b)) || jobSkill(b) - jobSkill(a) || (a.name || "").localeCompare(b.name || ""));
+  else if (sortBy === "type") list.sort((a, b) => typeTally[b.species] - typeTally[a.species] || a.species.localeCompare(b.species) || typeCounts(a).length - typeCounts(b).length || (a.name || "").localeCompare(b.name || ""));
   else if (sortBy === "happy") list.sort((a, b) => b.happy - a.happy);
   else if (sortBy === "hungry") list.sort((a, b) => a.hunger - b.hunger);
   else if (sortBy) list.sort((a, b) => (b.skills?.[sortBy] || 1) - (a.skills?.[sortBy] || 1) || (b.xp?.[sortBy] || 0) - (a.xp?.[sortBy] || 0));
@@ -278,8 +297,18 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
           ))}
         </div>
       )}
+      {sortBy === "jobs" && list.length > 0 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {Object.keys(jobTally).sort((a, b) => jobRank(a) - jobRank(b)).map(k => (
+            <span key={k} onClick={() => scrollWithin(document.querySelector(`[data-job-head="${k}"]`))} style={{ cursor: "pointer", padding: "3px 9px", borderRadius: 999, background: "rgba(255,255,255,0.07)", fontSize: 12, fontWeight: 800 }}>{jobGroupName(k)} <span style={{ color: C.dim }}>{jobTally[k]}</span></span>
+          ))}
+        </div>
+      )}
       {list.map((c, i) => (
         <React.Fragment key={c.id}>
+        {sortBy === "jobs" && (i === 0 || jobGroup(list[i - 1]) !== jobGroup(c)) && (
+          <div data-job-head={jobGroup(c)} style={{ marginTop: i ? 8 : 2, fontSize: 13, fontWeight: 900, color: "#8fd3ff" }}>{jobGroupName(jobGroup(c))} · {jobTally[jobGroup(c)]}</div>
+        )}
         {sortBy === "type" && (i === 0 || list[i - 1].species !== c.species) && (
           <div data-type-head={c.species} style={{ marginTop: i ? 8 : 2, fontSize: 13, fontWeight: 900, color: "#c9a7ff" }}>{SPECIES[c.species]?.name || c.species}s · {typeTally[c.species]}</div>
         )}
