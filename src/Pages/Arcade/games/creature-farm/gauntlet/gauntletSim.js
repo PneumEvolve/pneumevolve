@@ -61,7 +61,7 @@ export function memberFromCreature(c, teamCids = []) {
   const maxHp = BASE_HP + Math.floor((fight - 1) / 2) + (c.traits?.rare ? 1 : 0);
   return {
     id: c.id, kind: c.species, name: c.name, traits: c.traits || {}, fight,
-    moves: second && second !== main ? [main, second] : [main],
+    moves: [main, second, c.learned].filter((m, i, all) => m && MOVES[m] && all.indexOf(m) === i),   // type move, hybrid move, move taught with expedition materials
     power: tc.length === 1 ? 1 : 0,                         // purebred power (main attack only)
     careHeal: Math.floor(care / 4),                         // heals this much after each fight
     buddy: c.buddy && teamCids.includes(c.buddy) ? c.buddy : null,
@@ -199,7 +199,7 @@ export function startFight(run, idx) {
   run.team.forEach((m, i) => {
     if (m.down) return;
     const [x, y] = F.me[i] || F.me[F.me.length - 1];
-    st.units.push({ id: m.id, side: "me", kind: m.kind, name: m.name, traits: m.traits, x, y, hp: m.hp, maxHp: m.maxHp, bonusDmg: m.bonusDmg, moves: m.moves, power: m.power || 0, buddy: m.buddy, moved: false, acted: false });
+    st.units.push({ id: m.id, side: "me", kind: m.kind, name: m.name, traits: m.traits, x, y, hp: m.hp, maxHp: m.maxHp, bonusDmg: m.bonusDmg, moves: m.moves, power: m.power || 0, buddy: m.buddy, slot: m.slot || 0, moved: false, acted: false });
   });
   for (const [kind, x, y] of F.goop) addGoop(st, kind, x, y);
   if (run.team.length > 3) for (const [kind, x, y] of F.coopGoop || []) if (!unitAt(st, x, y)) addGoop(st, kind, x, y);

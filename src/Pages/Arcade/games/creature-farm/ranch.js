@@ -283,6 +283,7 @@ export function stateOf(c) {
   if (c.away) return "away";
   if (c.follow) return "following";
   if (!c.housed) return "meadow";
+  if (c.hurt > 0) return "hurt";
   if (c.hunger < STOP_HUNGER) return "starving";
   if (c.happy < STOP_HAPPY) return "sad";
   if (c.resting) return "resting";
@@ -292,7 +293,7 @@ export function stateOf(c) {
   return "working";
 }
 export const STATE_TEXT = {
-  away: "out in the Wilds", following: "following someone", meadow: "waiting in the meadow (no pen spot)", starving: "too hungry to work", sad: "too sad to work",
+  away: "away from the farm", hurt: "hurt: resting up in the pen", following: "following someone", meadow: "waiting in the meadow (no pen spot)", starving: "too hungry to work", sad: "too sad to work",
   resting: "resting", idle: "no job", working: "working", nesting: "nesting (making an egg)", baby: "a baby, growing up",
 };
 export const makesGoods = (c) => !inMeadow(c) && !c.away && c.grow == null && c.hunger >= STOP_HUNGER && c.happy >= PRODUCE_HAPPY;
@@ -354,6 +355,12 @@ export function finishCrafts(w, key, rep) {
 // ── The simulation (one step of dt seconds at world time tMs) ─────────────────
 // Mutates a copied world `w` (farmWorld clones before calling).
 // rep: report counters (or null for live ticks).
+// How fast a hurt creature heals (seconds of hurt gone per second): half speed out in the meadow,
+// normal in the pen, faster in the pen with a Groomer on duty.
+export function healRate(c, meadow, boost = 1) { return meadow ? 0.5 : boost; }
+export function healBoostOf(w) {
+  return 1 + 0.25 * Object.values(w.creatures || {}).reduce((m, c) => (c.job === "groomer" && stateOf(c) === "working" ? Math.max(m, c.skills?.care || 1) : m), 0);
+}
 export function stepRanch(w, dt, tMs, rep) {
   if (w.rules) applyRules(w);
   const calm = peaceBoost(w, tMs);                          // a Peaceful Night after defending the farm
@@ -373,6 +380,8 @@ export function stepRanch(w, dt, tMs, rep) {
   const crewed = {};                                      // workshops with a Crafter on shift this step
 
   const onDummy = training(w);
+  // Groomers on duty also patch up hurt creatures: the best one's Care speeds healing.
+  const healBoost = 1 + 0.25 * list.reduce((m, c) => (c.job === "groomer" && stateOf(c) === "working" ? Math.max(m, c.skills?.care || 1) : m), 0);
   for (const c of list) {
     if (c.away) continue;                                  // out in the Wilds: frozen until they're back
     const pw = PERSONALITY_WORK[c.traits.personality] || {};
@@ -386,7 +395,8 @@ export function stepRanch(w, dt, tMs, rep) {
     // ── needs
     c.hunger = Math.max(0, c.hunger - HUNGER_DRAIN * dt * (pw.hunger || 1));
     if (working) c.energy = Math.max(0, c.energy - ENERGY_WORK * dt * (pw.energy || 1));
-    else c.energy = Math.min(100, c.energy + ENERGY_REST * dt * bedsBoost(w) * (st === "resting" ? 1 : 0.5));
+    else c.energy = Math.min(100, c.energy + ENERGY_REST * dt * bedsBoost(w) * (st === "resting" || st === "hurt" ? 1 : 0.5));
+    if (c.hurt > 0) { c.hurt = Math.max(0, c.hurt - dt * healRate(c, meadow, healBoost)); if (!c.hurt) { delete c.hurt; w._news = rep ? w._news : [...(w._news || []), `${c.name} is all better.`]; } }
     if (c.resting && c.energy >= RESTED) c.resting = false;
     if (!c.resting && c.energy < TIRED && c.job) c.resting = true;
 

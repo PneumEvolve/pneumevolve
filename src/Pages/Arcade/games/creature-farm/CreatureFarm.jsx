@@ -43,7 +43,8 @@ import {
 } from "./drawFarm";
 import StampedeRun from "./stampede/StampedeRun";
 import { RARITY_INFO, eggPreview, canAfford, typeLabel, comboKey, roomForBaby } from "./eggs";
-import { ItemIcon } from "./RanchPanel";
+import { ItemIcon, EggIcon } from "./RanchPanel";
+import { Postcard } from "./expeditions/ExpeditionsTab";
 import StickerBook, { StickerBadge } from "./StickerBook";
 import { suggestPair, newStickerChance, isNewSticker } from "./stickers";
 import WildsRun from "./wilds/WildsRun";
@@ -70,6 +71,8 @@ const RUNS = [
     desc: "Drive a cart over the hills to the finish. Hold gas to go; in the air, gas and brake tip the cart so you land on your wheels. Crash and you're put back a little way. Race each other and the neighbours." },
   { id: "gauntlet", name: "The Gauntlet", ready: true, mini: true, group: "Adventures", time: "10 minutes", play: "Pick a team",
     desc: "Co-op puzzle fights on a small board, one turn at a time. The goop show what they'll do next: block it, dodge it, or push them into each other. 3 fights picked from 10 for coins, Medals, Fight practice and an egg. Spend Medals on eggs and pen spots." },
+  { id: "expeditions", name: "Expeditions", ready: true, group: "Adventures",
+    desc: "Send a team of 3 off exploring for 20 minutes, an hour or overnight while you do other things. Pick the zone, how long and how deep. They bring back goods, materials that teach Gauntlet moves, skill practice and sometimes rare eggs, plus a postcard." },
   { id: "stampede", name: "Critter Stampede", ready: true, group: "Adventures",
     desc: "Endless field. Run circles around critters to tame them; every species in your herd gives you an ability (keys 1-7), and your herd can be 10 + your pen spots big. Your herd makes goods as you run, goop drop coins, and the Goop King drops an egg. Bring some critters home too." },
   { id: "wilds", name: "The Wilds", ready: true, group: "Adventures",
@@ -742,9 +745,14 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         <HatchParty c={world.creatures[party]} world={world} mine={world.creatures[party].owner === myId}
           onName={(name) => name && W.dispatch({ type: "rename", cid: party, name })} onClose={() => setParty(null)} />
       )}
+      {!myRun && !board && !party && world && (() => {
+        const pc = (world.postcards || []).find(p => p.by === String(myId));
+        return pc ? <Postcard key={pc.id} pc={pc} world={world} ui={{ ItemIcon, EggIcon, Portrait }} onClose={() => W.dispatch({ type: "postcard_seen", id: pc.id })} /> : null;
+      })()}
       {board && (
         <RunBoard leader={myLeader()} world={world} partnerRun={partnerRun} partnerName={cap(nameOf(partnerId))}
-          onStart={startRun} onJoin={joinRun} onClose={() => setBoard(false)} canAct={W.canAct} myId={myId} dispatch={W.dispatch} />
+          onStart={startRun} onJoin={joinRun} onClose={() => setBoard(false)} canAct={W.canAct} myId={myId} dispatch={W.dispatch}
+          onExpeditions={() => { setBoard(false); openRanch("expeditions"); }} />
       )}
 
       {(myRun?.kind === "wilds" || myRun?.kind === "defend") && (
@@ -908,7 +916,7 @@ function CrewPicker({ world, myId, dispatch, canAct, leader }) {
   );
 }
 
-function RunBoard({ leader, world, partnerRun, partnerName, onStart, onJoin, onClose, canAct, myId, dispatch }) {
+function RunBoard({ leader, world, partnerRun, partnerName, onStart, onJoin, onClose, canAct, myId, dispatch, onExpeditions }) {
   return (
     <div style={overlayStyle} onClick={onClose}>
       <div style={{ ...panelStyle, maxWidth: 480, maxHeight: "calc(100svh - 24px)", overflowY: "auto", alignItems: "stretch" }} onClick={e => e.stopPropagation()}>
@@ -940,6 +948,12 @@ function RunBoard({ leader, world, partnerRun, partnerName, onStart, onJoin, onC
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <span style={{ flex: 1, fontSize: 12, color: C.dim }}>About 10–15 minutes. Mix a Tank, a Healer and some damage. Pack food for the road.</span>
                 <button disabled={!canAct || !!world?.wilds} onClick={() => onStart("wilds", "easy")} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>{world?.wilds ? "Squad is out" : "Plan a trip"}</button>
+              </div>
+            )}
+            {r.id === "expeditions" && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ flex: 1, fontSize: 12, color: C.dim }}>{(world?.expeditions || []).length ? `${world.expeditions.length} team${world.expeditions.length === 1 ? " is" : "s are"} out exploring.` : "Nobody's out right now."}</span>
+                <button data-expeditions onClick={onExpeditions} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>Send a team</button>
               </div>
             )}
             {r.mini && (

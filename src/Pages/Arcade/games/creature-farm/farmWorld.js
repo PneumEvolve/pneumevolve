@@ -26,6 +26,8 @@ import {
   PEACE_SECS, PEACE_BOOST, DEFEND_FIRST,
 } from "./ranch";
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
+import { ZONES, DURATIONS, RISKS, MATS, TEACH, BALM, EXP_MAX, TEAM_MAX, planExpedition, xpFor } from "./expeditions/expeditionSim";
+import { MOVES as GAUNTLET_MOVES, MOVE_OF } from "./gauntlet/gauntletSim";
 import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby } from "./eggs";
 
@@ -284,6 +286,46 @@ function ensureRanch(w, a) {
 }
 
 // ── Rules ─────────────────────────────────────────────────────────────────────
+// Expedition teams whose time is up come home: practice, goods, materials, coins,
+// maybe an egg, maybe a scrape, and a postcard for whoever sent them.
+const POSTCARDS_MAX = 12;
+function returnExpeditions(w, a) {
+  const due = (w.expeditions || []).filter(e => e.until <= a.t);
+  if (!due.length) return w;
+  const creatures = { ...w.creatures }, food = { ...w.food }, mats = { ...(w.mats || {}) };
+  let log = w.log, nextId = w.nextId, coins = w.coins || 0, eggs = w.eggs || [], postcards = w.postcards || [];
+  for (const e of due) {
+    const Z = ZONES[e.zone], R = RISKS[e.risk], P = e.plan;
+    const xp = xpFor(e.dur, e.risk);
+    const back = [];
+    for (const id of e.cids) {
+      const c0 = creatures[id];
+      if (!c0 || c0.away !== "expedition") continue;
+      const c = { ...c0, away: false, resting: false, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };
+      c.energy = Math.max(8, (c0.energy ?? 100) - R.energy);
+      if (c.energy < 30 && c.job) c.resting = true;
+      c.happy = Math.min(100, (c0.happy || 0) + (e.risk === "safe" ? 8 : 4));
+      if (P.hurt[id]) c.hurt = (c0.hurt || 0) + P.hurt[id];
+      for (const line of addSkillXp(c, Z.skills[0], xp.main)) log = addLog(log, { ...a, by: null }, line, "catch");
+      for (const line of addSkillXp(c, Z.skills[1], xp.second)) log = addLog(log, { ...a, by: null }, line, "catch");
+      creatures[id] = c; back.push(id);
+    }
+    for (const [k, n] of Object.entries(P.loot)) food[k] = (food[k] || 0) + n;
+    mats[Z.mat] = (mats[Z.mat] || 0) + P.mats;
+    coins += P.coins;
+    let eggId = null;
+    if (P.egg) {
+      const rng = rngFrom((P.seed % 100000) / 100000);
+      eggId = `e${nextId++}`;
+      eggs = [...eggs, { id: eggId, ...wildEgg(P.egg, rng), by: e.by, name: freshName(rng, w) }];
+    }
+    postcards = [...postcards, { id: e.id, by: e.by, zone: e.zone, dur: e.dur, risk: e.risk, cids: back, at: a.t, loot: P.loot, mats: P.mats, coins: P.coins, egg: P.egg, hurt: P.hurt, line: P.line }].slice(-POSTCARDS_MAX);
+    const names = back.map(id => creatures[id].name).join(", ");
+    log = addLog(log, { ...a, by: e.by }, `'s team (${names}) came back from ${Z.name}${P.egg ? ` with a ${RARITY_INFO[P.egg].name.toLowerCase()} egg!` : ""}`, "catch");
+  }
+  return { ...w, creatures, food, mats, coins: Math.round(coins * 100) / 100, eggs, postcards, nextId, log, expeditions: (w.expeditions || []).filter(e => e.until > a.t) };
+}
+
 export function farmReducer(w0, a) {
   let w = ensureRanch(w0, a);
   // Sticker Book: any mix on the farm that isn't in the book yet becomes a sticker
@@ -301,6 +343,7 @@ export function farmReducer(w0, a) {
     case "tick": {
       const real = clamp((a.t - w.simAt) / 1000, 0, CATCHUP_MAX);
       if (real < 0.2) return w;
+      if ((w.expeditions || []).some(e => e.until <= a.t)) w = returnExpeditions(w, a);
       if (w.stampede && a.t - w.stampede.at > 15 * 60 * 1000) {    // a Stampede crew that never got sent home (closed tab)
         const creatures = { ...w.creatures };
         for (const id of w.stampede.cids) if (creatures[id]?.away === "stampede") creatures[id] = { ...creatures[id], away: false };
@@ -599,11 +642,54 @@ export function farmReducer(w0, a) {
     // ── The Gauntlet ─────────────────────────────────────────────────────────
     // A run started: up to 3 of your grown-ups are away (no farm work) until gauntlet_end.
     // In co-op the partner sends their own (coop: true) and they join the run that just started.
+    // ── Expeditions ──
+    case "exp_go": {
+      if (!by || !ZONES[a.zone] || !DURATIONS[a.dur] || !RISKS[a.risk]) return w;
+      if ((w.expeditions || []).length >= EXP_MAX) return w;
+      const ids = [...new Set(a.cids || [])].filter(id => { const c = w.creatures[id]; return c && canManage(c, by) && !c.away && !c.nest && c.grow == null && !c.hurt; }).slice(0, TEAM_MAX);
+      if (!ids.length) return w;
+      const rng = rngFrom(a.r);
+      const plan = planExpedition(a.zone, a.dur, a.risk, ids.map(id => w.creatures[id]), rng);
+      const creatures = { ...w.creatures };
+      for (const id of ids) creatures[id] = { ...creatures[id], away: "expedition", resting: false, follow: null };
+      const id = `x${w.nextId}`;
+      const exp = { id, by, zone: a.zone, dur: a.dur, risk: a.risk, cids: ids, at: a.t, until: a.t + DURATIONS[a.dur].secs * 1000, plan };
+      return { ...w, creatures, nextId: w.nextId + 1, expeditions: [...(w.expeditions || []), exp],
+        log: addLog(w.log, a, `sent ${ids.map(i => creatures[i].name).join(", ")} to ${ZONES[a.zone].name} (${DURATIONS[a.dur].name.toLowerCase()}, ${RISKS[a.risk].name.toLowerCase()})`, "info") };
+    }
+    // Call a team home early: everyone comes back, but they bring nothing.
+    case "exp_recall": {
+      const e = (w.expeditions || []).find(x => x.id === a.id);
+      if (!e || (by && e.by !== by)) return w;
+      const creatures = { ...w.creatures };
+      for (const id of e.cids) if (creatures[id]?.away === "expedition") creatures[id] = { ...creatures[id], away: false };
+      return { ...w, creatures, expeditions: w.expeditions.filter(x => x.id !== a.id), log: addLog(w.log, a, `called the ${ZONES[e.zone].name} team home early`, "info") };
+    }
+    case "postcard_seen": {
+      const pc = (w.postcards || []).find(x => x.id === a.id);
+      if (!pc || (by && pc.by !== by)) return w;
+      return { ...w, postcards: w.postcards.filter(x => x.id !== a.id) };
+    }
+    // Teach a Gauntlet move with expedition materials (one extra move; teaching again replaces it).
+    case "teach_move": {
+      const c = w.creatures[a.cid], T = TEACH[a.move];
+      if (!by || !c || !T || !canManage(c, by) || c.grow != null) return w;
+      if (MOVE_OF[c.species] === a.move || c.learned === a.move || (w.mats?.[T.mat] || 0) < T.n) return w;
+      return { ...w, mats: { ...w.mats, [T.mat]: w.mats[T.mat] - T.n }, creatures: { ...w.creatures, [c.id]: { ...c, learned: a.move } },
+        log: addLog(w.log, a, `taught ${c.name} ${GAUNTLET_MOVES[a.move].name} for the Gauntlet (${T.n} ${MATS[T.mat].name.toLowerCase()})`, "catch") };
+    }
+    case "balm": {
+      const c = w.creatures[a.cid];
+      if (!by || !c || !c.hurt || (w.mats?.[BALM.mat] || 0) < BALM.n) return w;
+      return { ...w, mats: { ...w.mats, [BALM.mat]: w.mats[BALM.mat] - BALM.n }, creatures: { ...w.creatures, [c.id]: { ...c, hurt: 0 } },
+        log: addLog(w.log, a, `patched up ${c.name} with goop balm`, "catch") };
+    }
+
     case "gauntlet_go": {
       if (!by) return w;
       const joining = a.coop && w.gauntlet && w.gauntlet.by !== by && a.t - w.gauntlet.at < 2 * 60 * 1000;
       if (a.coop ? !joining : w.gauntlet) return w;      // a co-op join only ever adds to the host's run, never starts one
-      const ids = [...new Set(a.cids || [])].filter(id => { const c = w.creatures[id]; return c && canManage(c, by) && !c.away && !c.nest && c.grow == null; }).slice(0, 3);
+      const ids = [...new Set(a.cids || [])].filter(id => { const c = w.creatures[id]; return c && canManage(c, by) && !c.away && !c.nest && c.grow == null && !c.hurt; }).slice(0, 3);
       if (!ids.length) return w;
       const creatures = { ...w.creatures };
       for (const id of ids) creatures[id] = { ...creatures[id], away: "gauntlet", resting: false };
@@ -841,7 +927,7 @@ export function farmReducer(w0, a) {
     // Setting off: the squad leaves the farm (frozen while away), rations come out of storage.
     case "wilds_go": {
       if (!by || w.wilds) return w;
-      const ids = (a.squad || []).filter(id => w.creatures[id] && !w.creatures[id].away).slice(0, 10);   // 4 picks + Defenders
+      const ids = (a.squad || []).filter(id => w.creatures[id] && !w.creatures[id].away && !w.creatures[id].hurt).slice(0, 10);   // 4 picks + Defenders
       if (!ids.length) return w;
       const food = { ...w.food }, rations = {};
       for (const [k, n0] of Object.entries(a.rations || {})) {

@@ -6,6 +6,7 @@ import { W, H, DIRS, GOOP, attackTarget, goops } from "./gauntletSim";
 
 const TAU = Math.PI * 2;
 export const P_COL = "#ffd65a";
+const OWNER_COLS = ["#ffd65a", "#6fd3ff"];             // same as the mini-game player colours
 
 // Fit the board in the canvas, leaving a margin for the cliff edge.
 export function layout(cw, ch) {
@@ -120,7 +121,11 @@ export function drawBoard(cv, view) {
     const alpha = u.hp > 0 ? 1 : Math.max(0, view.fading?.[u.id] || 0);
     ctx.save(); ctx.globalAlpha = alpha;
     if (u.side === "me") {
-      if (view.sel === u.id) { ctx.strokeStyle = P_COL; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(X, Y, T * 0.36, T * 0.13, 0, 0, TAU); ctx.stroke(); }
+      if (view.coop) {                                   // playing together: a coloured patch under each creature shows whose it is
+        ctx.fillStyle = OWNER_COLS[u.slot || 0]; ctx.globalAlpha = alpha * 0.55;
+        ctx.beginPath(); ctx.ellipse(X, Y, T * 0.34, T * 0.12, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = alpha;
+      }
+      if (view.sel === u.id) { ctx.strokeStyle = view.coop ? "#ffffff" : P_COL; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(X, Y, T * 0.38, T * 0.14, 0, 0, TAU); ctx.stroke(); }
       const s = T / 70;
       ctx.save(); ctx.translate(X, Y); ctx.scale(s, s);
       const tr = u.traits && u.traits.hue != null ? { ...u.traits, size: 1 } : { hue: SPECIES[u.kind]?.hue ?? 0, size: 1 };

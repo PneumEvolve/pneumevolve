@@ -129,7 +129,7 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
         .filter(g => unitAt(st, g.x, g.y) || !(reachable || []).some(p => p.x === g.x && p.y === g.y))
     : null;
   const preview = selU && previewDir != null ? (() => { const s = clone(st); attack(s, selU.id, previewDir, curMi); return s; })() : null;
-  viewRef.current = { sel, reachable, targets, preview, previewDir };
+  viewRef.current = { sel, reachable, targets, preview, previewDir, coop: !!room?.players?.[1] };
 
   const selectUnit = (id) => { setSel(id); setMi(0); setLook(null); setPreviewDir(null); };
   const onTap = (e) => {
@@ -159,7 +159,7 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ready(); }
       else if (e.key === "z" || e.key === "Z" || e.key === "Backspace") undo();
       else if (e.key === "Escape") { setSel(null); setPreviewDir(null); }
-      else if ((e.key === "1" || e.key === "2") && selU && (selU.moves || []).length > 1) { setMi(Number(e.key) - 1); setPreviewDir(null); }
+      else if (["1", "2", "3"].includes(e.key) && selU && Number(e.key) <= (selU.moves || []).length) { setMi(Number(e.key) - 1); setPreviewDir(null); }
     };
     window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
   });
@@ -173,7 +173,7 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
     const me = room.players[mySlot] || { picks: [] }, other = room.players[1 - mySlot];
     const limit = pickLimit(room);
     const list = Object.values(world.creatures || {})
-      .filter(c => canManage(c, myId) && !c.away && !c.nest && c.grow == null)
+      .filter(c => canManage(c, myId) && !c.away && !c.nest && c.grow == null && !c.hurt)
       .sort((a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1) || (a.name || "").localeCompare(b.name || ""));
     const allPicks = room.players.flatMap(p => (p ? p.picks : []));
     const team = allPicks.map(id => world.creatures[id]).filter(Boolean);
