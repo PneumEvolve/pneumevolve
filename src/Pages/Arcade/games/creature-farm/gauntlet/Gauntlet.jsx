@@ -1,6 +1,7 @@
 // The Gauntlet screen. Rules in gauntletSim.js, drawing in drawGauntlet.js.
 // Pick 3 of your farm creatures → they're away from the farm for the run → 3 fights → they come
 // home with Fight practice, plus coins, Medals and (if you beat it) an egg.
+import { favPick, favsOf } from "../favorites";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { C } from "../../../ui";
 import { Shell, btn, bigBtn, Pic, Section, P_COLORS } from "../minis/MiniShell";
@@ -200,7 +201,8 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
               {!list.length && <div style={{ fontSize: 13, color: C.dim }}>None of your grown-ups are free right now.</div>}
               {list.length > 0 && (
                 <TeamPicker n={limit} picks={me.picks} list={list} taken={allPicks.filter(id => !me.picks.includes(id))}
-                  onSet={(ids) => act({ k: "setpicks", ids })} best={() => gauntletBest(list.filter(c => !allPicks.includes(c.id) || me.picks.includes(c.id)), limit)}
+                  onSet={(ids) => act({ k: "setpicks", ids })} world={world} W={W} myId={myId}
+                  best={() => favPick(list.filter(c => !allPicks.includes(c.id) || me.picks.includes(c.id)), limit, favsOf(world, myId), gauntletBest)}
                   sub={(c) => { const mm = memberFromCreature(c, [...allPicks, c.id]); return `Fight ${mm.fight} · ${mm.maxHp} health · ${mm.moves.map(id => MOVES[id].name).join(" + ")}`; }} />
               )}
               {room.players[1] && (

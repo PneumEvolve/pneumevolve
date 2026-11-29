@@ -13,6 +13,8 @@
 //   layout="drawer"   Walk mode: the "Ranch" button opens it as a drawer
 // No emojis: icons are drawn in code.
 
+import FavStar from "./FavStar";
+import { favsOf, favFirst } from "./favorites";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../ui";
 import { SPECIES, CROPS } from "./species";
@@ -239,7 +241,7 @@ function AwayReport({ rep, onDismiss }) {
 }
 
 // ── Creatures ─────────────────────────────────────────────────────────────────
-const FILTERS = [["all", "All"], ["mine", "Mine"], ["help", "Need help"], ["idle", "No job"], ["meadow", "Meadow"]];
+const FILTERS = [["all", "All"], ["mine", "Mine"], ["favs", "Favorites"], ["help", "Need help"], ["idle", "No job"], ["meadow", "Meadow"]];
 // Sorting: by a skill (best first), or by how they're doing.
 const SORTS = [["", "Default"], ...SKILLS.map(s => [s, SKILL_NAMES[s]]), ["type", "Type"], ["jobs", "Jobs"], ["happy", "Happiest"], ["hungry", "Hungriest"]];
 // Which "Jobs" group a creature goes in. Babies, creatures out on a trip and nesting parents get their own groups.
@@ -263,6 +265,7 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
   const all = Object.values(world.creatures || {});
   const list = all.filter(c =>
     filter === "mine" ? c.owner === myId :
+    filter === "favs" ? favsOf(world, myId).has(c.id) :
     filter === "help" ? ["starving", "sad"].includes(stateOf(c)) :
     filter === "idle" ? stateOf(c) === "idle" :
     filter === "meadow" ? stateOf(c) === "meadow" : true);
@@ -365,13 +368,31 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
   const product = PRODUCT_OF[c.species];
   const built = Object.keys(WORKSHOPS).filter(k => world.workshops?.[k]?.level);
   const can = mine && W.canAct;
+  const owned = c.owner === String(myId);                        // only the owner can rename
+  const [naming, setNaming] = useState(null);
+  const saveName = () => { const n = (naming || "").trim(); if (n && n !== c.name) W.dispatch({ type: "rename", cid: c.id, name: n }); setNaming(null); };
   return (
     <Card>
       <div onClick={onToggle} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
         <Portrait species={c.species} traits={c.traits} size={52} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 900, fontSize: 15 }}>
-            {c.name} <span style={{ color: C.dim, fontWeight: 700, fontSize: 12 }}>{c.traits.rare ? "golden " : ""}{sp.name} · {c.traits.personality}</span>
+          <div style={{ fontWeight: 900, fontSize: 15, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+            <FavStar size={17} on={favsOf(world, myId).has(c.id)} onToggle={W.canAct ? () => W.dispatch({ type: "fav", cid: c.id }) : null} />
+            {naming != null ? (
+              <span onClick={(e) => e.stopPropagation()} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                <input data-rename autoFocus value={naming} maxLength={14} onChange={(e) => setNaming(e.target.value)}
+                  onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") saveName(); if (e.key === "Escape") setNaming(null); }}
+                  style={{ width: 120, padding: "3px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,0.25)", background: "rgba(0,0,0,0.25)", color: C.text, fontFamily: "inherit", fontWeight: 800, fontSize: 14 }} />
+                <button onClick={saveName} disabled={!naming.trim()} style={btn(true, { padding: "3px 8px", fontSize: 11 })}>Save</button>
+                <button onClick={() => setNaming(null)} style={btn(false, { padding: "3px 8px", fontSize: 11 })}>Cancel</button>
+              </span>
+            ) : <>
+              {c.name}
+              {owned && W.canAct && <button data-renamebtn title="Rename" onClick={(e) => { e.stopPropagation(); setNaming(c.name); }} style={{ background: "none", border: "none", padding: 2, cursor: "pointer", lineHeight: 0 }}>
+                <svg width="13" height="13" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="2" strokeLinejoin="round" /><path d="M13 7l4 4" stroke="rgba(255,255,255,0.55)" strokeWidth="2" /></svg>
+              </button>}
+              <span style={{ color: C.dim, fontWeight: 700, fontSize: 12 }}>{c.traits.rare ? "golden " : ""}{sp.name} · {c.traits.personality}</span>
+            </>}
           </div>
           {(c.genes || c.grow != null) && <div style={{ fontSize: 11, color: "#c9a7ff", fontWeight: 700 }}>{typeLabel(c)}{c.grow != null ? ` · baby, ${Math.round(c.grow * 100)}% grown` : ""}</div>}
           {c.ribbons && Object.keys(c.ribbons).length > 0 && (
@@ -915,12 +936,17 @@ function HatcheryCard({ h, i, world, W, myId, cs }) {
   const [pick, setPick] = useState([]);           // chosen parents (ids)
   const [carerPick, setCarerPick] = useState(false);
   const [repeat, setRepeat] = useState(false);
+  const [listOpen, setListOpen] = useState(false);   // the full creature list stays tucked away until you ask for it
   const e = h.egg;
   const grown = cs.filter(c => canManage(c, myId) && c.grow == null && !c.away);
   // parents: any housed grown-up on the farm, as long as one of the two is yours
   const parents = cs.filter(c => c.grow == null && !c.away && c.housed && !c.nest);
   const A = world.creatures[pick[0]], B = world.creatures[pick[1]];
-  const toggle = (id) => setPick(p => p.includes(id) ? p.filter(x => x !== id) : p.length >= 2 ? [p[1], id] : [...p, id]);
+  const toggle = (id) => setPick(p => {
+    const next = p.includes(id) ? p.filter(x => x !== id) : p.length >= 2 ? [p[1], id] : [...p, id];
+    if (next.length === 2 && !p.includes(id)) setListOpen(false);              // two picked: tuck the list away again
+    return next;
+  });
   const chip = (c, on, onClick, extra) => (
     <button key={c.id} onClick={onClick} disabled={!W.canAct} style={btn(on, { padding: "4px 8px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 5 })}>
       <Portrait species={c.species} traits={c.traits} size={20} /> {c.name}{extra ? <span style={{ color: on ? "#3a2a00" : C.dim }}>{extra}</span> : null}
@@ -937,15 +963,29 @@ function HatcheryCard({ h, i, world, W, myId, cs }) {
     body = (
       <>
         {(() => { const sug = suggestPair(world, myId); return sug && (
-          <button onClick={() => setPick([sug.a, sug.b])} style={btn(false, { alignSelf: "flex-start", padding: "5px 10px", fontSize: 12, background: "rgba(255,138,184,0.18)", border: "1px solid #ff8ab8" })}>
+          <button onClick={() => { setPick([sug.a, sug.b]); setListOpen(false); }} style={btn(false, { alignSelf: "flex-start", padding: "5px 10px", fontSize: 12, background: "rgba(255,138,184,0.18)", border: "1px solid #ff8ab8" })}>
             Suggest a pair for a new sticker ({Math.round(sug.chance * 100)}%)
           </button>
         ); })()}
-        <div style={{ fontSize: 12, color: C.dim }}>Empty. Pick two parents with a pen spot. At least one has to be yours (or trust you); the other can be anyone's on the farm.</div>
-        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-          {parents.map(c => chip(c, pick.includes(c.id), () => toggle(c.id), ` ${typeCounts(c).length > 1 ? typeCounts(c).length + " types" : ""}`))}
-          {!parents.length && <span style={{ fontSize: 12, color: C.faint }}>Nobody free.</span>}
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <button data-pickparents onClick={() => setListOpen(v => !v)} disabled={!parents.length} style={btn(listOpen, { padding: "5px 10px", fontSize: 12 })}>
+            {listOpen ? "Hide the list" : `Pick parents yourself (${parents.length})`}
+          </button>
+          {pick.length > 0 && <span style={{ fontSize: 12, color: C.dim }}>Picked:</span>}
+          {pick.map(id => world.creatures[id]).filter(Boolean).map(c => chip(c, true, () => toggle(c.id), " ×"))}
+          {pick.length > 0 && <button onClick={() => setPick([])} style={btn(false, { padding: "4px 8px", fontSize: 11 })}>Clear</button>}
         </div>
+        {!pick.length && !listOpen && <div style={{ fontSize: 12, color: C.dim }}>Empty. Use a suggestion, or pick two parents yourself. At least one has to be yours (or trust you).</div>}
+        {listOpen && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 8, borderRadius: 10, background: "rgba(255,255,255,0.04)" }}>
+            <div style={{ fontSize: 11, color: C.dim }}>Tap two (favorites first). Any housed grown-up on the farm can be a parent, as long as one of the two is yours.</div>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", maxHeight: 220, overflowY: "auto" }}>
+              {favFirst([...parents].sort((a, b) => a.species.localeCompare(b.species) || (a.name || "").localeCompare(b.name || "")), favsOf(world, myId))
+                .map(c => chip(c, pick.includes(c.id), () => toggle(c.id), ` ${typeCounts(c).length > 1 ? typeCounts(c).length + " types" : ""}`))}
+            </div>
+          </div>
+        )}
+        {!parents.length && <span style={{ fontSize: 12, color: C.faint }}>Nobody free to be a parent right now.</span>}
         {preview && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 8, borderRadius: 10, background: "rgba(255,255,255,0.04)" }}>
             <div style={{ fontSize: 12, fontWeight: 800 }}>{A.name} + {B.name} could make:</div>

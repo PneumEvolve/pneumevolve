@@ -40,7 +40,7 @@ export default function HillClimb({ net, host, world, W, myId, partnerId, partne
             <b style={{ color: C.text }}> In the air, GAS tips your nose up and BRAKE tips it down</b>: land on your wheels! Bump your head and you crash: you'll be put back a little way and keep going.
           </div>
           <Section title="Pick your driver">
-            <CreaturePick world={world} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
+            <CreaturePick world={world} W={W} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
               sub={(c) => `Cart: ${CART_TRAIT[c.species] || ""}`} rank={(c) => { const s = rankCart(c); return s.vmax + (s.engine / s.mass) * 0.5 + s.grip * 30; }} />
           </Section>
           <Section title={`Track · ${M.name}`}>

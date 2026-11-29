@@ -21,6 +21,7 @@ import { currentProject, givenTo, haveFor, needName, projectReady, projectDone }
 import { openSpecies } from "./species";
 import { addXp, pickPerk, hasPerk, XP_FOR, GAMES, BEFRIEND_XP, PERK_EVERY, PERKS, expeditionXp } from "./farmer";
 import { HATS, hatOf, hatsMade } from "./hats";
+import { toggleFav } from "./favorites";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
   ranchDefaults, ranchify, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
@@ -1328,7 +1329,9 @@ function farmRules(w0, a) {
       if (e.stage === "laying" && e.progress >= 0.999) return w;
       return { ...w, hatcheries: w.hatcheries.map(x => (x.id === h.id ? { ...x, egg: { ...e, progress: Math.min(e.stage === "laying" ? 0.999 : 1, (e.progress || 0) + WARM_TAP) } } : x)) };
     }
-    // Name a creature (owner only).
+    // Star / unstar a favorite (each farmer has their own).
+    case "fav": return toggleFav(w, by, a.cid, a.on);
+    // Name a creature (owner only, any time).
     case "rename": {
       const c = w.creatures[a.cid];
       const name = String(a.name || "").replace(/[^\p{L}\p{N} '\-]/gu, "").trim().slice(0, 14);

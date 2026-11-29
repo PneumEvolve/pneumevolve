@@ -11,8 +11,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../../ui";
 import { canManage, ITEMS, healBoostOf, stateOf } from "../ranch";
 import { RARITY_INFO } from "../eggs";
+import { favsOf, favFirst } from "../favorites";
+import FavStar from "../FavStar";
 import {
-  ZONES, ZONE_KEYS, FIGHTERS, FOODS, PACK_MAX, zoneFight, fightPower, roleOf, bestTeam, rankFor, plan,
+  ZONES, ZONE_KEYS, FIGHTERS, FOODS, PACK_MAX, zoneFight, fightPower, roleOf, bestTeam, bestFighters, rankFor, plan,
 } from "./expeditionSim";
 
 function btn(active = false, extra = {}) {
@@ -180,7 +182,17 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
   const [food, setFood] = useState(() => [...FOODS].sort((a, b) => stock(b) - stock(a))[0]);
   const [packed, setPacked] = useState(null);
   const [mode, setMode] = useState("hold");
-  const fillBest = () => { const b = bestTeam(free); setSlots([...b.fighters, ...Array(FIGHTERS - b.fighters.length).fill(null), b.hauler]); setSwap(null); };
+  const favs = favsOf(world, myId);
+  const fillBest = () => {
+    // favorites first: the best team you can make from them, then fill the gaps from everyone else
+    const fv = free.filter(c => favs.has(c.id)), b1 = bestTeam(fv);
+    const rest = free.filter(c => !b1.fighters.includes(c.id) && c.id !== b1.hauler);
+    const more = bestFighters(rest, FIGHTERS - b1.fighters.length).map(c => c.id);
+    const fighters = [...b1.fighters, ...more].slice(0, FIGHTERS);
+    const left = free.filter(c => !fighters.includes(c.id)), pool = left.some(c => favs.has(c.id)) ? left.filter(c => favs.has(c.id)) : left;
+    const hauler = [...pool].sort((x, y) => (y.skills?.haul || 1) - (x.skills?.haul || 1) || fightPower(x) - fightPower(y))[0]?.id || null;
+    setSlots([...fighters, ...Array(FIGHTERS - fighters.length).fill(null), hauler]); setSwap(null);
+  };
   // first time here: start with the best team already picked (swap from there)
   useEffect(() => { if (!slots && free.length) fillBest(); }, [free.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const S = (slots || Array(FIGHTERS + 1).fill(null)).map(id => (id && free.find(c => c.id === id)) || null);
@@ -262,9 +274,9 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
         </div>
         {swap != null && (
           <div data-swaplist style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ fontSize: 12, fontWeight: 800 }}>{swap === FIGHTERS ? "Who hauls? (best Haul first)" : "Who fights here? (strongest first)"}</div>
+            <div style={{ fontSize: 12, fontWeight: 800 }}>{swap === FIGHTERS ? "Who hauls?" : "Who fights here?"} ({favs.size ? "favorites first, then " : ""}{swap === FIGHTERS ? "best Haul" : "strongest"} first)</div>
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap", maxHeight: 220, overflowY: "auto" }}>
-              {rankFor(swap === FIGHTERS ? "hauler" : "fighter", free).map(c => {
+              {favFirst(rankFor(swap === FIGHTERS ? "hauler" : "fighter", free), favs).map(c => {
                 const inTeam = (slots || []).includes(c.id), here = slots?.[swap] === c.id;
                 return (
                   <button key={c.id} data-swap={c.id} onClick={() => put(swap, c.id)} style={btn(here, { padding: "4px 8px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 5, opacity: inTeam && !here ? 0.6 : 1 })}>
@@ -273,6 +285,7 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
                       <span style={{ display: "block", fontWeight: 900 }}>{c.name}{c.traits?.rare ? " (gold)" : ""}{inTeam && !here ? " · in team" : ""}</span>
                       <span style={{ display: "block", fontWeight: 700, opacity: 0.8 }}>{swap === FIGHTERS ? `Haul ${c.skills?.haul || 1}` : `${roleOf(c)} · Fight ${c.skills?.fight || 1} · power ${fightPower(c)}`}</span>
                     </span>
+                    <FavStar size={14} on={favs.has(c.id)} onToggle={() => W.dispatch({ type: "fav", cid: c.id })} />
                   </button>
                 );
               })}

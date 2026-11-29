@@ -39,7 +39,7 @@ export default function CritterRaces({ net, host, world, W, myId, partnerId, par
             Race one of your creatures to the finish. <b style={{ color: C.text }}>Jump</b> logs and rocks (tap, Space or Up), <b style={{ color: C.text }}>Dash</b> for a burst (button, Shift or D; a dash bursts through logs too), grab berries and yellow boost pads, and keep out of the mud. Forage and Haul make a creature a bit faster.
           </div>
           <Section title="Pick your racer">
-            <CreaturePick world={world} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
+            <CreaturePick world={world} W={W} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
               sub={(c) => `${SP_NAME(c)} ${TRICK_TEXT[c.species] || ""}`} rank={(c) => rankRunner(c).speed} />
           </Section>
           <Section title="Track">

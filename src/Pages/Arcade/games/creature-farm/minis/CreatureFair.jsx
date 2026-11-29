@@ -36,7 +36,7 @@ export default function CreatureFair({ net, host, world, W, myId, partnerId, par
             Show off one of your creatures. First <b style={{ color: C.text }}>scrub it clean</b>, then <b style={{ color: C.text }}>do a trick</b>. The judges add that up with how happy it is, its Care, and what makes it special: purebred, a rare mix, golden, or a rare egg. Three of the neighbours' creatures are entered too.
           </div>
           <Section title="Pick your creature">
-            <CreaturePick world={world} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
+            <CreaturePick world={world} W={W} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
               sub={(c) => `happy ${Math.round(c.happy)} · Care ${c.skills?.care || 1}${c.traits?.rare ? " · golden" : ""}`} rank={(c) => scoreOf(c, {}).total} />
           </Section>
           {st.players[1] && <div style={{ fontSize: 13, color: other?.cid ? C.good : C.dim }}>{pName} {other?.cid ? `is entering ${otherC?.name || "a creature"}` : "is picking a creature…"} (you're up against each other too!)</div>}

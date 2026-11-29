@@ -9,13 +9,17 @@
 
 import React, { useState } from "react";
 import { C } from "../../../ui";
-import { btn, Pic } from "./MiniShell";
+import { btn, Pic, FavStar, starFor } from "./MiniShell";
+import { favFirst } from "../favorites";
 
 // n: slots · picks: chosen ids · list: creatures you can choose (sorted best first)
 // taken: ids the other player has · onSet(ids): new picks · best(): the best ids
 // sub(c): a short line under the name · busy: can't change right now
-export default function TeamPicker({ n, picks, list, taken = [], onSet, best, sub = () => "", busy = false, label = "Team" }) {
+// world / W / myId (optional): show favorite stars and put favorites first.
+export default function TeamPicker({ n, picks, list: list0, taken = [], onSet, best, sub = () => "", busy = false, label = "Team", world, W, myId }) {
   const [open, setOpen] = useState(null);
+  const { favs, star } = starFor(world, W, myId);
+  const list = favFirst(list0, favs);
   const slots = Array.from({ length: n }, (_, i) => picks[i] || null);
   const byId = (id) => list.find(c => c.id === id);
   const put = (slot, id) => {
@@ -33,7 +37,7 @@ export default function TeamPicker({ n, picks, list, taken = [], onSet, best, su
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <b style={{ fontSize: 13 }}>{label} · {picks.length}/{n}</b>
         <button data-best disabled={busy || !list.length} onClick={fill} style={btn(true, { padding: "6px 12px", fontSize: 12 })}>Pick best team</button>
-        <span style={{ fontSize: 11, color: C.dim }}>Tap a spot to swap someone in.</span>
+        <span style={{ fontSize: 11, color: C.dim }}>{favs.size ? "Picks from your favorites first. " : ""}Tap a spot to swap someone in. Tap a star to make a favorite.</span>
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {slots.map((id, i) => {
@@ -43,7 +47,7 @@ export default function TeamPicker({ n, picks, list, taken = [], onSet, best, su
               style={btn(open === i, { padding: 6, width: 140, minHeight: 78, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, fontSize: 11, borderStyle: c ? "solid" : "dashed" })}>
               {c ? <>
                 <Pic c={c} size={34} />
-                <span style={{ fontWeight: 900, fontSize: 12 }}>{c.name}</span>
+                <span style={{ fontWeight: 900, fontSize: 12, display: "inline-flex", alignItems: "center", gap: 2 }}>{c.name}<FavStar size={13} {...star(c.id)} /></span>
                 <span style={{ fontWeight: 700, opacity: 0.8, textAlign: "center" }}>{sub(c)}</span>
               </> : <span style={{ opacity: 0.7 }}>Empty: tap to add</span>}
             </button>
@@ -52,7 +56,7 @@ export default function TeamPicker({ n, picks, list, taken = [], onSet, best, su
       </div>
       {open != null && (
         <div data-swaplist style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: 12, fontWeight: 800 }}>Who goes here? (best first)</div>
+          <div style={{ fontSize: 12, fontWeight: 800 }}>Who goes here? ({favs.size ? "favorites first, then best" : "best first"})</div>
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap", maxHeight: 240, overflowY: "auto" }}>
             {list.map(c => {
               const here = slots[open] === c.id, inTeam = slots.includes(c.id), theirs = taken.includes(c.id);
@@ -64,6 +68,7 @@ export default function TeamPicker({ n, picks, list, taken = [], onSet, best, su
                     <span style={{ display: "block", fontWeight: 900 }}>{c.name}{c.traits?.rare ? " (gold)" : ""}{theirs ? " · theirs" : inTeam && !here ? " · in team" : ""}</span>
                     <span style={{ display: "block", fontWeight: 700, opacity: 0.8 }}>{sub(c)}</span>
                   </span>
+                  <FavStar size={14} {...star(c.id)} />
                 </button>
               );
             })}

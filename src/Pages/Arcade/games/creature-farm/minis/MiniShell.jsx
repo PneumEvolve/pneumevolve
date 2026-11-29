@@ -3,6 +3,15 @@ import React from "react";
 import { C } from "../../../ui";
 import { Portrait } from "../RanchPanel";
 import { typeLabel } from "../eggs";
+import { favsOf, favFirst } from "../favorites";
+import FavStar from "../FavStar";
+export { FavStar };
+
+// Star props for a creature, from the farm world (null if you can't star right now).
+export const starFor = (world, W, uid) => {
+  const favs = favsOf(world, uid);
+  return { favs, star: (id) => ({ on: favs.has(id), onToggle: W?.dispatch ? () => W.dispatch({ type: "fav", cid: id }) : null }) };
+};
 
 export const P_COLORS = ["#ffd65a", "#6fd3ff"];
 
@@ -43,27 +52,30 @@ export function canEnter(c, userId) {
 }
 // rank(c): bigger = better for this game. The list is sorted best first, the top one is
 // marked, and "Pick my best" picks it (tap any other to swap).
-export function CreaturePick({ world, userId, picked, taken = [], onPick, sub, rank }) {
+export function CreaturePick({ world, W, userId, picked, taken = [], onPick, sub, rank }) {
   let list = Object.values(world.creatures || {}).filter(c => canEnter(c, userId));
   if (rank) list = list.map(c => [c, rank(c)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const { favs, star } = starFor(world, W, userId);
+  list = favFirst(list, favs);                                   // your favorites first, best first within them
   if (!list.length) return <div style={{ fontSize: 12, color: C.dim }}>No creatures free right now.</div>;
   const top = rank ? list.find(c => !taken.includes(c.id)) : null;
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
       {top && <div style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "center" }}>
         <button data-best disabled={picked === top.id} onClick={() => onPick(top.id)} style={btn(true, { padding: "6px 12px", fontSize: 12, opacity: picked === top.id ? 0.5 : 1 })}>Pick my best</button>
-        <span style={{ fontSize: 11, color: C.dim }}>Best first. Tap any of them to swap.</span>
+        <span style={{ fontSize: 11, color: C.dim }}>{favs.size ? "Favorites first, then best. " : "Best first. "}Tap any of them to swap. Tap a star to make a favorite.</span>
       </div>}
       {list.map(c => {
         const on = picked === c.id, gone = taken.includes(c.id);
         return (
           <button key={c.id} disabled={gone} onClick={() => onPick(c.id)} style={btn(on, { padding: 8, width: 190, display: "flex", alignItems: "center", gap: 8, textAlign: "left", opacity: gone ? 0.35 : 1 })}>
             <Pic c={c} size={40} />
-            <span style={{ minWidth: 0 }}>
+            <span style={{ minWidth: 0, flex: 1 }}>
               <span style={{ display: "block", fontWeight: 900, fontSize: 13 }}>{c.name}{c.traits?.rare ? " ★" : ""}{top && c.id === top.id ? <span style={{ fontSize: 10, color: on ? "#3a2a00" : "#ffd65a" }}> · best</span> : null}</span>
               <span style={{ display: "block", fontSize: 10, fontWeight: 700, opacity: 0.8 }}>{typeLabel(c)}</span>
               {sub && <span style={{ display: "block", fontSize: 10, fontWeight: 600, opacity: 0.7 }}>{sub(c)}</span>}
             </span>
+            <FavStar {...star(c.id)} />
           </button>
         );
       })}

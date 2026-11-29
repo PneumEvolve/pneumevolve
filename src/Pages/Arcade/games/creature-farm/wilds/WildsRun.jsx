@@ -18,6 +18,7 @@
 // The trip host also dispatches wilds_go / wilds_end to the farm world.
 // No emojis: everything is drawn in code.
 
+import { favPick, favsOf } from "../favorites";
 import TeamPicker from "../minis/TeamPicker";
 import { bestFighters, fightPower } from "../expeditions/expeditionSim";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -206,7 +207,7 @@ export default function WildsRun({ net, tripHost, world, W, myId, partnerId, par
     return <Shell onLeave={onExit} title={mode === "defend" ? "Defend the Farm" : "The Wilds"}><div style={{ color: C.dim, padding: 30 }}>Joining {cap(nameOf(partnerId))}'s trip…</div></Shell>;
   }
   const pName = cap(nameOf(partnerId));
-  if (st.phase === "lobby") return <Lobby st={st} world={world} myId={myId} partnerId={partnerId} mySlot={mySlot} tripHost={tripHost} partnerName={pName} partnerHere={partnerHere} intent={intent} onLeave={leave} />;
+  if (st.phase === "lobby") return <Lobby st={st} world={world} W={W} myId={myId} partnerId={partnerId} mySlot={mySlot} tripHost={tripHost} partnerName={pName} partnerHere={partnerHere} intent={intent} onLeave={leave} />;
   if (st.phase === "end") return <EndScreen st={st} onLeave={onExit} tripHost={tripHost} />;
 
   return (
@@ -480,7 +481,7 @@ function EventCard({ st, intent, nameOf }) {
 }
 
 // ── Lobby ─────────────────────────────────────────────────────────────────────
-function Lobby({ st, world, myId, partnerId, mySlot, tripHost, partnerName, partnerHere, intent, onLeave }) {
+function Lobby({ st, world, W, myId, partnerId, mySlot, tripHost, partnerName, partnerHere, intent, onLeave }) {
   const users = [tripHost ? myId : partnerId, tripHost ? partnerId : myId];
   const guards = guardsFor(st, world, users);
   const byFight = (a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1) || (a.name || "").localeCompare(b.name || "");   // strongest first
@@ -540,7 +541,8 @@ function Lobby({ st, world, myId, partnerId, mySlot, tripHost, partnerName, part
         <Section title="Your creatures">
           {limit === 0 ? <div style={{ fontSize: 12, color: C.dim }}>You joined after the squad was picked. You can watch.</div> : !myList.length ? <div style={{ fontSize: 12, color: C.dim }}>No creatures free right now.</div> : (
             <TeamPicker n={limit} picks={myPicks} list={[...myList].sort((a, b) => fightPower(b) - fightPower(a))} taken={otherPicks}
-              onSet={(ids) => intent({ k: "setpicks", ids })} best={() => bestFighters(myList.filter(c => !otherPicks.includes(c.id)), limit).map(c => c.id)}
+              onSet={(ids) => intent({ k: "setpicks", ids })} world={world} W={W} myId={myId}
+              best={() => favPick(myList.filter(c => !otherPicks.includes(c.id)), limit, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
               sub={(c) => `${ROLES[c.species]?.role} · Fight ${c.skills?.fight || 1}${(c.energy ?? 100) < 30 ? " · tired" : ""}`} label="Squad" />
           )}
         </Section>
