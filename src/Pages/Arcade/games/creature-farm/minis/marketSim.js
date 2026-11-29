@@ -16,7 +16,7 @@ export const MR_STOCK = 40;          // most of each item you can put out
 export const MR_KINDS = 8;           // most different items
 export const MR_MARKUP = 1.1;
 export const MR_HEARTS = 3;
-const SPECIES_IDS = Object.keys(SPECIES);
+const SPECIES_IDS = Object.keys(SPECIES).filter(k => !SPECIES[k].locked);
 
 // Building stuff stays home unless you put it out yourself.
 export const MR_KEEP = ["brick", "blanket", "lantern", "cake", "crystal"];

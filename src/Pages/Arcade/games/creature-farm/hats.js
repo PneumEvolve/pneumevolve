@@ -53,6 +53,12 @@ export const HATS = {
     desc: "Moves recharge faster in fights; crafts faster.",
     fx: { abCd: 0.25, jobs: { crafter: 0.15 } },
   },
+  earmuffs: {
+    name: "Fluffy Earmuffs", fits: "snowpuff", color: "#ff8fc4",
+    needs: { snow: 10, blanket: 1 }, coins: 110,
+    desc: "Freezes last longer in fights; keeps everyone nearby calm (happier).",
+    fx: { abCd: 0.15, hp: 0.1, calm: true },
+  },
   crown: {
     name: "Golden Crown", fits: null, color: "#ffd65a", max: 1,
     needs: { crystal: 5, lantern: 3, cake: 3 }, coins: 600, medals: 5,
@@ -131,6 +137,9 @@ export function drawHat(ctx, hat, headY, s = 1) {
     for (let i = 0; i < 4; i++) shape(q[i], () => { ctx.moveTo(0, 0); ctx.arc(0, 0, 9, Math.PI + (i * Math.PI) / 4, Math.PI + ((i + 1) * Math.PI) / 4); ctx.closePath(); });
     ctx.strokeStyle = ol; ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(0, -12); ctx.stroke();
     shape("#e0e0e0", () => { ctx.ellipse(0, -12.5, 7, 1.6, 0, 0, TAU); });
+  } else if (hat === "earmuffs") {
+    ctx.strokeStyle = "#8a8f9a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 2, 10, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+    for (const x of [-10, 10]) { ctx.lineWidth = 1.6; ctx.strokeStyle = ol; ctx.fillStyle = H.color; ctx.beginPath(); ctx.arc(x, 3, 4.5, 0, TAU); ctx.fill(); ctx.stroke(); ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.beginPath(); ctx.arc(x - 1.3, 1.8, 1.4, 0, TAU); ctx.fill(); }
   } else if (hat === "crown") {
     shape(H.color, () => { ctx.moveTo(-9, 1); ctx.lineTo(-10, -9); ctx.lineTo(-5, -4); ctx.lineTo(0, -12); ctx.lineTo(5, -4); ctx.lineTo(10, -9); ctx.lineTo(9, 1); ctx.closePath(); });
     for (const [x, col] of [[-5, "#ff5a8a"], [0, "#5ad0ff"], [5, "#7fdc5a"]]) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, -2, 1.7, 0, TAU); ctx.fill(); }

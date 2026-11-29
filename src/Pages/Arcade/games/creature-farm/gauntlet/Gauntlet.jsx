@@ -95,6 +95,7 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
         if (e.k === "bump") A.fx.push({ k: "bonk", x: e.x, y: e.y, age: 0, life: 0.5 });
         if (e.k === "zap") A.fx.push({ k: "bonk", x: e.x, y: e.y, age: 0, life: 0.45 });
         if (e.k === "root") A.fx.push({ k: "num", text: "tangled!", color: "#7fdc8a", x: e.x, y: e.y, age: 0, life: 1 });
+        if (e.k === "freeze") A.fx.push({ k: "num", text: "frozen!", color: "#bfefff", x: e.x, y: e.y, age: 0, life: 1 });
         if (e.k === "dazzle") A.fx.push({ k: "num", text: "spun round!", color: "#ffd65a", x: e.x, y: e.y, age: 0, life: 1 });
         if (e.k === "attack") {
           const u = s.units.find(v => v.id === e.id), M = MOVES[e.move];

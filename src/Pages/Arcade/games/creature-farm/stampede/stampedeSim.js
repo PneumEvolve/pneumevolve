@@ -36,7 +36,7 @@
 import { SPECIES } from "../species";
 import { PRODUCT_OF } from "../ranch";
 
-export const SPECIES_IDS = Object.keys(SPECIES);
+export const SPECIES_IDS = Object.keys(SPECIES).filter(k => !SPECIES[k].locked);
 export const STARTERS = SPECIES_IDS.filter(k => SPECIES[k].starter);
 
 // ── Levels ────────────────────────────────────────────────────────────────────
@@ -107,6 +107,7 @@ export const HERD_ABILITIES = {
   fluffwing: { name: "Big Gust",    desc: "Blows goop away from you and dazes them." },
   glowmoth:  { name: "Glow",        desc: "Pulls in every berry nearby, and your herd hits 30% harder for 6s." },
   zapling:   { name: "Zap Storm",   desc: "2 lightning bolts per Zapling strike goop around you." },
+  snowpuff:  { name: "Deep Freeze", desc: "Goop around you freeze solid for a couple of seconds (bigger with more Snowpuffs)." },
 };
 export const herdAbilityCd = (n) => Math.max(8, 14 - 0.5 * n);   // seconds
 // How many of each species are in a player's herd (golden = 2). { species: n }
@@ -420,6 +421,8 @@ export function castHerdAbility(run, slot, species) {
   } else if (species === "glowmoth") {
     for (const it of run.items) if (dist(it, p) < 700) { it.x = p.x + (r() - 0.5) * 20; it.y = p.y + (r() - 0.5) * 20; }
     p.glow = 6;
+  } else if (species === "snowpuff") {
+    for (const b of near(220 + 15 * k)) { b.stun = Math.max(b.stun || 0, b.kind === "boss" ? 0.5 : 2 + 0.2 * k); }
   } else if (species === "zapling") {
     const pool = near(420);
     for (let i = 0; i < Math.min(20, 2 * k) && pool.length; i++) {

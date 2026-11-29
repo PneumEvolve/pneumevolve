@@ -28,6 +28,7 @@ import { plotCost, PLOT_COUNT } from "./farmWorld";
 import StickerBook from "./StickerBook";
 import ExpeditionsTab from "./expeditions/ExpeditionsTab";
 import HatsTab, { HatRow } from "./HatsTab";
+import ProjectsTab from "./ProjectsTab";
 import { LEVELS, friendsOf, growing, friendBonus, bestFriendOf } from "./friends";
 import { claimable, suggestPair, newStickerChance, isNewSticker } from "./stickers";
 import {
@@ -42,7 +43,7 @@ import {
 // Manager mode panel width (the farm view uses the rest of the screen).
 export const MANAGER_PANEL_W = "min(100%, max(58%, 560px))";
 
-const TABS = [["overview", "Overview"], ["forecast", "Forecast"], ["creatures", "Creatures"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["workshops", "Workshops"], ["hatchery", "Hatchery"], ["stickers", "Stickers"], ["market", "Market"], ["buildings", "Buildings"], ["storage", "Storage"]];
+const TABS = [["overview", "Overview"], ["projects", "Projects"], ["forecast", "Forecast"], ["creatures", "Creatures"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["workshops", "Workshops"], ["hatchery", "Hatchery"], ["stickers", "Stickers"], ["market", "Market"], ["buildings", "Buildings"], ["storage", "Storage"]];
 
 export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition }) {
   const [tab, setTab] = useState(tab0);
@@ -80,6 +81,7 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         {tab === "overview" && <Overview world={world} now={now} alerts={alerts} setTab={setTab} reportKey={reportKey} />}
         {tab === "forecast" && <Forecast world={world} now={now} setTab={setTab} />}
         {tab === "creatures" && <Creatures world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow} />}
+        {tab === "projects" && <ProjectsTab world={world} W={W} ui={{ Card, ItemIcon, EggIcon }} />}
         {tab === "hats" && <HatsTab world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} onWatch={onWatchExpedition} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}

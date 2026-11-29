@@ -127,7 +127,7 @@ const addGoods = (into, add) => { for (const [k, n] of Object.entries(add || {})
 export const fightType = (exp) => ((exp.fights + 1) % ELITE_EVERY === 0 ? "elite" : "fight");
 
 // ── The fight (same set-up for the background and for someone watching) ─────
-export function buildFight(exp, creatures) {
+export function buildFight(exp, creatures, world) {
   const st = newTrip((exp.seed + exp.fights * 7919) >>> 0);
   st.tier = ZONES[exp.zone].tier; st.depth = exp.depth;
   st.squad = exp.fighters.map(cid => creatures[cid]).filter(Boolean).map(c => {
@@ -137,15 +137,15 @@ export function buildFight(exp, creatures) {
     for (const a of u.abs) a.auto = true;
     return u;
   });
-  friendUp(st, creatures);
+  friendUp(st, creatures, world);
   startFight(st, fightType(exp));
   return st;
 }
 export function fightResult(st) {
   return { won: !!st.event?.won, hp: Object.fromEntries(st.squad.map(u => [u.cid, u.ko ? 0 : Math.round((u.hp / u.maxHp) * 1000) / 1000])), secs: Math.round(st.t) };
 }
-export function runFight(exp, creatures) {
-  const st = buildFight(exp, creatures);
+export function runFight(exp, creatures, world) {
+  const st = buildFight(exp, creatures, world);
   let guard = 0;
   while (st.phase === "fight" && guard++ < 3000) stepTrip(st, DT);
   if (st.phase === "fight") st.event = { won: false };            // way too long: call it a loss
@@ -175,7 +175,7 @@ export function applyFight(exp, res, at, creatures) {
   say(exp, `Fight ${exp.fights} won${elite ? " (a big one!)" : ""}: +${coins} coins${egg ? `, a ${egg} egg!` : ""}`);
   // eat: everyone has a meal every few fights, and the hurt ones eat a bit more to heal
   const heal = RATIONS[exp.food] || 0.14;
-  exp.hunger = (exp.hunger || 0) + exp.fighters.length / MEAL_EVERY;
+  exp.hunger = (exp.hunger || 0) + (exp.fighters.length / MEAL_EVERY) * (exp.thrift ? 0.8 : 1);   // Trail Rations perk
   while (exp.hunger >= 1) {
     if (exp.supplies < 1) { say(exp, "Out of food: heading home."); return endExpedition(exp, "food", end); }
     exp.supplies--; exp.eaten++; exp.hunger -= 1;
@@ -219,7 +219,7 @@ export function advanceExpedition(exp, nowMs, ctx) {
     if (haulAt <= fightAt) { haulArrives(exp, ctx); continue; }
     if (ctx.budget.fights <= 0) break;                     // catching up: the rest next tick
     ctx.budget.fights--;
-    applyFight(exp, runFight(exp, ctx.creatures), exp.nextAt, ctx.creatures);
+    applyFight(exp, runFight(exp, ctx.creatures, ctx.world), exp.nextAt, ctx.creatures);
   }
   return exp;
 }

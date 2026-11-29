@@ -46,6 +46,8 @@ import { RARITY_INFO, eggPreview, canAfford, typeLabel, comboKey, roomForBaby } 
 import { ItemIcon, EggIcon, clock as fmtClock } from "./RanchPanel";
 import { Postcard } from "./expeditions/ExpeditionsTab";
 import ExpeditionWatch from "./expeditions/ExpeditionWatch";
+import { hasPerk } from "./farmer";
+import { FarmerBadge, FarmerPanel } from "./FarmerUI";
 import StickerBook, { StickerBadge } from "./StickerBook";
 import { suggestPair, newStickerChance, isNewSticker } from "./stickers";
 import WildsRun from "./wilds/WildsRun";
@@ -126,7 +128,8 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
   const [book,      setBook]      = useState(false);   // Sticker Book open (walk mode)
   const [eggPick,   setEggPick]   = useState(null);    // hatchery id: the big "who makes an egg?" picker (walk mode)
   const [party,     setParty]     = useState(null);
-  const [watchExp,  setWatchExp]  = useState(null);    // expedition being watched (full screen)    // a baby that just hatched: the big celebration
+  const [watchExp,  setWatchExp]  = useState(null);    // expedition being watched (full screen)
+  const [farmerOpen, setFarmerOpen] = useState(false); // farmer level + perks    // a baby that just hatched: the big celebration
   const overlayOpen = useRef(false);
   overlayOpen.current = !!(eggPick || party || book);              // the action key does nothing behind these
   const [myRun,     setMyRun]     = useState(null);    // { kind, host } while I'm on a run
@@ -134,7 +137,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
 
   // Everything the loop/handlers need, always fresh.
   const live = useRef({});
-  live.current = { W, world: W.world, myId, partnerId, seed, solo, net, colorOf, nameOf, role, inRun: !!myRun || !!watchExp, myRun, partnerRun, manager };
+  live.current = { W, world: W.world, myId, partnerId, seed, solo, net, colorOf, nameOf, role, inRun: !!myRun || !!watchExp, myRun, partnerRun, manager, boots: !!W.world && hasPerk(W.world, myId, "boots") };
 
   const canvasRef = useRef(null);
   const keysRef   = useRef({});
@@ -396,7 +399,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       if (mag > 1) { dx /= mag; dy /= mag; mag = 1; }
       const t0 = currentTarget.current;
       const offering = actionRef.current.held && t0?.kind === "visitor";
-      const speed = (offering ? SNEAK : WALK) * mag;
+      const speed = (offering ? SNEAK : WALK) * mag * (L.boots ? 1.2 : 1);   // Speedy Boots perk
       if (mag > 0.05) {
         me.x = Math.max(18, Math.min(worldWidth(L.world) - 18, me.x + (dx / (mag || 1)) * speed * dt));
         me.y = Math.max(MAP.wildEdge + 14, Math.min(worldHeight(L.world) - 12, me.y + (dy / (mag || 1)) * speed * dt));
@@ -642,6 +645,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       {/* Top bar */}
       <div style={{ position: "absolute", top: 46, left: 0, right: 0, display: "flex", justifyContent: "center", gap: 8, flexWrap: "wrap", zIndex: 20, pointerEvents: "none", fontSize: 13, fontWeight: 700 }}>
         <Chip><Icon draw={drawSun} /> Day {world.day} · {Math.floor(dayLeft / 60)}:{String(Math.floor(dayLeft % 60)).padStart(2, "0")} left</Chip>
+        <FarmerBadge world={world} myId={myId} onOpen={() => setFarmerOpen(true)} />
         <Chip color="#ffd65a"><CoinDot /> {Math.floor(world.coins || 0)}</Chip>
         <Chip>{STORE_ITEMS.map(k => (
           <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3, marginRight: 8 }}><CropIcon kind={k} /> {Math.floor(world.food[k] || 0)}</span>
@@ -748,6 +752,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         <HatchParty c={world.creatures[party]} world={world} mine={world.creatures[party].owner === myId}
           onName={(name) => name && W.dispatch({ type: "rename", cid: party, name })} onClose={() => setParty(null)} />
       )}
+      {farmerOpen && world && <FarmerPanel world={world} myId={myId} partnerId={solo ? null : partnerId} nameOf={nameOf} W={W} onClose={() => setFarmerOpen(false)} />}
       {watchExp && world && !myRun && (
         <div style={{ position: "absolute", inset: 0, zIndex: 70, display: "flex", flexDirection: "column" }}>
           <ExpeditionWatch world={world} W={W} myId={myId} expId={watchExp} nameOf={nameOf} ui={{ ItemIcon, EggIcon, clock: fmtClock }} onExit={() => setWatchExp(null)} />

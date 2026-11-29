@@ -7,7 +7,8 @@
 //   body:  "round" | "blob" | "long" | "tall"
 //   ears:  "pointy" | "round" | "leaf" | "antenna" | "horns" | "none"
 //   tail:  "flame" | "fin" | "fluffy" | "stinger" | "none"
-//   extra: "wings" | "shell" | "spots" | "none"
+//   extra: "wings" | "shell" | "spots" | "frost" | "none"
+//   locked: true = doesn't show up anywhere until a Farm Project unlocks it
 //   hue:   colour wheel 0–360  (0 red, 30 orange, 60 yellow, 120 green,
 //          200 blue, 270 purple, 320 pink).  sat / light: 0–100
 //   food:  the food it loves (a key from CROPS)
@@ -55,7 +56,17 @@ export const SPECIES = {
     body: "tall", ears: "pointy", tail: "stinger", extra: "none",
     hue: 270, sat: 70, light: 62, food: "berry", lure: null, // only wanders in on its own (rare)
   },
+  // ── Unlocked by the Hatchery Tower (Farm Projects) ──────────────────────────
+  snowpuff: {
+    name: "Snowpuff", element: "frost",
+    body: "round", ears: "pointy", tail: "fluffy", extra: "frost",
+    hue: 195, sat: 60, light: 80, food: "carrot", lure: null, locked: true,
+  },
 };
+// Species you can meet before any projects (the original seven).
+export const BASE_SPECIES = Object.keys(SPECIES).filter(k => !SPECIES[k].locked);
+// Species this farm has (the original seven + any a project has unlocked).
+export const openSpecies = (w) => Object.keys(SPECIES).filter(k => !SPECIES[k].locked || w?.unlocks?.[k]);
 
 // Crops: "food" feeds creatures, "lure" attracts visitors when it's ready.
 // grow = milliseconds of real time. Berries take 5 min (2 per harvest), carrots

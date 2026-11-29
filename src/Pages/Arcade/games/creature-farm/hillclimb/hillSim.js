@@ -103,11 +103,12 @@ export function cartStats(c) {
   if (sp === "glowmoth") s.magnet = 70;                    // pulls coins in
   if (sp === "pebblet") { s.mass = 1.25; s.inertia *= 1.5; s.engine *= 1.2; }   // heavy and steady
   if (sp === "zapling") s.vmax *= 1.12;                    // top speed
+  if (sp === "snowpuff") s.grip *= 0.8, s.vmax *= 1.06;    // slides: a bit slippery, a bit faster
   return s;
 }
 export const CART_TRAIT = {
   mossling: "grippy tyres (climbs better)", emberpup: "hot engine (+15% power)", puddlet: "easy to tip in the air",
-  fluffwing: "floaty jumps", glowmoth: "pulls coins in", pebblet: "heavy and steady", zapling: "higher top speed",
+  fluffwing: "floaty jumps", glowmoth: "pulls coins in", pebblet: "heavy and steady", zapling: "higher top speed", snowpuff: "slippery but quick",
 };
 
 export function newCart(T, x = 60) {
@@ -217,7 +218,7 @@ export const wheelCenters = (c) => WHEELS.map((p, i) => {
 // ── Neighbours' racers: a steady pace that slows on climbs (same on both screens) ──
 const NPC_NAMES = ["Rusty", "Clover", "Turbo", "Maple", "Bolt", "Pip", "Biscuit", "Nova"];
 export function makeNpcs(seed, mapIdx) {
-  const r = mulberry(seed * 17 + 5), sp = Object.keys(SPECIES);
+  const r = mulberry(seed * 17 + 5), sp = Object.keys(SPECIES).filter(k => !SPECIES[k].locked);
   return MAPS[mapIdx].npc.map(v => ({ npc: true, name: NPC_NAMES[Math.floor(r() * NPC_NAMES.length)], species: sp[Math.floor(r() * sp.length)], hue: Math.floor(r() * 360), v: v * (0.97 + r() * 0.06), ph: r() * 6 }));
 }
 // distance after t seconds: starts a little slow, wobbles

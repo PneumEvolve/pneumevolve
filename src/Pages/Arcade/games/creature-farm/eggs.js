@@ -20,7 +20,7 @@
 // Rarity (how long an egg takes, and what it costs) comes from the number of
 // types and how skilled the baby will be.
 
-import { SPECIES, PERSONALITIES, NAMES } from "./species";
+import { SPECIES, PERSONALITIES, NAMES , BASE_SPECIES } from "./species";
 
 export const GENE_SLOTS = 4;
 export const SKILL_KEYS = ["forage", "care", "farm", "craft", "haul", "fight"];
@@ -160,11 +160,12 @@ export function settleSkills(baby, carerCare = 1) {
 // ── Wild eggs (found in the Wilds, later in Stampede) ─────────────────────────
 const WILD_SKILLS = { common: [1, 2], uncommon: [2, 3], rare: [3, 5], epic: [5, 7], legendary: [7, 9] };
 const WILD_TYPES = { common: [1, 1], uncommon: [1, 2], rare: [2, 2], epic: [2, 3], legendary: [3, 4] };
-export function wildEgg(rarity, rng) {
+// pool: the species this farm can find (locked ones stay out until a project unlocks them).
+export function wildEgg(rarity, rng, pool = BASE_SPECIES) {
   const R = RARITY.includes(rarity) ? rarity : "common";
-  const all = Object.keys(SPECIES);
+  const all = pool;
   const [t0, t1] = WILD_TYPES[R];
-  const nTypes = t0 + Math.floor(rng() * (t1 - t0 + 1));
+  const nTypes = Math.min(all.length, t0 + Math.floor(rng() * (t1 - t0 + 1)));   // never more types than the pool has
   const types = [];
   while (types.length < nTypes) { const t = all[Math.floor(rng() * all.length) % all.length]; if (!types.includes(t)) types.push(t); }
   // spread 4 genes over the types; the first one gets the extras
@@ -282,6 +283,7 @@ export const TALENTS = {
   pebblet:   { skill: "haul",   boost: 0.4,  text: "strong back: hauls more" },
   glowmoth:  { skill: "goods",  boost: 0.4,  text: "glowing: makes its goods faster" },
   zapling:   { skill: "all",    boost: 0.15, text: "zippy: a little faster at every job" },
+  snowpuff:  { skill: "happy",  boost: 0.4,  text: "cool and calm: keeps everyone in the pen happier" },
 };
 // Extra speed (0.4 = +40%) for a skill ("farm", "goods", ...) from this creature's types.
 export function talentBoost(c, skill) {

@@ -39,11 +39,12 @@ export const MOVES = {
   dazzle: { name: "Dazzle",     shape: "line",     dmg: 0, turn: true, desc: "A flash in a line: the first goop it reaches spins round and attacks the other way.", power: "also does 1 damage" },
   splash: { name: "Splash",     shape: "line",     dmg: 0, pull: 1, heal: 1, desc: "Water in a line: pulls the first goop 1 toward you, or heals a friend (or the haystack) 1.", power: "+1 heal" },
   zap:    { name: "Chain Zap",  shape: "line",     dmg: 1, chain: true, desc: "A bolt in a line: 1 damage to the first thing AND everything touching it, chain-style. Careful: friends too!", power: "+1 damage" },
+  freeze: { name: "Frost Breath", shape: "line",   dmg: 0, root: true, desc: "Icy breath in a line: the first goop is frozen solid: it can't move and skips its next attack.", power: "also does 1 damage" },
   // goop
   chomp:  { name: "Chomp", shape: "adjacent", dmg: 2 },
   spit:   { name: "Spit",  shape: "line",     dmg: 1 },
 };
-export const MOVE_OF = { pebblet: "bash", fluffwing: "gust", emberpup: "dash", mossling: "snare", glowmoth: "dazzle", puddlet: "splash", zapling: "zap" };
+export const MOVE_OF = { pebblet: "bash", fluffwing: "gust", emberpup: "dash", mossling: "snare", glowmoth: "dazzle", puddlet: "splash", zapling: "zap", snowpuff: "freeze" };
 export const BASE_HP = 3;
 
 // ── Goop ──────────────────────────────────────────────────────────────────────
@@ -359,6 +360,10 @@ export function doAttack(st, u, dir, mi = 0) {
       for (const a of hitList) { st.events.push({ k: "zap", id: a.id, x: a.x, y: a.y }); hurt(st, a, M.dmg + p + extra, u.id); }
       break;
     }
+    case "freeze":
+      if (p + extra) hurt(st, v, p + extra, u.id);
+      if (v.hp > 0 && v.side === "goop") { v.rooted = true; v.intent = null; st.events.push({ k: "freeze", id: v.id, x: v.x, y: v.y }); }
+      break;
     case "chomp": hurt(st, v, GOOP.biter.dmg, u.id); break;
     case "spit": hurt(st, v, GOOP.spitter.dmg, u.id); break;
     default: break;

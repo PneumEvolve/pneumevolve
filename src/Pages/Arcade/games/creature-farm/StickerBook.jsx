@@ -10,7 +10,7 @@ import { C } from "../../ui";
 import { SPECIES } from "./species";
 import { Portrait } from "./RanchPanel";
 import { lookFor } from "./eggs";
-import { STICKERS, PAGES, stickerGenes, stickerName, rewardsFor, stickerCount, pageCount, pageSize } from "./stickers";
+import { STICKERS, PAGES, pagesFor, stickerGenes, stickerName, rewardsFor, stickerCount, pageCount, pageSize } from "./stickers";
 
 const btn = (active = false, extra = {}) => ({
   padding: "8px 12px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 800,
@@ -43,7 +43,7 @@ function Sticker({ s, got, big }) {
 
 export default function StickerBook({ world, W, big = false }) {
   const [page, setPage] = useState(1);
-  const total = STICKERS.length, n = stickerCount(world);
+  const total = STICKERS.filter(s => pagesFor(world).some(p => p.n === s.page)).length, n = stickerCount(world);
   const rewards = rewardsFor(world);
   const ready = rewards.filter(r => r.ready && !r.claimed);
   const next = rewards.filter(r => !r.ready && r.at != null).sort((a, b) => a.at - b.at)[0];
@@ -75,7 +75,7 @@ export default function StickerBook({ world, W, big = false }) {
       )}
 
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-        {PAGES.map(p => {
+        {pagesFor(world).map(p => {
           const done = pageCount(world, p.n), size = pageSize(p.n);
           return (
             <button key={p.n} onClick={() => setPage(p.n)} style={btn(page === p.n, { padding: "6px 10px", fontSize: 12 })}>
@@ -85,7 +85,7 @@ export default function StickerBook({ world, W, big = false }) {
         })}
       </div>
       <div style={{ fontSize: 11, color: C.faint }}>
-        {page === 1 ? "Have one of each kind of creature." : `Hatch babies that mix ${page} types. Dark stickers show which types to mix.`}
+        {page === 1 ? "Have one of each kind of creature." : page === 5 ? "Every mix with a Snowpuff in it: a pure Snowpuff, then Snowpuffs mixed with up to 3 other types. Dark stickers show which types to mix." : `Hatch babies that mix ${page} types. Dark stickers show which types to mix.`}
         {" "}{rewards.find(r => r.page === page)?.text}{rewards.find(r => r.page === page)?.claimed ? " (claimed)" : ""}.
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

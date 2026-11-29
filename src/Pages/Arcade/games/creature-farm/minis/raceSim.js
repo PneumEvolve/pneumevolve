@@ -47,13 +47,13 @@ export function runnerStats(c) {
     species: sp, speed,
     dashCd: sp === "zapling" ? 3.2 : 5, dashMul: sp === "emberpup" ? 2.1 : 1.75,
     gravity: sp === "fluffwing" ? 1050 : 1500,
-    recover: sp === "mossling" ? 0.32 : 0.65,
+    recover: sp === "mossling" ? 0.32 : sp === "snowpuff" ? 0.45 : 0.65,
     rockProof: sp === "pebblet", mudProof: sp === "puddlet", magnet: sp === "glowmoth",
   };
 }
 export const TRICK_TEXT = {
   pebblet: "smashes through rocks", puddlet: "splashes through mud", mossling: "bounces back fast after a stumble",
-  fluffwing: "floats: longer jumps", glowmoth: "pulls berries in", zapling: "dashes more often", emberpup: "dashes harder",
+  fluffwing: "floats: longer jumps", glowmoth: "pulls berries in", zapling: "dashes more often", emberpup: "dashes harder", snowpuff: "slides on: barely slows down",
 };
 
 export function newRunner() { return { x: 0, y: 0, vy: 0, stun: 0, dash: 0, dashCd: 0, boost: 0, boostMul: 1, got: {}, done: false, time: null, fx: [] }; }
@@ -101,7 +101,7 @@ export function stepRunner(r, s, track, dt, input, t) {
 
 // The neighbours' racers: a steady pace with a little wobble (same on both screens).
 export function makeNpcs(seed, level) {
-  const r = mulberry(seed * 31 + 3), sp = Object.keys(SPECIES);
+  const r = mulberry(seed * 31 + 3), sp = Object.keys(SPECIES).filter(k => !SPECIES[k].locked);
   return RACE_LEVELS[level].npc.map((v, i) => ({ npc: true, name: NPC_NAMES[Math.floor(r() * NPC_NAMES.length)], species: sp[Math.floor(r() * sp.length)], hue: Math.floor(r() * 360), v: v + (r() - 0.5) * 8, ph: r() * 6 }));
 }
 export const npcX = (n, t) => Math.min(TRACK_LEN, n.v * (t + 0.9 * Math.sin(t * 0.33 + n.ph) - 0.9 * Math.sin(n.ph)));

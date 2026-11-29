@@ -22,7 +22,7 @@ export const trickSpeed = (n) => 0.4 + 0.06 * n;                                
 
 export function newFair(seed, wins = 0) {
   const rng = mulberry(seed);
-  const sp = Object.keys(SPECIES);
+  const sp = Object.keys(SPECIES).filter(k => !SPECIES[k].locked);
   const rivals = [0, 1, 2].map(i => ({
     npc: true, name: NPC_NAMES[Math.floor(rng() * NPC_NAMES.length)] + (i ? "" : ""), species: sp[Math.floor(rng() * sp.length)], hue: Math.floor(rng() * 360),
     score: Math.round(40 + i * 11 + Math.min(25, wins * 4) + (rng() - 0.5) * 10),

@@ -17,9 +17,10 @@
 // home tired). If the whole squad is knocked out, the trip ends early and you
 // keep what you found.
 
+import { hasPerk } from "../farmer";
 import { hatBonus, hatOf } from "../hats";
 import { friendBonus } from "../friends";
-import { SPECIES } from "../species";
+import { SPECIES, BASE_SPECIES, openSpecies } from "../species";
 
 // ── Tuning ────────────────────────────────────────────────────────────────────
 export const ARENA = { W: 960, H: 540 };
@@ -47,6 +48,7 @@ export const ROLES = {
   fluffwing: { role: "Skirmisher", hp: 176, dmg: 8, range: 165, spd: 100, cd: 0.7, armor: 0, ab: "gust" },
   glowmoth:  { role: "Support",  hp: 187,  dmg: 7,  range: 170, spd: 72,  cd: 1.0, armor: 0, ab: "glow" },
   zapling:   { role: "Caster",   hp: 165,  dmg: 10, range: 180, spd: 78,  cd: 1.3, armor: 0, ab: "chain" },
+  snowpuff:  { role: "Controller", hp: 198, dmg: 8,  range: 150, spd: 76,  cd: 1.15, armor: 1, ab: "chill" },
 };
 // Every type has 4 moves. ai = when "auto" fires it: near2 (2+ enemies close), any
 // (an enemy around), hurt (an ally under 55%), ko (someone knocked out or hurt), fight (any time).
@@ -86,6 +88,11 @@ export const ABILITIES = {
   static:  { name: "Static Field",  cd: 12, ai: "any",   desc: "Charges the air around its target: enemies there keep getting zapped for 5s." },
   overcharge:{ name: "Overcharge",  cd: 16, ai: "any",   desc: "Hits 80% harder for 6s." },
   storm:   { name: "Thunderstorm",  cd: 26, ai: "near2", desc: "8 lightning bolts strike random enemies and stun them." },
+  // Snowpuff
+  chill:   { name: "Frost Breath",  cd: 10, ai: "any",   desc: "Freezes enemies around its target in place for 2s." },
+  flurry:  { name: "Snow Flurry",   cd: 9,  ai: "any",   desc: "Snowballs hit up to 4 enemies and daze them for a moment." },
+  frostward:{ name: "Frost Armor",  cd: 18, ai: "near2", desc: "Coats the whole squad in ice: 40% less damage for 4s." },
+  blizzard:{ name: "Blizzard",      cd: 26, ai: "near2", desc: "Every enemy is frozen for 2.5s, hurt, and weakened (-30% damage) for 4s." },
 };
 // Each type's moves in the order they unlock.
 export const TYPE_MOVES = {
@@ -96,6 +103,7 @@ export const TYPE_MOVES = {
   fluffwing: ["gust", "volley", "tailwind", "cyclone"],
   glowmoth: ["glow", "dazzle", "moon", "starfall"],
   zapling: ["chain", "static", "overcharge", "storm"],
+  snowpuff: ["chill", "flurry", "frostward", "blizzard"],
 };
 // Move slots open at these Fight levels.
 export const SLOT_UNLOCK = [1, 3, 5, 8];
@@ -225,11 +233,13 @@ export function makeUnit(st, c, slot) {
 }
 
 // Friends on the same squad hit and heal harder (friends.js: Pal +5%, Friend +10%, Best friend +20%).
-export function friendUp(st, creatures) {
+// (And the owner's Battle Cry perk: +10%.)
+export function friendUp(st, creatures, world) {
   const cids = st.squad.map(u => u.cid);
   for (const u of st.squad) {
     const b = friendBonus(creatures?.[u.cid], cids.filter(id => id !== u.cid));
     if (b) { u.dmg *= 1 + b; u.friendB = b; }
+    if (world && hasPerk(world, creatures?.[u.cid]?.owner, "battlecry")) u.dmg *= 1.1;
   }
 }
 
@@ -330,7 +340,8 @@ function setOff(st, ctx) {
   }
   if (st.mode === "defend") for (const g of guardsFor(st, ctx.world, ctx.users)) st.squad.push(makeUnit(st, g.c, g.slot));
   if (!st.squad.length) return false;
-  friendUp(st, ctx.world?.creatures);
+  friendUp(st, ctx.world?.creatures, ctx.world);
+  st.open = openSpecies(ctx.world);                         // friendly wild creatures: only species this farm has unlocked
   if (st.mode === "defend") {
     st.base = { id: "barn", isBase: true, side: 0, x: 80, y: 270, hp: BARN_HP, maxHp: BARN_HP, armor: 2, st: {} };
     st.towers = TOWER_SPOTS.slice(0, st.lanterns || 0).map((p, i) => ({ id: `t${i}`, ...p, cd: i * 0.3 }));
@@ -411,7 +422,7 @@ function enterNode(st, id) {
     while (options.length < 3) { const b = pickOne(st, all); if (!options.includes(b)) options.push(b); }
     st.event = { type: "shrine", options };
   } else if (node.type === "creature") {
-    const pool = Object.keys(SPECIES);
+    const pool = st.open || BASE_SPECIES;
     const species = pickOne(st, pool);
     st.event = { type: "creature", species, hue: (SPECIES[species].hue + Math.floor((rand(st) - 0.5) * 50) + 360) % 360, rare: rand(st) < 0.12, taken: false };
   }
@@ -527,6 +538,23 @@ export function cast(st, u, n = 0) {
     if (!tgt) return false;
     for (const e of foes) if (dist(e, tgt) < 85) { e.st.root = 3; damage(st, e, 25 * power, u); }
     fx(st, { k: "ring", x: tgt.x, y: tgt.y, r: 85, col: "#6fbf4a" });
+  } else if (ab === "chill") {
+    if (!tgt) return false;
+    for (const e of foes) if (dist(e, tgt) < 90) { e.st.root = Math.max(e.st.root || 0, e.kind === "boss" ? 0.8 : 2); damage(st, e, 20 * power, u); }
+    fx(st, { k: "ring", x: tgt.x, y: tgt.y, r: 90, col: "#bfefff" });
+  } else if (ab === "flurry") {
+    if (!foes.length) return false;
+    for (const e of [...foes].sort((a, b) => dist(a, u) - dist(b, u)).slice(0, 4)) {
+      damage(st, e, 30 * power, u); e.st.stun = Math.max(e.st.stun || 0, e.kind === "boss" ? 0.2 : 0.5);
+      fx(st, { k: "shot", x: u.x, y: u.y - 18, x2: e.x, y2: e.y - 14, col: "#ffffff" });
+    }
+  } else if (ab === "frostward") {
+    for (const a of allies) a.st.shield = Math.max(a.st.shield || 0, 4);
+    fx(st, { k: "ring", x: u.x, y: u.y, r: 240, col: "#bfefff" });
+  } else if (ab === "blizzard") {
+    if (!foes.length) return false;
+    for (const e of foes) { e.st.root = Math.max(e.st.root || 0, e.kind === "boss" ? 1 : 2.5); e.st.weak = 4; damage(st, e, 35 * power, u); }
+    fx(st, { k: "ring", x: ARENA.W / 2, y: ARENA.H / 2, r: 420, col: "#e8fbff" });
   } else if (ab === "burst") {
     if (!foes.some(e => dist(e, u) < 120)) return false;
     for (const e of foes) if (dist(e, u) < 85) { damage(st, e, 75 * power, u); e.st.burn = 3; e.st.burnDmg = 11 * power; }

@@ -5,16 +5,17 @@
 //   Page 2  Two-type mixes  21
 //   Page 3  Three-type      35
 //   Page 4  Four-type       35      = 98 stickers
+//   Page 5  Snowpuff mixes  64      (once the Hatchery Tower unlocks Snowpuffs: every mix with a Snowpuff in it)
 // You get a sticker the first time you have a creature of that mix on the farm
 // (hatched, befriended, brought home, anything), and you keep it forever.
 // Collecting gives rewards you claim: every few stickers, plus a big one for
 // finishing each page.
 
-import { SPECIES } from "./species";
+import { SPECIES, BASE_SPECIES } from "./species";
 import { comboKey, eggPreview, canAfford, roomForBaby } from "./eggs";
 import { canManage } from "./ranch";
 
-export const TYPES = Object.keys(SPECIES);
+export const TYPES = BASE_SPECIES;                     // pages 1–4: the original seven
 
 function combos(list, k, start = 0, cur = [], out = []) {
   if (cur.length === k) { out.push(cur.slice()); return out; }
@@ -22,13 +23,19 @@ function combos(list, k, start = 0, cur = [], out = []) {
   return out;
 }
 // [{ key, types: [...], page: 1..4 }]
-export const STICKERS = [1, 2, 3, 4].flatMap(n => combos(TYPES, n).map(types => ({ key: types.slice().sort().join("+"), types, page: n })));
+export const STICKERS = [
+  ...[1, 2, 3, 4].flatMap(n => combos(TYPES, n).map(types => ({ key: types.slice().sort().join("+"), types, page: n }))),
+  // page 5: every mix with a Snowpuff in it (1 purebred + 7 + 21 + 35 = 64)
+  ...[0, 1, 2, 3].flatMap(n => combos(TYPES, n).map(rest => { const types = ["snowpuff", ...rest]; return { key: types.slice().sort().join("+"), types, page: 5 }; })),
+];
 export const PAGES = [
   { n: 1, name: "Purebreds" },
   { n: 2, name: "Two types" },
   { n: 3, name: "Three types" },
   { n: 4, name: "Four types" },
+  { n: 5, name: "Snowpuffs", unlock: "snowpuff" },
 ];
+export const pagesFor = (w) => PAGES.filter(p => !p.unlock || w?.unlocks?.[p.unlock]);
 
 // Genes to draw a sticker with: spread 4 genes over its types (first gets extras).
 export function stickerGenes(types) {
@@ -57,6 +64,7 @@ export const PAGE_REWARDS = [
   { id: "p2", page: 2, text: "Two-type page done: an epic egg + 500 coins", reward: { egg: "epic", coins: 500 } },
   { id: "p3", page: 3, text: "Three-type page done: a legendary egg", reward: { egg: "legendary" } },
   { id: "p4", page: 4, text: "Four-type page done: a legendary egg + 3000 coins", reward: { egg: "legendary", coins: 3000 } },
+  { id: "p5", page: 5, text: "Snowpuff page done: 2 legendary eggs + 5000 coins", reward: { egg: "legendary", coins: 5000 }, unlock: "snowpuff" },
 ];
 
 export const stickerCount = (w) => Object.keys(w.stickers || {}).length;
@@ -68,7 +76,7 @@ export function rewardsFor(w) {
   const n = stickerCount(w), claimed = w.stickerClaimed || {};
   return [
     ...MILESTONES.map(m => ({ ...m, ready: n >= m.at, claimed: !!claimed[m.id] })),
-    ...PAGE_REWARDS.map(p => ({ ...p, ready: pageCount(w, p.page) >= pageSize(p.page), claimed: !!claimed[p.id] })),
+    ...PAGE_REWARDS.filter(p => !p.unlock || w?.unlocks?.[p.unlock]).map(p => ({ ...p, ready: pageCount(w, p.page) >= pageSize(p.page), claimed: !!claimed[p.id] })),
   ];
 }
 export const claimable = (w) => rewardsFor(w).filter(r => r.ready && !r.claimed);

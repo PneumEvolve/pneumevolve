@@ -77,7 +77,7 @@ export default function ExpeditionWatch({ world, W, myId, expId, ui, nameOf = (x
       let F = fightRef.current;
       if (F && ((e.fights > F.n && (!F.doneAt || ms - F.doneAt > 1200)) || (F.sent && ms - F.doneAt > 6000))) { fightRef.current = F = null; }   // the farm has it (or didn't take it): back to walking
       if (!F && m && !e.ended && now >= e.nextAt && e.watch?.by === String(myId)) {
-        const st = buildFight(e, w.creatures);
+        const st = buildFight(e, w.creatures, w);
         for (const u of st.squad) for (const a of u.abs) a.auto = false;            // yours to fire (they still fire by themselves after a bit)
         fightRef.current = F = { st, n: e.fights, sent: false, doneAt: 0, ready: {} };
       }

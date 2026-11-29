@@ -29,6 +29,8 @@
 //     you've marked "hands off".
 //   • Contracts board: "Deliver 6 bricks within 12 hours — pays 260".
 
+import { projectDone } from "./projects";
+import { hasPerk } from "./farmer";
 import { HAT_MAKER_COST, hatJob, hatBonus, crownOnFarm, hatOf } from "./hats";
 import { friendBonus, bestFriendOf, together } from "./friends";
 import { SPECIES, CROPS } from "./species";
@@ -82,6 +84,7 @@ const SPECIES_SKILLS = {
   glowmoth:  { forage: 1, care: 2, farm: 3, craft: 3, haul: 1, fight: 1 },
   pebblet:   { forage: 2, care: 1, farm: 3, craft: 2, haul: 3, fight: 3 },
   zapling:   { forage: 4, care: 1, farm: 1, craft: 2, haul: 2, fight: 2 },
+  snowpuff:  { forage: 1, care: 3, farm: 2, craft: 3, haul: 1, fight: 3 },
 };
 const PERSONALITY_SKILLS = {
   playful: { care: 1 }, greedy: { forage: 1, haul: 1 }, shy: { farm: 1, craft: 1 }, bold: { forage: 1, haul: 1, fight: 1 }, sleepy: {}, grumpy: { care: -1, craft: 1, fight: 1 },
@@ -115,6 +118,7 @@ export const ITEMS = {
   glow:    { name: "Glow dust",   group: "goods", price: 4,  color: "#ffe36b", from: "glowmoth" },
   pebble:  { name: "Pebbles",     group: "goods", price: 2,  color: "#a89a8a", from: "pebblet" },
   spark:   { name: "Sparks",      group: "goods", price: 4,  color: "#c49bff", from: "zapling" },
+  snow:    { name: "Snowflakes",  group: "goods", price: 6,  color: "#bfefff", from: "snowpuff" },
   crystal: { name: "Wild crystals", group: "goods", price: 18, color: "#7ff0e0", wild: true },    // only found in the Wilds
   jam:     { name: "Berry jam",   group: "made",  price: 7,  color: "#8a4be0" },
   juice:   { name: "Carrot juice", group: "made", price: 12, color: "#ff9a3c" },
@@ -385,6 +389,9 @@ export function stepRanch(w, dt, tMs, rep) {
 
   const onDummy = training(w);
   const crown = crownOnFarm(w);
+  const well = projectDone(w, "well"), garden = projectDone(w, "garden");
+  // Snowpuffs (and Fluffy Earmuffs) keep the pen cozy: everyone housed gets a little happier
+  const cozy = Math.min(0.8, list.reduce((n, c) => (c.housed && !c.away ? n + talentBoost(c, "happy") + (hatOf(c) === "earmuffs" ? 0.3 : 0) : n), 0));
   // who's working which job right now (friends on the same job work faster, and grow closer)
   const workingBy = {};
   for (const c of list) if (!c.away && stateOf(c) === "working" && c.job) (workingBy[c.job] = workingBy[c.job] || []).push(c.id);
@@ -407,11 +414,12 @@ export function stepRanch(w, dt, tMs, rep) {
     if (c.resting && c.energy >= RESTED) c.resting = false;
     if (!c.resting && c.energy < TIRED && c.job) c.resting = true;
 
-    let dh = -HAPPY_DECAY * (pw.happy || 1);
+    let dh = -HAPPY_DECAY * (pw.happy || 1) * (hasPerk(w, c.owner, "kindheart") ? 0.8 : 1) * (well ? 0.9 : 1);   // Kind Heart perk, the Old Well
     if (c.hunger < 25) dh -= HAPPY_STARVING * (pw.happy || 1);
     else if (c.hunger > 60 && c.energy > 30) dh += HAPPY_CONTENT;
     if (bfHome) dh += HAPPY_CONTENT * 0.6;                                  // their Best friend is home
     if (crown && !meadow) dh += HAPPY_CONTENT * 0.3;                        // the Golden Crown is on the farm
+    if (cozy && !meadow) dh += HAPPY_CONTENT * 0.4 * cozy;                   // Snowpuffs make the pen cozy
     c.happy = Math.max(0, Math.min(100, c.happy + dh * dt));
     if (hatOf(c) === "crown") c.happy = 100;                                 // wearing the Crown: always happy
 
@@ -443,7 +451,7 @@ export function stepRanch(w, dt, tMs, rep) {
     //    Mixed creatures make the item of EVERY type they carry (main type at full
     //    speed, the rest at half); purebreds make theirs 50% faster. See goodsRates.
     if (PRODUCT_OF[c.species] && makesGoods(c)) {
-      const base = (dt / PRODUCE_SECS) * (c.happy / 100) * (c.traits.rare ? 2 : 1) * calm * (1 + hatBonus(c, "goods"));
+      const base = (dt / PRODUCE_SECS) * (c.happy / 100) * (c.traits.rare ? 2 : 1) * calm * (1 + hatBonus(c, "goods")) * (garden ? 1.15 : 1);
       for (const { type, rate } of goodsRates(c)) {
         const item = PRODUCT_OF[type];
         if (!item) continue;
@@ -506,7 +514,7 @@ export function stepRanch(w, dt, tMs, rep) {
       if (learning) {
         const s = job.skill;
         c.xp = { ...(c.xp || {}) };
-        c.xp[s] = (c.xp[s] || 0) + dt * xpMul;
+        c.xp[s] = (c.xp[s] || 0) + dt * xpMul * (hasPerk(w, c.owner, "coach") ? 1.15 : 1);   // Coach perk
         if (c.skills[s] < 10 && c.xp[s] >= xpForNext(c.skills[s])) {
           c.xp[s] -= xpForNext(c.skills[s]);
           c.skills = { ...c.skills, [s]: c.skills[s] + 1 };

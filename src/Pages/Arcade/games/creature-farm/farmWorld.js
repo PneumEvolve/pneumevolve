@@ -17,6 +17,9 @@
 // Randomness: actions carry `r` (a random number picked by whoever sent it),
 // and the reducer seeds a tiny PRNG from it — so both devices roll the same dice.
 
+import { currentProject, givenTo, haveFor, needName, projectReady, projectDone } from "./projects";
+import { openSpecies } from "./species";
+import { addXp, pickPerk, hasPerk, XP_FOR, GAMES, BEFRIEND_XP, PERK_EVERY, PERKS, expeditionXp } from "./farmer";
 import { HATS, hatOf, hatsMade } from "./hats";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
@@ -47,6 +50,9 @@ export const MAP = {
   stall: { x: 60, y: 420 },                       // market stall (once built)
   dummy: { x: 505, y: 266 },                      // training dummy (once built): Defenders practice here
   hatmaker: { x: 52, y: 318 },                    // the Hat Maker (once built)
+  projects: {                                     // Farm Projects, once finished
+    well: { x: 250, y: 395 }, hotel: { x: 175, y: 470 }, lighthouse: { x: 548, y: 78 }, garden: { x: 510, y: 190 }, tower: { x: 36, y: 250 },
+  },
   meadow: { x: 250, y: 96, w: 290, h: 46 },       // creatures without a pen spot wait here, under the trees
   workshops: {                                    // each appears once it's built
     kitchen: { x: 900, y: 185 },
@@ -288,6 +294,21 @@ function ensureRanch(w, a) {
 }
 
 // ── Rules ─────────────────────────────────────────────────────────────────────
+// A Farm Project is finished: its reward happens, the next one opens (projects.js).
+function finishProject(w, p, a) {
+  let x = { ...w, projects: { done: [...(w.projects?.done || []), p.id], given: {} } };
+  let log = addLog(w.log, a, `${a.by ? "finished" : "The farm finished"} the ${p.name}! ${p.reward}`, "catch");
+  if (p.id === "hotel") x.penSlots = (w.penSlots || 0) + 8;
+  if (p.id === "tower") {
+    x.unlocks = { ...(w.unlocks || {}), snowpuff: true };
+    const rng = rngFrom(((Number(a.r) || 0.5) * 3.7 + 0.21) % 1);
+    x.eggs = [...(w.eggs || []), { id: `e${x.nextId}`, ...wildEgg("rare", rng, ["snowpuff"]), by: a.by ? String(a.by) : null, name: freshName(rng, w) }];
+    x.nextId = x.nextId + 1;
+    log = addLog(log, { ...a, by: null }, "A Snowpuff egg is waiting for a Hatchery! Wild Snowpuffs will start wandering in, and there's a new page in the Sticker Book.", "catch");
+  }
+  return { ...x, log };
+}
+
 // A team that's been through fights together grows closer (friends.js). Returns the new world.
 function teamUp(w, ids, secs, a) {
   const r = withTogether(w, [...new Set(ids)], secs);
@@ -302,7 +323,7 @@ function teamUp(w, ids, secs, a) {
 // in storage; finished expeditions bring the team home and leave a postcard.
 const POSTCARDS_MAX = 12;
 const cloneExp = (e) => JSON.parse(JSON.stringify(e));
-const newExpCtx = (w) => ({ creatures: w.creatures, food: { ...w.food }, deliver: { coins: 0, goods: {}, eggs: [] }, budget: { fights: FIGHTS_PER_TICK } });
+const newExpCtx = (w) => ({ world: w, creatures: w.creatures, food: { ...w.food }, deliver: { coins: 0, goods: {}, eggs: [] }, budget: { fights: FIGHTS_PER_TICK } });
 function expDue(e, t) {
   return (e.haul && e.haul.where !== "team" && e.haul.at <= t) || (!(e.watch && e.watch.until > t) && e.nextAt <= t);
 }
@@ -314,7 +335,7 @@ function mergeExp(w, a, ctx, list) {
   const creatures = { ...w.creatures };
   if (D.eggs.length) {
     const rng = rngFrom(((Number(a.r) || 0.5) * 4.7 + nextId * 0.17) % 1);
-    for (const e of D.eggs) eggs = [...eggs, { id: `e${nextId++}`, ...wildEgg(e.rarity, rng), by: e.by, name: freshName(rng, w) }];
+    for (const e of D.eggs) eggs = [...eggs, { id: `e${nextId++}`, ...wildEgg(e.rarity, rng, openSpecies(w)), by: e.by, name: freshName(rng, w) }];
   }
   const keep = [];
   for (const e of list) {
@@ -345,6 +366,7 @@ function mergeExp(w, a, ctx, list) {
   }
   let out = { ...w, food, creatures, coins: Math.round(((w.coins || 0) + D.coins) * 100) / 100, eggs, nextId, log, postcards, expeditions: keep };
   for (const e of list) if (e.ended && e.fights) out = teamUp(out, e.fighters, TEAM_SECS.expedition * e.fights, a);
+  for (const e of list) if (e.ended) out = farmerXp(out, e.by, expeditionXp(e.wins), a);   // the owner's farmer XP
   return out;
 }
 function tickExpeditions(w, a) {
@@ -369,7 +391,42 @@ function withExp(w, a, fn) {
   return mergeExp(w, a, ctx, w.expeditions.map(x => (x.id === e.id ? e : x)));
 }
 
+// Every action goes through here: the farm's rules, then XP (and perks) for the
+// player who did it, if it actually happened (farmer.js).
 export function farmReducer(w0, a) {
+  const w = ensureRanch(w0, a);
+  const out = farmRules(w, a);
+  if (out === w || a.by == null || a.type === "tick") return out;
+  return rewardFarmer(w, out, a);
+}
+function farmerXp(w, uid, n, a) {
+  const r = addXp(w, uid, n, a.r);
+  let log = r.w.log;
+  for (const lvl of r.ups) log = addLog(log, { ...a, by: String(uid) }, `reached farmer level ${lvl}!${lvl % PERK_EVERY === 0 ? " Time to pick a perk." : ""}`, "catch");
+  return r.ups.length ? { ...r.w, log } : r.w;
+}
+function rewardFarmer(w, out, a) {
+  const by = String(a.by);
+  let x = out;
+  // perks that change what an action gave you
+  if (GAMES.includes(a.type) && hasPerk(w, by, "lucky") && x.coins > w.coins) x = { ...x, coins: Math.round((x.coins + (x.coins - w.coins) * 0.15) * 100) / 100 };
+  if (a.type === "sell" && hasPerk(w, by, "haggler") && x.coins > w.coins) x = { ...x, coins: Math.round((x.coins + (x.coins - w.coins) * 0.1) * 100) / 100 };
+  if (a.type === "buy" && hasPerk(w, by, "bargain") && x.coins < w.coins) x = { ...x, coins: Math.round((x.coins + (w.coins - x.coins) * 0.1) * 100) / 100 };
+  if (a.type === "hat_make" && hasPerk(w, by, "tailor") && HATS[a.hat]) x = { ...x, coins: Math.round((x.coins + HATS[a.hat].coins * 0.25) * 100) / 100 };
+  if (a.type === "harvest" && hasPerk(w, by, "bigpockets") && w.plots[a.i]) { const k = w.plots[a.i].kind; x = { ...x, food: { ...x.food, [k]: (x.food[k] || 0) + 1 } }; }
+  if (a.type === "plant" && hasPerk(w, by, "greenthumb") && x.plots[a.i]) {
+    const plots = x.plots.slice(); const p = plots[a.i];
+    plots[a.i] = { ...p, at: p.at - CROPS[p.kind].grow * 0.2 };         // starts a fifth of the way grown
+    x = { ...x, plots };
+  }
+  // XP
+  let n = XP_FOR[a.type] || 0;
+  if (a.type === "offer" && Object.keys(x.creatures).length > Object.keys(w.creatures).length) n = BEFRIEND_XP;   // befriended someone
+  if (a.type === "gauntlet_end") n += 15 * Math.max(0, Math.min(3, Number(a.fightsWon) || 0));
+  return n ? farmerXp(x, by, n, a) : x;
+}
+
+function farmRules(w0, a) {
   let w = ensureRanch(w0, a);
   // Sticker Book: any mix on the farm that isn't in the book yet becomes a sticker
   if (a.type === "tick") {
@@ -387,6 +444,7 @@ export function farmReducer(w0, a) {
       const real = clamp((a.t - w.simAt) / 1000, 0, CATCHUP_MAX);
       if (real < 0.2) return w;
       w = migrateBuddies(w);                                   // old saves: buddy pairs become Best friends
+      { const p = currentProject(w); if (p && projectReady(w, p)) w = finishProject(w, p, { ...a, by: null }); }
       if ((w.expeditions || []).length) w = tickExpeditions(w, a);
       if (w.stampede && a.t - w.stampede.at > 15 * 60 * 1000) {    // a Stampede crew that never got sent home (closed tab)
         const creatures = { ...w.creatures };
@@ -494,7 +552,7 @@ export function farmReducer(w0, a) {
 
       // Now and then something wanders in on its own (the only way to meet some creatures).
       if (visitors.length === 0 && rng() < dt / 240) {
-        const wild = Object.keys(SPECIES).filter(k => !SPECIES[k].starter);
+        const wild = openSpecies(w).filter(k => !SPECIES[k].starter);
         const v = makeVisitor(pick(rng, wild), rng, nextId++, { x: 300 + rng() * 500, y: 120 + rng() * 200 }, { creatures, visitors });
         visitors.push(v);
         log = addLog(log, a, `A wild ${SPECIES[v.species].name} wandered in!`, "visit");
@@ -671,7 +729,7 @@ export function farmReducer(w0, a) {
       let log = w.log, nextId = w.nextId;
       if (RARITY.includes(a.egg)) {
         const rng = rngFrom(((Number(a.r) || 0.5) * 6.1 + nextId * 0.19) % 1);
-        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(a.egg, rng), by, name: freshName(rng, w) }];
+        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(a.egg, rng, openSpecies(w)), by, name: freshName(rng, w) }];
         log = addLog(log, a, `brought home a ${RARITY_INFO[a.egg].name.toLowerCase()} egg from Critter Stampede! (put it in a Hatchery)`, "catch");
       }
       const goodsN = Object.values(a.goods || {}).reduce((s, n) => s + (Number(n) || 0), 0);
@@ -698,6 +756,8 @@ export function farmReducer(w0, a) {
       if (!fighters.length || packed < fighters.length) return w;
       const id = `x${w.nextId}`;
       const exp = newExpedition({ id, by, zone: a.zone, fighters, hauler, food: a.food, packed, mode: a.mode, t: a.t, seed: Math.floor((Number(a.r) || 0.5) * 4294967295), creatures: w.creatures });
+      if (hasPerk(w, by, "rations")) exp.thrift = true;
+      if (projectDone(w, "lighthouse")) exp.light = true;
       const creatures = { ...w.creatures };
       for (const cid of [...fighters, ...(hauler ? [hauler] : [])]) creatures[cid] = { ...creatures[cid], away: "expedition", resting: false, follow: null };
       return { ...w, creatures, food: { ...w.food, [a.food]: w.food[a.food] - packed }, nextId: w.nextId + 1, expeditions: [...(w.expeditions || []), exp],
@@ -757,7 +817,7 @@ export function farmReducer(w0, a) {
       if (won) {
         const rarity = gauntletEgg(bonuses, !w.gauntletWins);
         const rng = rngFrom(((Number(a.r) || 0.5) * 5.3 + nextId * 0.23) % 1);
-        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(rarity, rng), by, name: freshName(rng, w) }];
+        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(rarity, rng, openSpecies(w)), by, name: freshName(rng, w) }];
         log = addLog(log, a, `beat the Gauntlet! +${coins} coins, ${medals} Medal${medals === 1 ? "" : "s"} and a ${RARITY_INFO[rarity].name.toLowerCase()} egg`, "catch");
       } else {
         log = addLog(log, a, `came back from the Gauntlet after ${fightsWon} win${fightsWon === 1 ? "" : "s"}${coins ? ` (+${coins} coins${medals ? `, ${medals} Medal${medals === 1 ? "" : "s"}` : ""})` : ""}`, "info");
@@ -772,7 +832,7 @@ export function farmReducer(w0, a) {
       let nextId = w.nextId, log;
       if (item.egg) {
         const rng = rngFrom(((Number(a.r) || 0.5) * 3.7 + nextId * 0.31) % 1);
-        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(item.egg, rng), by, name: freshName(rng, w) }];
+        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(item.egg, rng, openSpecies(w)), by, name: freshName(rng, w) }];
         log = addLog(w.log, a, `traded ${item.cost} Medals for a ${item.name.toLowerCase()} (put it in a Hatchery)`, "catch");
       } else if (a.item === "pen") {
         x.penSlots = (w.penSlots || 4) + 1;
@@ -815,6 +875,33 @@ export function farmReducer(w0, a) {
       if (!c || !by || !canManage(c, by) || !["auto", "berry", "carrot"].includes(a.plant)) return w;
       if ((c.plant || "auto") === a.plant) return w;
       return { ...w, creatures: { ...w.creatures, [c.id]: { ...c, plant: a.plant } } };
+    }
+
+    // Put something toward the current Farm Project (projects.js).
+    case "project_give": {
+      const p = currentProject(w), k = a.need;
+      if (!by || !p || !p.needs[k] || k === "ribbons") return w;
+      const n = Math.min(p.needs[k] - givenTo(w, k), haveFor(w, k));
+      if (n <= 0) return w;
+      let x = { ...w };
+      if (k === "coins") x.coins = Math.round((w.coins - n) * 100) / 100;
+      else if (k === "medals") x.medals = (w.medals || 0) - n;
+      else if (k === "epicEggs") {
+        let left = n;
+        const order = (w.eggs || []).filter(e => e.rarity === "epic").concat((w.eggs || []).filter(e => e.rarity === "legendary"));
+        const drop = new Set(order.slice(0, left).map(e => e.id)); left = 0;
+        x.eggs = w.eggs.filter(e => !drop.has(e.id));
+      } else x.food = { ...w.food, [k]: (w.food[k] || 0) - n };
+      x.projects = { done: [...(w.projects?.done || [])], given: { ...(w.projects?.given || {}), [k]: givenTo(w, k) + n } };
+      x.log = addLog(w.log, a, `put ${k === "coins" ? n : n + " " + needName(k)}${k === "coins" ? " coins" : ""} toward the ${p.name}`, "info");
+      return projectReady(x, p) ? finishProject(x, p, a) : x;
+    }
+
+    // Pick one of the perks you've been offered (farmer.js).
+    case "perk_pick": {
+      if (!by) return w;
+      const x = pickPerk(w, by, a.perk, a.r);
+      return x ? { ...x, log: addLog(w.log, a, `took the ${PERKS[a.perk].name} perk`, "catch") } : w;
     }
 
     // ── Hats (hats.js) ──
@@ -1114,7 +1201,7 @@ export function farmReducer(w0, a) {
       for (const e of (a.eggs || []).slice(0, 3)) {
         if (!RARITY.includes(e?.rarity)) continue;
         const rng = rngFrom(((Number(a.r) || 0.5) * 5.9 + nextId * 0.17) % 1);
-        const egg = wildEgg(e.rarity, rng);
+        const egg = wildEgg(e.rarity, rng, openSpecies(w));
         eggs.push({ id: `e${nextId++}`, ...egg, by: e.by != null ? String(e.by) : by, name: freshName(rng, x) });
         log = addLog(log, a, `brought home a ${RARITY_INFO[e.rarity].name.toLowerCase()} wild egg! (put it in a Hatchery)`, "catch");
       }
@@ -1199,7 +1286,7 @@ export function farmReducer(w0, a) {
       let nextId = w.nextId;
       if (R.egg) {
         const rng = rngFrom(((Number(a.r) || 0.5) * 4.7 + nextId * 0.13) % 1);
-        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(R.egg, rng), by, name: freshName(rng, w) }];
+        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(R.egg, rng, openSpecies(w)), by, name: freshName(rng, w) }];
       }
       return { ...x, nextId, log: addLog(w.log, a, `claimed a Sticker Book reward: ${r.text}!`, "catch") };
     }
