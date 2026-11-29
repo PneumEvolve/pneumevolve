@@ -62,26 +62,46 @@ import { LEVELS, LEVEL_ORDER, CREW_MAX } from "./stampede/stampedeSim";
 const levelUnlocked = (world, id) => id === "easy" || !!world?.runsBeaten?.[LEVEL_ORDER[LEVEL_ORDER.indexOf(id) - 1]];
 
 // Runs you can pick at the signpost. Add more here as they're built.
+// pitch: one line on the card · loot: everything it can pay out · how: the full rules (behind "How it works")
 const RUNS = [
   // ── farm games: short, hands-on, not about fighting ──
-  { id: "market", name: "Market Rush", ready: true, mini: true, group: "Farm games", time: "2 minutes", play: "Open the stall",
-    desc: "Co-op: a busy market day. Customers want things from your storage; tap items to hand them over before they run out of patience. Pays 1.5× the stall price plus tips. Your Haulers help at the counter." },
-  { id: "fair", name: "Creature Fair", ready: true, mini: true, group: "Farm games", time: "2 minutes", play: "Enter the fair",
-    desc: "Show off a creature: scrub it clean, do a trick, then the judges score it on happiness, Care, purity or mix, rarity and gold. Win ribbons and coins. Play together and you compete with each other too." },
-  { id: "races", name: "Critter Races", ready: true, mini: true, group: "Farm games", time: "1 minute", play: "Line up",
-    desc: "Race a creature down the track: jump logs, dash, grab berries. Every type has its own trick. Race each other or the neighbours' critters for coins and ribbons." },
-  { id: "hill", name: "Hill Climb Rally", ready: true, mini: true, group: "Farm games", time: "1 minute", play: "Start engines",
-    desc: "Drive a cart over the hills to the finish. Hold gas to go; in the air, gas and brake tip the cart so you land on your wheels. Crash and you're put back a little way. Race each other and the neighbours." },
-  { id: "gauntlet", name: "The Gauntlet", ready: true, mini: true, group: "Adventures", time: "10 minutes", play: "Pick a team",
-    desc: "Co-op puzzle fights on a small board, one turn at a time. The goop show what they'll do next: block it, dodge it, or push them into each other. 3 fights picked from 10 for coins, Medals, Fight practice and an egg. Spend Medals on eggs and pen spots." },
-  { id: "expeditions", name: "Expeditions", ready: true, group: "Adventures",
-    desc: "Send up to 4 fighters and a hauler off into the wilds with food. They fight goop on their own for as long as the food lasts; the hauler walks the loot home and brings more food back. Push deeper for better loot, or hold for a steady run. Watch any time and fire their abilities yourself." },
-  { id: "stampede", name: "Critter Stampede", ready: true, group: "Adventures",
-    desc: "Endless field. Run circles around critters to tame them; every species in your herd gives you an ability (keys 1-7), and your herd can be 10 + your pen spots big. Your herd makes goods as you run, goop drop coins, and the Goop King drops an egg. Bring some critters home too." },
-  { id: "wilds", name: "The Wilds", ready: true, group: "Adventures",
-    desc: "Co-op squad trip: pick 4 creatures between you, choose your route, and fight wild goop in real time (either of you can pause). Brings home coins, goods, wild crystals and new friends." },
-  { id: "defend", name: "Defend the Farm", ready: true, group: "Adventures",
-    desc: "Co-op: 5 waves of goop march on the Barn. Same fights as the Wilds, at home. Set out lanterns as zapping towers, keep goop off the Barn, beat the Goop King." },
+  { id: "market", name: "Market Rush", ready: true, mini: true, group: "Farm games", time: "2 min", who: "Solo or co-op", play: "Open the stall",
+    pitch: "Serve customers from your storage before they run out of patience.",
+    loot: ["Coins: 1.5× the stall price for everything you sell, plus tips", "+20% bonus coins if you sell out", "Uses goods from your storage (that's what you're selling)"],
+    how: "A busy market day. Customers want things from your storage; tap items to hand them over before they run out of patience. VIPs tip big. Your Haulers help at the counter." },
+  { id: "fair", name: "Creature Fair", ready: true, mini: true, group: "Farm games", time: "2 min", who: "Solo or co-op", play: "Enter the fair",
+    pitch: "Scrub a creature, do a trick, and let the judges score it.",
+    loot: ["Coins: 120 / 70 / 40 / 15 for 1st / 2nd / 3rd / the rest", "+25 coins per bonus ribbon: Best Purebred, Most Unusual Mix (3+ types), Shiniest (golden)", "A ribbon for your creature (ribbons count toward the Creature Hotel)"],
+    how: "The judges score on happiness, Care, purity or mix, rarity and gold. Play together and you compete with each other too." },
+  { id: "races", name: "Critter Races", ready: true, mini: true, group: "Farm games", time: "1 min", who: "Solo or co-op", play: "Line up",
+    pitch: "Race down the track: jump logs, dash, grab berries.",
+    loot: ["Coins: 80 / 45 / 25 / 10 by place", "×1.6 on County Cup, ×2.4 on Champion's Run", "A ribbon for your racer (counts toward the Creature Hotel)"],
+    how: "Every type has its own trick. Race each other or the neighbours' critters." },
+  { id: "hill", name: "Hill Climb Rally", ready: true, mini: true, group: "Farm games", time: "1 min", who: "Solo or co-op", play: "Start engines",
+    pitch: "Drive a cart over the hills without flipping.",
+    loot: ["Coins: 90 / 50 / 30 / 12 by place", "+ every coin you grab on the track (Glowmoths pull them in)", "A ribbon for your driver (counts toward the Creature Hotel)"],
+    how: "Hold gas to go. In the air, gas and brake tip the cart so you land on your wheels. Crash and you're put back a little way." },
+  // ── adventures: fighting, eggs and the big loot ──
+  { id: "gauntlet", name: "The Gauntlet", ready: true, mini: true, group: "Adventures", time: "10 min", who: "Solo or co-op", play: "Pick a team",
+    pitch: "3 puzzle fights, one turn at a time. The best place to earn Medals.",
+    loot: ["Coins: 40 / 100 / 200 for each fight won, +25 per bonus goal", "Medals: 1 per bonus goal, +2 for beating all 3 fights", "An egg for beating it: uncommon (rare with a bonus goal, epic with all 3)", "Fight practice for the team", "Spend Medals: pen spot (3), rare egg (5), epic egg (12), legendary egg (25)"],
+    how: "The goop show what they'll do next: block it, dodge it, or push them into each other. 3 fights picked from 10, getting harder." },
+  { id: "expeditions", name: "Expeditions", ready: true, group: "Adventures", time: "runs on its own", who: "Each of you can send teams",
+    pitch: "Send 4 fighters and a hauler out. They keep going as long as the food lasts.",
+    loot: ["Coins every fight, more the deeper you push", "Goods from the zone (Berry Woods: berries, carrots, moss, fluff · Ruins: embers, glow, pebbles · Marsh: bubbles, sparks · Caves: sparks, glow, pebbles)", "Wild crystals: 2% a fight in Berry Woods up to 16% in Crystal Caves (triple on big fights)", "Eggs now and then, mostly from the big fight every 5th", "Fight and Haul practice"],
+    how: "The hauler walks the loot home and brings more food back, so a well-fed team can run for ages. Push deeper for better loot, or hold for a steady run. Watch any time and fire their abilities yourself." },
+  { id: "stampede", name: "Critter Stampede", ready: true, group: "Adventures", time: "3 / 7 / 10 min", who: "Solo or co-op", play: "Head out on a stampede",
+    pitch: "Run circles around wild critters to tame them into a giant herd.",
+    loot: ["Coins for every goop you flatten (×1 Easy, ×1.5 Medium, ×2 Hard)", "Win bonus: 60 / 180 / 400 coins", "Goods your herd makes while you run", "The Goop King's egg: Easy common to rare, Medium uncommon to epic, Hard rare to legendary", "Bring tamed critters home: 2 on Easy, 3 on Medium and Hard (and on Hard every golden critter comes home free)"],
+    how: "An endless field. Every species in your herd gives you an ability (keys 1-7), and your herd can be 10 + your pen spots big. Your crew of farm creatures starts in the herd with you." },
+  { id: "wilds", name: "The Wilds", ready: true, group: "Adventures", time: "10–15 min", who: "Co-op squad", play: "Plan a trip",
+    pitch: "Pick 4 creatures between you, choose a route, and fight in real time.",
+    loot: ["Coins every fight (more the deeper you go), 160 from the Goop King", "Goods and wild crystals", "The Goop King always guards an egg (Meadow Trail: uncommon to legendary … The Wild Heart: epic or legendary); big goop sometimes has one", "New friends: wild creatures that want to join your farm", "Fight practice"],
+    how: "Mix a Tank, a Healer and some damage, and pack food for the road. Either of you can pause." },
+  { id: "defend", name: "Defend the Farm", ready: true, group: "Adventures", time: "5 min", who: "Co-op", play: "Defend!",
+    pitch: "5 waves of goop march on the Barn. Keep them off it.",
+    loot: ["Bricks, blankets and lanterns every wave (more on harder levels)", "Coins every wave, 60 from the Goop King", "The Goop King drops an egg and wild crystals", "A win: Peaceful Night (everyone works faster for 2 hours)", "First win on each level: a thank-you gift from the neighbours"],
+    how: "Same fights as the Wilds, at home. Set out lanterns as zapping towers. Bring a Tank to pull goop off the Barn; your Defenders come along on their own." },
 ];
 const runName = (kind) => RUNS.find(r => r.id === kind)?.name ?? "run";
 
@@ -930,10 +950,74 @@ function CrewPicker({ world, myId, dispatch, canAct, leader }) {
   );
 }
 
+function RunCard({ r, world, canAct, onStart, onExpeditions, onStampede }) {
+  const [open, setOpen] = useState(false);
+  const out = !!world?.wilds && (r.id === "wilds" || r.id === "defend");
+  const action = r.id === "expeditions" ? onExpeditions : r.id === "stampede" ? onStampede : () => onStart(r.id, "easy");
+  const label = r.id === "expeditions" ? "Send a team" : out ? "Squad is out" : r.play;
+  const status = r.id === "expeditions" ? ((world?.expeditions || []).length ? `${world.expeditions.length} team${world.expeditions.length === 1 ? " is" : "s are"} out now` : "Nobody's out right now")
+    : r.id === "stampede" ? `${LEVEL_ORDER.filter(id => world?.runsBeaten?.[id]).length}/${LEVEL_ORDER.length} levels beaten` : null;
+  return (
+    <div data-run={r.id} style={{ padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", flexDirection: "column", gap: 7 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontWeight: 900, fontSize: 16, flex: 1 }}>{r.name}</span>
+        <span style={{ fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: "rgba(255,255,255,0.08)", color: C.dim }}>{r.time}</span>
+        <span style={{ fontSize: 11, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: "rgba(120,200,255,0.12)", color: "#9fd8ff" }}>{r.who}</span>
+      </div>
+      <span style={{ fontSize: 13 }}>{r.pitch}</span>
+      <div style={{ display: "flex", flexDirection: "column", gap: 3, padding: "8px 10px", borderRadius: 10, background: "rgba(0,0,0,0.22)" }}>
+        <span style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.08em", color: "#ffd65a" }}>LOOT</span>
+        {r.loot.map((l, i) => (
+          <span key={i} style={{ fontSize: 12, color: C.text, display: "flex", gap: 7, alignItems: "baseline" }}>
+            <span style={{ width: 5, height: 5, borderRadius: 3, background: "#ffd65a", flex: "none", transform: "translateY(-2px)" }} />{l}
+          </span>
+        ))}
+      </div>
+      {open && <span style={{ fontSize: 12, color: C.dim }}>{r.how}</span>}
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <button onClick={() => setOpen(v => !v)} style={{ ...smallBtn, fontSize: 12, padding: "5px 10px" }}>{open ? "Hide how it works" : "How it works"}</button>
+        <span style={{ flex: 1, fontSize: 11, color: C.faint, textAlign: "right" }}>{status}</span>
+        <button data-mini={r.mini ? r.id : undefined} data-go-run={r.id} disabled={(!canAct && r.id !== "expeditions") || out} onClick={action} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>{label}</button>
+      </div>
+    </div>
+  );
+}
+
+// Critter Stampede's prep screen: pick your crew, then a level (like the other runs' team screens).
+function StampedePrep({ leader, world, canAct, myId, dispatch, onStart, onBack }) {
+  return (
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>Critter Stampede</div>
+        <button data-stampede-back onClick={onBack} style={smallBtn}>back to runs</button>
+      </div>
+      <div style={{ fontSize: 12, color: C.dim }}>1. Pick your crew (optional) · 2. Pick a level. Each level unlocks when you beat the one before.</div>
+      <CrewPicker world={world} myId={myId} dispatch={dispatch} canAct={canAct} leader={leader} />
+      {LEVEL_ORDER.map(id => {
+        const L = LEVELS[id], open = levelUnlocked(world, id), beaten = !!world?.runsBeaten?.[id];
+        return (
+          <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 10, background: "rgba(0,0,0,0.2)", opacity: open ? 1 : 0.5 }}>
+            <span style={{ flex: 1 }}>
+              <span style={{ fontWeight: 800, fontSize: 15 }}>{L.name}</span>
+              {beaten && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, color: C.good }}>BEATEN</span>}
+              <span style={{ display: "block", fontSize: 12, color: C.dim }}>{open ? L.desc : `Beat ${LEVELS[LEVEL_ORDER[LEVEL_ORDER.indexOf(id) - 1]].name} to unlock`}</span>
+            </span>
+            {open
+              ? <button data-stampede-level={id} disabled={!canAct} onClick={() => onStart("stampede", id)} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>Head out</button>
+              : <LockIcon />}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 function RunBoard({ leader, world, partnerRun, partnerName, onStart, onJoin, onClose, canAct, myId, dispatch, onExpeditions }) {
+  const [prep, setPrep] = useState(false);       // Stampede prep screen
   return (
     <div style={overlayStyle} onClick={onClose}>
-      <div style={{ ...panelStyle, maxWidth: 480, maxHeight: "calc(100svh - 24px)", overflowY: "auto", alignItems: "stretch" }} onClick={e => e.stopPropagation()}>
+      <div style={{ ...panelStyle, maxWidth: 560, maxHeight: "calc(100svh - 24px)", overflowY: "auto", alignItems: "stretch" }} onClick={e => e.stopPropagation()}>
+        {prep ? <StampedePrep leader={leader} world={world} canAct={canAct} myId={myId} dispatch={dispatch} onStart={onStart} onBack={() => setPrep(false)} /> : <>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontSize: 20, fontWeight: 800 }}>Runs</div>
           <button onClick={onClose} style={smallBtn}>close</button>
@@ -945,57 +1029,12 @@ function RunBoard({ leader, world, partnerRun, partnerName, onStart, onJoin, onC
         )}
         {RUNS.map((r, i) => (
           <React.Fragment key={r.id}>
-          {r.group && RUNS[i - 1]?.group !== r.group && <div style={{ fontSize: 13, fontWeight: 900, color: C.dim, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 6 }}>{r.group}</div>}
-          <div style={{ padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", opacity: r.ready ? 1 : 0.45, display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-              <span style={{ fontWeight: 800, fontSize: 16 }}>{r.name}</span>
-              {!r.ready && <span style={{ fontSize: 11, fontWeight: 800, color: C.accent }}>SOON</span>}
-            </div>
-            <span style={{ fontSize: 12, color: C.dim }}>{r.desc}</span>
-            {r.id === "defend" && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ flex: 1, fontSize: 12, color: C.dim }}>About 5 minutes. Bring a Tank to pull goop off the Barn; Defenders come along on their own. Pays in bricks, blankets and lanterns, and a win gives the farm a Peaceful Night (everyone works faster for 2 hours). First win on each level: a thank-you gift from the neighbours.</span>
-                <button disabled={!canAct || !!world?.wilds} onClick={() => onStart("defend", "easy")} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>{world?.wilds ? "Squad is out" : "Defend!"}</button>
-              </div>
-            )}
-            {r.id === "wilds" && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ flex: 1, fontSize: 12, color: C.dim }}>About 10–15 minutes. Mix a Tank, a Healer and some damage. Pack food for the road.</span>
-                <button disabled={!canAct || !!world?.wilds} onClick={() => onStart("wilds", "easy")} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>{world?.wilds ? "Squad is out" : "Plan a trip"}</button>
-              </div>
-            )}
-            {r.id === "expeditions" && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ flex: 1, fontSize: 12, color: C.dim }}>{(world?.expeditions || []).length ? `${world.expeditions.length} team${world.expeditions.length === 1 ? " is" : "s are"} out exploring.` : "Nobody's out right now."}</span>
-                <button data-expeditions onClick={onExpeditions} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>Send a team</button>
-              </div>
-            )}
-            {r.mini && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ flex: 1, fontSize: 12, color: C.dim }}>About {r.time}.</span>
-                <button data-mini={r.id} disabled={!canAct} onClick={() => onStart(r.id, "easy")} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>{r.play}</button>
-              </div>
-            )}
-            {r.id === "stampede" && <CrewPicker world={world} myId={myId} dispatch={dispatch} canAct={canAct} leader={leader} />}
-            {r.id === "stampede" && LEVEL_ORDER.map(id => {
-              const L = LEVELS[id], open = levelUnlocked(world, id), beaten = !!world?.runsBeaten?.[id];
-              return (
-                <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", borderRadius: 10, background: "rgba(0,0,0,0.2)", opacity: open ? 1 : 0.5 }}>
-                  <span style={{ flex: 1 }}>
-                    <span style={{ fontWeight: 800, fontSize: 14 }}>{L.name}</span>
-                    {beaten && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 800, color: C.good }}>BEATEN</span>}
-                    <span style={{ display: "block", fontSize: 12, color: C.dim }}>{open ? L.desc : `Beat ${LEVELS[LEVEL_ORDER[LEVEL_ORDER.indexOf(id) - 1]].name} to unlock`}</span>
-                  </span>
-                  {open
-                    ? <button disabled={!leader || !canAct} onClick={() => onStart(r.id, id)} style={{ ...smallBtn, background: C.accent, color: "#1a1300", border: "none" }}>Head out</button>
-                    : <LockIcon />}
-                </div>
-              );
-            })}
-          </div>
+            {r.group && RUNS[i - 1]?.group !== r.group && <div style={{ fontSize: 13, fontWeight: 900, color: C.dim, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 6 }}>{r.group}</div>}
+            <RunCard r={r} world={world} canAct={canAct} onStart={onStart} onExpeditions={onExpeditions} onStampede={() => setPrep(true)} />
           </React.Fragment>
         ))}
         <div style={{ fontSize: 11, color: C.faint }}>The farm keeps going while you're out. Your partner gets a Join button.</div>
+        </>}
       </div>
     </div>
   );
