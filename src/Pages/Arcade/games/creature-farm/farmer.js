@@ -13,10 +13,10 @@
 import { mulberry } from "./minis/rng";
 
 export const PERKS = {
-  greenthumb: { name: "Green Thumb",    desc: "Crops you plant grow 20% faster." },
-  bigpockets: { name: "Big Pockets",    desc: "Every harvest gives 1 extra." },
+  greenthumb: { name: "Green Thumb",    desc: "Crops you and your Farmhands plant grow 20% faster." },
+  bigpockets: { name: "Big Pockets",    desc: "Every harvest by you or your Farmhands gives 1 extra." },
   bargain:    { name: "Bargain Hunter", desc: "Buy things 10% cheaper." },
-  haggler:    { name: "Good Haggler",   desc: "Sell things for 10% more." },
+  haggler:    { name: "Good Haggler",   desc: "You and your Haulers sell things for 10% more." },
   coach:      { name: "Coach",          desc: "Your creatures learn their skills 15% faster." },
   kindheart:  { name: "Kind Heart",     desc: "Your creatures stay happy longer (happiness drops 20% slower)." },
   battlecry:  { name: "Battle Cry",     desc: "Your creatures hit 10% harder in the Wilds and on Expeditions." },

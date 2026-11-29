@@ -530,7 +530,7 @@ export function stepRanch(w, dt, tMs, rep) {
         if (!w.buildings.stall) learning = false;
         else {
           c.work += HAUL_RATE * f * dt;
-          const carried = haul(w, Math.floor(c.work), tMs, rep);
+          const carried = haul(w, Math.floor(c.work), tMs, rep, hasPerk(w, c.owner, "haggler") ? 1.1 : 1);   // Good Haggler works for your Haulers too
           c.work = carried < Math.floor(c.work) ? Math.min(c.work - carried, 1) : c.work - carried;
           if (!carried) learning = false;
         }
@@ -574,11 +574,13 @@ export function stepRanch(w, dt, tMs, rep) {
         const crop = plots[i];
         if (crop && CROPS[crop.kind].type !== "food") { i++; continue; }   // they leave lure crops alone
         slots--;
-        if (!crop) plots[i] = { kind: plantChoice(w, h), at: tMs, by: null };
+        // the owner's perks work for their Farmhands too (farmer.js)
+        const sow = () => { const kind = plantChoice(w, h); return { kind, at: tMs - (hasPerk(w, h.owner, "greenthumb") ? CROPS[kind].grow * 0.2 : 0), by: null }; };
+        if (!crop) plots[i] = sow();
         else if (tMs - crop.at >= CROPS[crop.kind].grow) {
-          store(w, crop.kind, CROPS[crop.kind].yield, rep, "farm");
+          store(w, crop.kind, CROPS[crop.kind].yield + (hasPerk(w, h.owner, "bigpockets") ? 1 : 0), rep, "farm");
           if (rep) rep.harvests += 1;
-          plots[i] = { kind: plantChoice(w, h), at: tMs, by: null };
+          plots[i] = sow();
         }
         i++;
       }
@@ -602,7 +604,7 @@ export function plantChoice(w, c) {
 // A Hauler carries up to n items to the stall, only ever from the extra above
 // each keep amount: contracts first, then selling, best value first.
 // Returns how many it carried.
-function haul(w, n, tMs, rep) {
+function haul(w, n, tMs, rep, factor = 1) {
   let carried = 0;
   const allowed = (k) => w.keep?.[k] != null;
   const spare = (k) => Math.floor(w.food[k] || 0) - (w.keep?.[k] ?? Infinity);
@@ -623,7 +625,7 @@ function haul(w, n, tMs, rep) {
     if (!best) break;
     const take = Math.min(n - carried, spare(best));
     w.food[best] -= take;
-    const coins = sellNow(w, best, take);
+    const coins = sellNow(w, best, take, factor);
     if (rep) { rep.hauled += coins; add(rep.sold, best, take); }
     carried += take;
   }
