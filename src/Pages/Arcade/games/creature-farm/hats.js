@@ -2,8 +2,8 @@
 //
 // Hats! Made at the Hat Maker (a building) from goods, worn by creatures.
 //   One hat for each type's way of playing, plus the Golden Crown.
-//   Any creature can wear any hat. On the type it's made for it works fully;
-//   on anyone else it works half as well. The Crown works fully on everyone.
+//   Any creature can wear any hat, and every hat works fully on everyone. Each
+//   one still suits a type's way of playing best (a Rain Hat on a healer).
 //   Each farmer can make one Crown (so two on a shared farm).
 //
 // A creature's hat lives in c.traits.hat (it's part of how it looks, so every
@@ -70,8 +70,36 @@ export const HAT_KEYS = Object.keys(HATS);
 export const HAT_MAKER_COST = 250;
 
 export const hatOf = (c) => (c?.traits?.hat && HATS[c.traits.hat] ? c.traits.hat : null);
-// 1 on its own type (and always for the Crown), 0.5 on anyone else.
-export const fitOf = (c, hat) => (!HATS[hat] ? 0 : !HATS[hat].fits || HATS[hat].fits === c?.species ? 1 : 0.5);
+// Hats work fully on everyone (they used to work half as well on the wrong type).
+export const fitOf = (c, hat) => (HATS[hat] ? 1 : 0);
+// The hat that suits a creature's type (null if none: Crowns aren't handed out automatically).
+export const hatFor = (c) => HAT_KEYS.find(k => HATS[k].fits === c?.species) || null;
+
+// "Hat everyone": for each of your grown, hatless creatures, its type's hat:
+// a spare one if the farm has it, otherwise a new one (if the Hat Maker's built).
+// Returns the whole list plus how many you can afford right now, in order.
+export function planHatAll(w, uid) {
+  const mine = Object.values(w.creatures || {}).filter(c => c.owner === String(uid) && c.grow == null && !hatOf(c) && hatFor(c))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  const spare = { ...(w.hats || {}) }, food = { ...(w.food || {}) };
+  let coins = w.coins || 0;
+  const list = [], total = { coins: 0, goods: {} };
+  let afford = 0, stuck = false;
+  for (const c of mine) {
+    const hat = hatFor(c), H = HATS[hat];
+    if ((spare[hat] || 0) > 0) { spare[hat]--; list.push({ cid: c.id, hat, make: false }); if (!stuck) afford++; continue; }
+    if (!w.buildings?.hatmaker) { list.push({ cid: c.id, hat, make: true, blocked: true }); stuck = true; continue; }
+    total.coins += H.coins;
+    for (const [k, n] of Object.entries(H.needs)) total.goods[k] = (total.goods[k] || 0) + n;
+    list.push({ cid: c.id, hat, make: true });
+    if (stuck) continue;
+    const ok = coins >= H.coins && Object.entries(H.needs).every(([k, n]) => (food[k] || 0) >= n);
+    if (!ok) { stuck = true; continue; }
+    coins -= H.coins; for (const [k, n] of Object.entries(H.needs)) food[k] -= n;
+    afford++;
+  }
+  return { list, total, afford };
+}
 // One number for one effect, e.g. hatBonus(c, "dmg") → 0.2 for a Fire Helmet on an Emberpup.
 export function hatBonus(c, key) {
   const h = hatOf(c);
@@ -92,7 +120,7 @@ export const hatsMade = (w, hat) => (w.hats?.[hat] || 0) + Object.values(w.creat
 // Who wears this hat best? Its own type first, then by how much the hat helps what they do.
 export function bestWearers(list, hat) {
   const H = HATS[hat];
-  const score = (c) => fitOf(c, hat) * 10 + (H.fx.jobs?.[c.job] ? 3 : 0) + (c.skills?.fight || 1) * 0.3 + (hatOf(c) ? -1 : 0);
+  const score = (c) => (H.fits === c.species ? 10 : 0) + (H.fx.jobs?.[c.job] ? 3 : 0) + (c.skills?.fight || 1) * 0.3 + (hatOf(c) ? -1 : 0);
   return [...list].sort((a, b) => score(b) - score(a));
 }
 

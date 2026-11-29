@@ -33,7 +33,7 @@ export const GET_READY = 1.5;
 // Route tiers: tougher goop, better loot and eggs. "fight" = the Fight level it's meant for.
 export const TIERS = [
   { name: "Meadow Trail",  fight: 1, hp: 1,   dmg: 1,    loot: 1,   egg: { uncommon: 40, rare: 35, epic: 20, legendary: 5 } },
-  { name: "Deep Woods",    fight: 3, hp: 2.2, dmg: 1.6,  loot: 1.7, egg: { uncommon: 20, rare: 40, epic: 30, legendary: 10 } },
+  { name: "Deep Woods",    fight: 3, hp: 1.8, dmg: 1.45, loot: 1.7, egg: { uncommon: 20, rare: 40, epic: 30, legendary: 10 } },
   { name: "Goop Marsh",    fight: 5, hp: 3.0, dmg: 2.0,  loot: 2.6, egg: { rare: 35, epic: 45, legendary: 20 } },
   { name: "The Wild Heart",fight: 8, hp: 5.0, dmg: 2.95, loot: 4,   egg: { epic: 55, legendary: 45 } },
 ];                     // seconds before a fight starts moving
@@ -218,10 +218,11 @@ export function makeUnit(st, c, slot) {
   const gold = c.traits?.rare ? 1.2 : 1;
   const tired = (c.energy ?? 100) < 30 ? 0.75 : 1;              // tired creatures start a little worn out
   const maxHp = Math.round(R.hp * (1 + 0.12 * (lvl - 1)) * (P.hp || 1) * gold * (1 + hatBonus(c, "hp")));
+  // moves start on auto: they fire on their own (tap Auto to switch a creature to manual)
   return {
     id: `u${st.nextId++}`, cid: c.id, slot, side: 0, name: c.name, species: c.species,
     hue: c.traits?.hue ?? SPECIES[c.species]?.hue ?? 0, size: c.traits?.size || 1, rare: !!c.traits?.rare, personality: c.traits?.personality,
-    lvl, role: R.role, ab: R.ab, abs: movesFor(c).filter(m => m.open).map(m => ({ k: m.k, t: 0, auto: false })), healer: !!R.healer, regen: (R.regen || 0) + hatBonus(c, "regen"),
+    lvl, role: R.role, ab: R.ab, abs: movesFor(c).filter(m => m.open).map(m => ({ k: m.k, t: 0, auto: true })), healer: !!R.healer, regen: (R.regen || 0) + hatBonus(c, "regen"),
     hat: hatOf(c), abCd: hatBonus(c, "abCd"),
     maxHp, hp: Math.round(maxHp * tired),
     dmg: R.dmg * (1 + 0.1 * (lvl - 1)) * (P.dmg || 1) * gold * (1 + hatBonus(c, "dmg") + (R.healer ? hatBonus(c, "heal") : 0)),
@@ -446,7 +447,8 @@ const luckOf = (st) => (1 + 0.3 * (st.bless.luck || 0)) * Math.max(1, ...st.squa
 function spawnFoe(st, kind, x, y) {
   const F = FOES[kind], d = st.depth;
   const T = TIERS[st.tier || 0];
-  const hpMul = FOE_HP * T.hp * (kind === "boss" ? 1 : 1 + 0.16 * d), dmgMul = FOE_DMG * T.dmg * (kind === "boss" ? 1 : 1 + 0.11 * d);
+  // the Goop King toughens up less per route than his goop do (he was the wall on Deep Woods)
+  const hpMul = FOE_HP * (kind === "boss" ? 1 + (T.hp - 1) * 0.6 : T.hp * (1 + 0.16 * d)), dmgMul = FOE_DMG * T.dmg * (kind === "boss" ? 1 : 1 + 0.11 * d);
   const e = {
     id: `e${st.nextId++}`, side: 1, kind, look: F.look, name: F.name,
     maxHp: Math.round(F.hp * hpMul), hp: Math.round(F.hp * hpMul), dmg: F.dmg * dmgMul, range: F.range, spd: F.spd, cd: F.cd, armor: F.armor, heals: (F.heals || 0) * dmgMul,

@@ -20,21 +20,21 @@
 import { currentProject, givenTo, haveFor, needName, projectReady, projectDone } from "./projects";
 import { openSpecies } from "./species";
 import { addXp, pickPerk, hasPerk, XP_FOR, GAMES, BEFRIEND_XP, PERK_EVERY, PERKS, expeditionXp } from "./farmer";
-import { HATS, hatOf, hatsMade } from "./hats";
+import { HATS, hatOf, hatsMade, planHatAll } from "./hats";
 import { toggleFav } from "./favorites";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
   ranchDefaults, ranchify, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
   ITEMS, SKILLS, WORKSHOPS, BUILDINGS, nextWorkshop, hasGoods, capFor, priceOf, buyPriceOf, canBuy, sellNow, finishCrafts,
   makeContract, giveToContract, CONTRACT_MAX, CONTRACT_GAP, HAND_CRAFT, fmtCoins, missingInputs,
-  housedCount, penSlots, homeSpots, penCost, rehomePrice, PEN_START, addSkillXp, store,
+  housedCount, penSlots, homeSpots, penCost, penPrice, penPriceText, rehomePrice, PEN_START, addSkillXp, store,
   PEACE_SECS, PEACE_BOOST, DEFEND_FIRST,
 } from "./ranch";
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
 import { withTogether, partWays, forget, migrateBuddies, TEAM_SECS } from "./friends";
 import { ZONES, FIGHTERS, FOODS, PACK_MAX, FIGHTS_PER_TICK, newExpedition, advanceExpedition, applyFight, endExpedition, settle, postcardLine } from "./expeditions/expeditionSim";
 import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
-import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby } from "./eggs";
+import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby, genesOf } from "./eggs";
 
 // ── Map (world units; the canvas scales to fit) ──────────────────────────────
 // The farm is laid out in neighbourhoods, left to right:
@@ -61,8 +61,9 @@ export const MAP = {
   dummy: { x: 592, y: 330 },                      // training dummy (once built): Defenders practice here
   hatmaker: { x: 56, y: 340 },                    // the Hat Maker (once built)
   station: { x: 1103, y: 575 },                   // the Crafting Station (once built): Makers work here
+  sanctuary: { x: 915, y: 592 },                  // the Creature Sanctuary (once built): retired creatures live here
   projects: {                                     // Farm Projects, once finished
-    well: { x: 250, y: 395 }, hotel: { x: 128, y: 548 }, lighthouse: { x: 935, y: 580 }, garden: { x: 862, y: 478 }, tower: { x: 36, y: 236 },
+    well: { x: 250, y: 395 }, hotel: { x: 128, y: 548 }, lighthouse: { x: 1214, y: 590 }, garden: { x: 862, y: 478 }, tower: { x: 36, y: 236 },
   },
   meadow: { x: 250, y: 92, w: 400, h: 40 },       // creatures without a pen spot wait here, under the trees
   workshops: {                                    // each appears once it's built: two rows along Workshop Lane
@@ -199,6 +200,22 @@ export function penPos(c, tSec) {
 //   foragers roam the forest edge, farmhands work the field, feeders shuttle
 //   between the food crate and the trough, groomers bustle around the pen,
 //   tired creatures nap by the house, everyone else hangs out in the pen.
+// Retired creatures potter about the Sanctuary's lawn (up to SANCTUARY_SHOWN of them are drawn).
+// Lawn spots either side of the cottage (relative to it): 9 on the left, 6 on the right.
+const SANCTUARY_SPOTS = [
+  [-122, -76], [-94, -76], [-66, -76], [-122, -49], [-94, -49], [-66, -49], [-122, -22], [-94, -22], [-66, -22],
+  [64, -68], [92, -68], [64, -40], [92, -40], [64, -12], [92, -12],
+];
+export const SANCTUARY_SHOWN = SANCTUARY_SPOTS.length;
+export function sanctuaryPos(c, i, tSec) {
+  const s = MAP.sanctuary, n = parseInt(String(c.id).replace(/\D/g, ""), 10) || i + 1, ph = n * 2.3;
+  const [dx, dy] = SANCTUARY_SPOTS[i % SANCTUARY_SPOTS.length];
+  const x = s.x + dx + Math.sin(tSec * 0.25 + ph) * 4;
+  const y = s.y + dy + Math.cos(tSec * 0.2 + ph) * 2.5;
+  const nap = Math.sin(tSec * 0.05 + ph) > 0.55;                                 // now and then one has a little nap
+  return { x, y, face: Math.cos(tSec * 0.25 + ph) >= 0 ? 1 : -1, moving: false, nap };
+}
+
 // Hotel guests potter about on the Hotel's front lawn.
 export function hotelPos(c, tSec) {
   const n = parseInt(String(c.id).replace(/\D/g, ""), 10) || 1, ph = n * 1.7, h = MAP.projects.hotel;
@@ -513,6 +530,7 @@ function farmRules(w0, a) {
         contracts: (w.contracts || []).map(c => ({ ...c })),
         hatcheries: (w.hatcheries || []).map(h => ({ ...h, egg: h.egg ? { ...h.egg } : null })),
         bonds: { ...(w.bonds || {}) },
+        ...(w.sanctuary ? { sanctuary: Object.fromEntries(Object.values(w.sanctuary).map(c => [c.id, { ...c }])) } : {}),
       };
       const report = simulateRanch(sim, dt, a.t, !live && dt > 120);
       nextId = Math.max(nextId || 1, sim.nextId || 1);                // hatching babies take ids too
@@ -542,6 +560,7 @@ function farmRules(w0, a) {
         market: Object.fromEntries(Object.entries(sim.market).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
         workshops: sim.workshops, contracts, contractAt, nextContract,
         hatcheries: sim.hatcheries, dex: sim.dex || w.dex || {}, nextId,
+        ...(sim.sanctuary ? { sanctuary: Object.fromEntries(Object.values(sim.sanctuary).map(c => [c.id, { ...c, hunger: r2(c.hunger), happy: r2(c.happy) }])) } : {}),
         ...(report ? { report: { ...report, from: w.simAt, to: a.t } } : {}),
       };
       if (!live) {
@@ -961,6 +980,45 @@ function farmRules(w0, a) {
         log: addLog(w.log, a, hat ? `put the ${HATS[hat].name} on ${c.name}` : `took ${c.name}'s ${HATS[old].name} off`, "info") };
     }
 
+    // ── The Creature Sanctuary: retire a creature (it leaves the farm's lists and
+    // frees its spot, but keeps everything) and bring it back any time. ──
+    case "retire": {
+      const c = w.creatures[a.cid];
+      if (!by || !c || !w.buildings?.sanctuary || c.owner !== by || c.grow != null || c.away || c.nest || Object.values(w.starters || {}).includes(c.id)) return w;   // starters stay on the farm
+      const { [c.id]: _gone, ...creatures } = w.creatures;
+      for (const id of Object.keys(creatures)) if (creatures[id].follow == null && creatures[id].station === c.id) creatures[id] = { ...creatures[id], station: null };
+      const hats = { ...(w.hats || {}) }, hat = hatOf(c);
+      if (hat) hats[hat] = (hats[hat] || 0) + 1;                   // its hat goes back in the wardrobe
+      const { hat: _h, ...traits } = c.traits || {};
+      const rested = { ...c, traits, job: null, station: null, follow: null, housed: false, prevJob: null, work: 0, friends: {}, retiredAt: a.t };
+      return forget({ ...w, creatures, hats, sanctuary: { ...(w.sanctuary || {}), [c.id]: rested }, log: addLog(w.log, a, `${c.name} retired to the Sanctuary`, "info") }, c.id);   // friendships end (frees friend spots)
+    }
+    case "unretire": {
+      const c = w.sanctuary?.[a.cid];
+      if (!by || !c || c.owner !== by) return w;
+      const { [c.id]: _back, ...sanctuary } = w.sanctuary;
+      const housed = housedCount(w) < homeSpots(w);
+      return { ...w, sanctuary, creatures: { ...w.creatures, [c.id]: { ...c, housed, retiredAt: undefined, happy: Math.max(c.happy ?? 70, 70) } },
+        log: addLog(w.log, a, `${c.name} came back from the Sanctuary${housed ? "" : " (waiting in the meadow for a spot)"}`, "info") };
+    }
+
+    // "Hat everyone": your hatless creatures each get their type's hat (spares
+    // first, then new ones), as many as you can afford, in order (hats.js).
+    case "hat_all": {
+      if (!by) return w;
+      const { list, afford } = planHatAll(w, by);
+      if (!afford) return w;
+      let coins = w.coins || 0;
+      const hats = { ...(w.hats || {}) }, food = { ...(w.food || {}) }, creatures = { ...w.creatures };
+      for (const p of list.slice(0, afford)) {
+        if (p.make) { const H = HATS[p.hat]; coins -= H.coins; for (const [k, n] of Object.entries(H.needs)) food[k] -= n; }
+        else hats[p.hat] -= 1;
+        const c = creatures[p.cid];
+        creatures[p.cid] = { ...c, traits: { ...(c.traits || {}), hat: p.hat } };
+      }
+      return { ...w, coins: Math.round(coins * 100) / 100, hats, food, creatures, log: addLog(w.log, a, `put hats on ${afford} creature${afford === 1 ? "" : "s"}`, "info") };
+    }
+
     // Two creatures part ways: no longer friends, and they start over from nothing.
     case "part_ways": {
       const c = w.creatures[a.cid], o = w.creatures[a.other];
@@ -1273,9 +1331,11 @@ function farmRules(w0, a) {
     }
     // Buy one more pen spot (shared by both players).
     case "buy_pen": {
-      const cost = penCost(penSlots(w) + 1);
-      if (!by || w.coins < cost) return w;
-      return { ...w, coins: Math.round((w.coins - cost) * 100) / 100, penSlots: penSlots(w) + 1, log: addLog(w.log, a, `built pen spot ${penSlots(w) + 1} for ${cost} coins`, "info") };
+      const price = penPrice(penSlots(w) + 1), cost = price.coins;
+      if (!by || w.coins < cost || !hasGoods(w, price.goods)) return w;
+      const food = { ...w.food };
+      for (const [k, n] of Object.entries(price.goods)) food[k] -= n;
+      return { ...w, food, coins: Math.round((w.coins - cost) * 100) / 100, penSlots: penSlots(w) + 1, log: addLog(w.log, a, `built pen spot ${penSlots(w) + 1} for ${penPriceText(w)}`, "info") };
     }
     // "Find a new home": the owner says goodbye to a creature for coins. Starters stay forever.
     // ── Hatcheries & eggs ─────────────────────────────────────────────────────
@@ -1299,7 +1359,8 @@ function farmRules(w0, a) {
       if (!by || !h || !A || !B || ![A, B].some(c => canManage(c, by))) return w;
       const x = { ...w, creatures: { ...w.creatures, [A.id]: { ...A }, [B.id]: { ...B } }, hatcheries: w.hatcheries.map(y => ({ ...y })) };
       const hx = x.hatcheries.find(y => y.id === h.id);
-      if (!startEgg(x, hx, x.creatures[A.id], x.creatures[B.id], rngFrom(a.r), by, !!a.repeat)) return w;
+      const lead = a.lead && w.buildings?.nursery && [A, B].some(c => genesOf(c).includes(a.lead)) ? a.lead : null;   // Nursery Garden
+      if (!startEgg(x, hx, x.creatures[A.id], x.creatures[B.id], rngFrom(a.r), by, !!a.repeat, lead)) return w;
       const egg = hx.egg;
       return { ...x, log: addLog(w.log, a, `put ${A.name} and ${B.name} in a Hatchery together (${RARITY_INFO[egg.rarity].name.toLowerCase()} egg on the way)`, "info") };
     }
@@ -1343,7 +1404,7 @@ function farmRules(w0, a) {
       const h = (w.hatcheries || []).find(x => x.id === a.hid);
       if (!by || !h) return w;
       const e = h.egg;
-      const pair = a.on ? (e && e.a ? { a: e.a, b: e.b, by } : h.lastPair || null) : null;
+      const pair = a.on ? (e && e.a ? { a: e.a, b: e.b, by, lead: e.lead || null } : h.lastPair || null) : null;
       return { ...w, hatcheries: w.hatcheries.map(x => (x.id === h.id ? { ...x, repeat: pair } : x)) };
     }
     // Hatchery levels: each one hatches eggs 25% faster.

@@ -323,7 +323,8 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
           )}
         </div>
         <div style={{ flex: wide ? "0 0 min(300px, 42vw)" : "1 1 0", minHeight: 0, padding: wide ? 12 : 10, display: "flex", flexDirection: "column", gap: 10, borderLeft: wide ? "1px solid rgba(255,255,255,0.08)" : "none", borderTop: wide ? "none" : "1px solid rgba(255,255,255,0.08)", overflowY: "auto" }}>
-          <div style={{ fontSize: 13 }}><b>Goal:</b> {F.goal}<br /><span style={{ color: "#7fdc8a" }}><b>Bonus:</b> {F.bonus}</span> <span style={{ color: C.dim }}>({bonusProgress(st)})</span></div>
+          <div style={{ fontSize: 13 }}><b>Goal:</b> {F.goal}<br /><span style={{ color: "#7fdc8a" }}><b>Bonus:</b> {F.bonus}</span> <span style={{ color: C.dim }}>({bonusProgress(st)})</span>
+            {(st.goopHp > 0 || st.goopDmg > 0) && <><br /><span style={{ color: "#ff9a9a", fontSize: 12 }}>Tough goop (they match your team): +{st.goopHp} health{st.goopDmg ? `, +${st.goopDmg} damage` : ""}</span></>}</div>
           {selU ? <UnitCard u={selU} mi={curMi} setMi={(i) => { setMi(i); setPreviewDir(null); }} previewing={previewDir != null} yours={mineToMove(selU)} owner={pName} /> : lookU ? <GoopCard u={lookU} /> : (
             <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
               Tap one of your creatures{coop ? " (your colour)" : ""}. <span style={{ color: "#6fd3ff" }}>Blue</span> squares: walk there. <span style={{ color: "#ff9a3c" }}>Orange</span> squares: its attack. Tap an orange square once to see what would happen, again to do it.<br />

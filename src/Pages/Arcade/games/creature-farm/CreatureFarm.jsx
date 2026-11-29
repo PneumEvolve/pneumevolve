@@ -33,9 +33,9 @@ import { C } from "../../ui";
 import { SPECIES, CROPS, PERSONALITIES } from "./species";
 import {
   WORLD_W, VIEW_W, WORLD_H, MAP, REACH, DAY_LEN, PLOT_COUNT, FOLLOW_BOND, FEED_BELOW,
-  initFarm, farmReducer, plotRect, growth, visitorPos, penPos, workerPos, worldWidth, plotCost, hutchSpots, worldHeight,
+  initFarm, farmReducer, plotRect, growth, visitorPos, penPos, workerPos, worldWidth, plotCost, hutchSpots, worldHeight, sanctuaryPos, SANCTUARY_SHOWN,
 } from "./farmWorld";
-import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, ITEMS, missingInputs, penSlots, penCost, canManage, homeSpots, hotelGuests } from "./ranch";
+import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, ITEMS, missingInputs, penSlots, penCost, canManage, homeSpots, hotelGuests, canBuyPen, penPriceText } from "./ranch";
 import RanchPanel, { alertsFor, MANAGER_PANEL_W } from "./RanchPanel";
 import {
   drawCreature, drawCreatureFast, drawFarmer, drawMap, drawBar,
@@ -468,6 +468,13 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         cache[c.id] = pos;
         drawables.push({ y: pos.y, kind: "creature", c, pos });
       }
+      // the Sanctuary's retired creatures, pottering about its lawn
+      if (world.sanctuary && world.buildings?.sanctuary) {
+        Object.values(world.sanctuary).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, SANCTUARY_SHOWN).forEach((c, i) => {
+          const pos = sanctuaryPos(c, i, tSec);
+          drawables.push({ y: pos.y, kind: "retired", c, pos });
+        });
+      }
       for (const v of world.visitors) {
         const p = visitorPos(v, v.age + tickFrac);
         cache[v.id] = p;
@@ -605,6 +612,11 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
             drawBar(ctx, d.pos.x, d.pos.y - 56, c.hunger / 100, "#ffb347");
             drawBar(ctx, d.pos.x, d.pos.y - 48, c.happy / 100, "#ff7ac8");
           }
+        } else if (d.kind === "retired") {
+          const c = d.c;
+          drawCreatureFast(ctx, d.pos.x, d.pos.y, c.species, c.traits, { face: d.pos.face, t: tSec, moving: false, scale: CREATURE_SCALE * 0.85 });
+          if (c.hunger < 25) drawWorkIcon(ctx, d.pos.x, d.pos.y - 40, "starving", tSec);
+          else if (d.pos.nap) { ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = "bold 9px sans-serif"; const z = (tSec * 0.7) % 1; ctx.globalAlpha = 1 - z; ctx.fillText("z", d.pos.x + 10 + z * 5, d.pos.y - 28 - z * 10); ctx.globalAlpha = 1; }
         } else if (d.kind === "visitor") {
           const v = d.v;
           drawCreatureFast(ctx, d.pos.x, d.pos.y, v.species, v.traits, { face: d.pos.face, t: tSec, moving: v.age + tickFrac < 5, scale: CREATURE_SCALE, alpha: 0.95 });
@@ -741,7 +753,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       {/* Ranch: Manager mode (big panel, farm keeps running beside it) or the Walk-mode drawer */}
       {(manager || roster) && (
         <RanchPanel world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf}
-          layout={manager ? "manager" : "drawer"} tab={ranchTab}
+          layout={manager ? "manager" : "drawer"} tab={ranchTab} onOpenBook={() => setBook(true)}
           onClose={() => { setRoster(false); setReportSeen(readSeen()); }}
           onSwitchMode={() => setMode(manager ? "walk" : "manage")}
           onFollow={(cid) => W.dispatch({ type: "follow", cid })}
@@ -842,8 +854,7 @@ function promptFor(t, world, now, seed, offering) {
     return have >= capN ? `Trough is full (${have}/${capN})` : stored ? `Fill the trough (${have}/${capN})` : "Trough · no food in storage";
   }
   if (t.kind === "buypen") {
-    const cost = penCost(penSlots(world) + 1);
-    return `Build pen spot ${penSlots(world) + 1} · ${cost} coins${(world.coins || 0) < cost ? ` (you have ${Math.floor(world.coins || 0)})` : ""}`;
+    return `Build pen spot ${penSlots(world) + 1} · ${penPriceText(world)}${canBuyPen(world) ? "" : " (not enough yet)"}`;
   }
   if (t.kind === "buyplot") {
     const cost = plotCost(world.plots.length + 1);
@@ -894,7 +905,7 @@ function buttonLabel(t, world, now, seed) {
   if (!t) return "";
   if (t.kind === "sign") return "RUNS";
   if (t.kind === "trough") return "FILL";
-  if (t.kind === "buypen") return (world.coins || 0) >= penCost(penSlots(world) + 1) ? "BUILD" : "";
+  if (t.kind === "buypen") return canBuyPen(world) ? "BUILD" : "";
   if (t.kind === "buyplot") return (world.coins || 0) >= plotCost(world.plots.length + 1) ? "BUY" : "";
   if (t.kind === "workshop") return missingInputs(world, WORKSHOPS[t.id].needs).length ? "" : "CRAFT";
   if (t.kind === "hatchery") { const h = (world.hatcheries || []).find(x => x.id === t.id); return h?.egg ? "WARM" : "EGG"; }

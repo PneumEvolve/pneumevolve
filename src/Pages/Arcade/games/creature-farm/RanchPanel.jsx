@@ -18,16 +18,14 @@ import { favsOf, favFirst } from "./favorites";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../ui";
 import { SPECIES, CROPS } from "./species";
-import { drawDummy, drawHatMaker, drawStation } from "./drawFarm";
-import { scrollWithin } from "../../noPageScroll";
+import { drawDummy, drawHatMaker, drawStation, drawSanctuary } from "./drawFarm";
 import { Ribbon } from "./minis/MiniShell";
 import { RIBBON_NAMES } from "./minis/fairSim";
 import { drawCreature, drawBowl, drawSun, drawItemIcon, drawSprout, drawEgg } from "./drawFarm";
 import { movesFor, ABILITIES as MOVES } from "./wilds/wildsSim";
 import { goodsRates, talentBoost, TALENTS } from "./eggs";
-import { RARITY_INFO, HATCHERY_MAX, hatcheryCost, eggPreview, typeLabel, typeCounts, GROW_SECS, growRate, canAfford, hatcherySpeed, hatcheryUpgrade, roomForBaby } from "./eggs";
+import { RARITY_INFO, HATCHERY_MAX, hatcheryCost, eggPreview, typeLabel, typeDetail, typeCounts, typesOf, GROW_SECS, growRate, canAfford, hatcherySpeed, hatcheryUpgrade, roomForBaby } from "./eggs";
 import { plotCost, PLOT_COUNT } from "./farmWorld";
-import StickerBook from "./StickerBook";
 import ExpeditionsTab from "./expeditions/ExpeditionsTab";
 import HatsTab, { HatRow } from "./HatsTab";
 import ProjectsTab from "./ProjectsTab";
@@ -39,17 +37,21 @@ import {
   ITEMS, ITEM_KEYS, ITEM_GROUPS, PRODUCT_OF, WORKSHOPS, nextWorkshop, wsSpeed, skillFactor, hasGoods,
   priceOf, buyPriceOf, canBuy, fmtCoins, makesGoods, PRODUCE_SECS, CONTRACT_MAX, missingInputs, usable, FOOD_RESERVE,
   forecast, jobRate, farmhandShare, PRODUCE_HAPPY, STOP_HAPPY, STOP_HUNGER,
-  inMeadow, housedCount, penSlots, penCost, rehomePrice, homeSpots, hotelRooms,
+  inMeadow, housedCount, penSlots, penCost, penPrice, canBuyPen, penPriceText, rehomePrice, homeSpots, hotelRooms,
 } from "./ranch";
 
 // Manager mode panel width (the farm view uses the rest of the screen).
 export const MANAGER_PANEL_W = "min(100%, max(58%, 560px))";
 
-const TABS = [["overview", "Overview"], ["projects", "Projects"], ["forecast", "Forecast"], ["creatures", "Creatures"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["workshops", "Workshops"], ["hatchery", "Hatchery"], ["stickers", "Stickers"], ["market", "Market"], ["buildings", "Buildings"], ["storage", "Storage"]];
+// 9 tabs (Forecast lives at the bottom of Overview, Storage at the top of Market,
+// and the Sticker Book has its own button on the farm screen).
+const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
+const TAB_MOVED = { forecast: "overview", storage: "market" };
 
-export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition }) {
-  const [tab, setTab] = useState(tab0);
-  useEffect(() => setTab(tab0), [tab0]);
+export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition, onOpenBook }) {
+  const [tab, setTab0] = useState(TAB_MOVED[tab0] || tab0);
+  const setTab = (t) => (t === "stickers" ? onOpenBook?.() : setTab0(TAB_MOVED[t] || t));
+  useEffect(() => setTab0(TAB_MOVED[tab0] || tab0), [tab0]);
   const coins = Math.floor(world.coins || 0);
   const isManager = layout === "manager";
   const now = W.now ? W.now() : Date.now();
@@ -71,7 +73,7 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
       {/* tabs */}
       <div style={{ display: "flex", gap: 4, padding: "8px 10px", borderBottom: "1px solid rgba(255,255,255,0.08)", overflowX: "auto" }}>
         {TABS.map(([id, label]) => {
-          const n = id === "overview" ? alerts.filter(a => a.level !== "good").length : id === "market" ? (world.contracts || []).length : id === "stickers" ? claimable(world).length : 0;
+          const n = id === "overview" ? alerts.filter(a => a.level !== "good").length : id === "market" ? (world.contracts || []).length : 0;
           return (
             <button key={id} onClick={() => setTab(id)} style={btn(tab === id, { padding: "7px 12px", whiteSpace: "nowrap" })}>
               {label}{n ? ` (${n})` : ""}
@@ -80,18 +82,22 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         })}
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
-        {tab === "overview" && <Overview world={world} now={now} alerts={alerts} setTab={setTab} reportKey={reportKey} />}
-        {tab === "forecast" && <Forecast world={world} now={now} setTab={setTab} />}
+        {tab === "overview" && <>
+          <Overview world={world} now={now} alerts={alerts} setTab={setTab} reportKey={reportKey} />
+          <div style={{ fontSize: 13, fontWeight: 900, color: C.dim, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 4 }}>Forecast</div>
+          <Forecast world={world} now={now} setTab={setTab} />
+        </>}
         {tab === "creatures" && <Creatures world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow} />}
         {tab === "projects" && <ProjectsTab world={world} W={W} ui={{ Card, ItemIcon, EggIcon }} />}
         {tab === "hats" && <HatsTab world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} onWatch={onWatchExpedition} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}
         {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} />}
-        {tab === "stickers" && <StickerBook world={world} W={W} />}
-        {tab === "market" && <Market world={world} W={W} now={now} />}
+        {tab === "market" && <>
+          <Storage world={world} W={W} />
+          <Market world={world} W={W} now={now} />
+        </>}
         {tab === "buildings" && <Buildings world={world} W={W} />}
-        {tab === "storage" && <Storage world={world} W={W} setTab={setTab} />}
       </div>
     </div>
   );
@@ -243,7 +249,7 @@ function AwayReport({ rep, onDismiss }) {
 // ── Creatures ─────────────────────────────────────────────────────────────────
 const FILTERS = [["all", "All"], ["mine", "Mine"], ["favs", "Favorites"], ["help", "Need help"], ["idle", "No job"], ["meadow", "Meadow"]];
 // Sorting: by a skill (best first), or by how they're doing.
-const SORTS = [["", "Default"], ...SKILLS.map(s => [s, SKILL_NAMES[s]]), ["type", "Type"], ["jobs", "Jobs"], ["happy", "Happiest"], ["hungry", "Hungriest"]];
+const SORTS = [["type", "By type"], ["jobs", "By job"], ["", "Everyone"], ...SKILLS.map(s => [s, SKILL_NAMES[s]]), ["happy", "Happiest"], ["hungry", "Hungriest"]];
 // Which "Jobs" group a creature goes in. Babies, creatures out on a trip and nesting parents get their own groups.
 const JOB_GROUPS = [...Object.keys(JOBS), "nesting", "away", "baby", "none"];
 function jobGroup(c) {
@@ -259,8 +265,13 @@ function jobGroupName(k) {
 
 function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
   const [filter, setFilter] = useState("all");
-  const [sortBy, setSortBy] = useState(() => { try { return localStorage.getItem("ranch_sort") || ""; } catch { return ""; } });
+  const [sortBy, setSortBy] = useState(() => { try { return localStorage.getItem("ranch_sort") ?? "type"; } catch { return "type"; } });
   const [open, setOpen] = useState(null);
+  const [groups, setGroups] = useState({});            // which type / job groups are open (they start folded up)
+  const grouped = sortBy === "type" || sortBy === "jobs";
+  const groupOf = (c) => (sortBy === "type" ? c.species : jobGroup(c));
+  const isOpen = (k) => !!groups[k] || filter !== "all" && filter !== "mine";   // filtered lists are short: show them open
+  const toggleGroup = (k) => setGroups(g => ({ ...g, [k]: !g[k] }));
   const chooseSort = (v) => { setSortBy(v); try { localStorage.setItem("ranch_sort", v); } catch { /* storage blocked */ } };
   const all = Object.values(world.creatures || {});
   const list = all.filter(c =>
@@ -300,33 +311,72 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
         {SORTS.map(([id, label]) => <button key={id || "def"} onClick={() => chooseSort(id)} style={btn(sortBy === id, { padding: "4px 8px", fontSize: 11 })}>{label}</button>)}
       </div>
       {list.length === 0 && <div style={{ color: C.dim, fontSize: 13 }}>Nobody here.</div>}
-      {sortBy === "type" && list.length > 0 && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {Object.entries(typeTally).sort((a, b) => b[1] - a[1]).map(([sp, n]) => (
-            <span key={sp} onClick={() => scrollWithin(document.querySelector(`[data-type-head="${sp}"]`))} style={{ cursor: "pointer", padding: "3px 9px", borderRadius: 999, background: "rgba(255,255,255,0.07)", fontSize: 12, fontWeight: 800 }}>{SPECIES[sp]?.name || sp} <span style={{ color: C.dim }}>{n}</span></span>
-          ))}
+      {grouped && list.length > 0 && (
+        <div style={{ display: "flex", gap: 6 }}>
+          <button onClick={() => setGroups(Object.fromEntries(list.map(c => [groupOf(c), true])))} style={btn(false, { padding: "3px 8px", fontSize: 11 })}>Open all</button>
+          <button onClick={() => setGroups({})} style={btn(false, { padding: "3px 8px", fontSize: 11 })}>Fold all</button>
         </div>
       )}
-      {sortBy === "jobs" && list.length > 0 && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {Object.keys(jobTally).sort((a, b) => jobRank(a) - jobRank(b)).map(k => (
-            <span key={k} onClick={() => scrollWithin(document.querySelector(`[data-job-head="${k}"]`))} style={{ cursor: "pointer", padding: "3px 9px", borderRadius: 999, background: "rgba(255,255,255,0.07)", fontSize: 12, fontWeight: 800 }}>{jobGroupName(k)} <span style={{ color: C.dim }}>{jobTally[k]}</span></span>
-          ))}
-        </div>
-      )}
-      {list.map((c, i) => (
+      {list.map((c, i) => {
+        const g = grouped ? groupOf(c) : null, first = grouped && (i === 0 || groupOf(list[i - 1]) !== g);
+        const members = first ? list.filter(o => groupOf(o) === g) : null;
+        return (
         <React.Fragment key={c.id}>
-        {sortBy === "jobs" && (i === 0 || jobGroup(list[i - 1]) !== jobGroup(c)) && (
-          <div data-job-head={jobGroup(c)} style={{ marginTop: i ? 8 : 2, fontSize: 13, fontWeight: 900, color: "#8fd3ff" }}>{jobGroupName(jobGroup(c))} · {jobTally[jobGroup(c)]}</div>
+        {first && (
+          <button data-type-head={sortBy === "type" ? g : undefined} data-job-head={sortBy === "jobs" ? g : undefined} data-group={g} onClick={() => toggleGroup(g)}
+            style={{ display: "flex", alignItems: "center", gap: 8, marginTop: i ? 4 : 0, padding: "8px 10px", borderRadius: 12, cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: C.text,
+              background: isOpen(g) ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)" }}>
+            <svg width="12" height="12" viewBox="0 0 12 12" style={{ transform: isOpen(g) ? "rotate(90deg)" : "none", transition: "transform 0.15s", flex: "none" }}><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+            <span style={{ fontWeight: 900, fontSize: 14, color: sortBy === "type" ? "#c9a7ff" : "#8fd3ff" }}>{sortBy === "type" ? `${SPECIES[g]?.name || g}s` : jobGroupName(g)}</span>
+            <span style={{ fontSize: 12, color: C.dim, fontWeight: 800 }}>×{members.length}</span>
+            <span style={{ flex: 1, display: "flex", gap: 2, justifyContent: "flex-end", overflow: "hidden" }}>
+              {members.slice(0, 8).map(m => <Portrait key={m.id} species={m.species} traits={m.traits} size={24} />)}
+              {members.length > 8 && <span style={{ fontSize: 11, color: C.dim, alignSelf: "center" }}>+{members.length - 8}</span>}
+            </span>
+          </button>
         )}
-        {sortBy === "type" && (i === 0 || list[i - 1].species !== c.species) && (
-          <div data-type-head={c.species} style={{ marginTop: i ? 8 : 2, fontSize: 13, fontWeight: 900, color: "#c9a7ff" }}>{SPECIES[c.species]?.name || c.species}s · {typeTally[c.species]}</div>
+        {(!grouped || isOpen(g)) && (
+          <CreatureCard key={c.id} c={c} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow}
+            open={open === c.id} onToggle={() => setOpen(o => (o === c.id ? null : c.id))} />
         )}
-        <CreatureCard key={c.id} c={c} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow}
-          open={open === c.id} onToggle={() => setOpen(o => (o === c.id ? null : c.id))} />
         </React.Fragment>
-      ))}
+        );
+      })}
+      <SanctuaryList world={world} W={W} myId={myId} nameOf={nameOf} />
     </>
+  );
+}
+
+// The Creature Sanctuary's guests (folded up): bring yours back any time.
+function SanctuaryList({ world, W, myId, nameOf }) {
+  const [show, setShow] = useState(false);
+  const rest = Object.values(world.sanctuary || {}).sort((a, b) => a.species.localeCompare(b.species) || (a.name || "").localeCompare(b.name || ""));
+  if (!world.buildings?.sanctuary) return null;
+  const room = housedCount(world) < homeSpots(world);
+  return (
+    <Card>
+      <button data-sanctuary onClick={() => setShow(v => !v)} style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", color: C.text, cursor: "pointer", fontFamily: "inherit", padding: 0, textAlign: "left" }}>
+        <Canvas size={30} draw={(ctx) => { ctx.save(); ctx.translate(15, 26); ctx.scale(0.27, 0.27); drawSanctuary(ctx, 0, 0, 0, 0); ctx.restore(); }} />
+        <span style={{ fontWeight: 900 }}>Sanctuary</span>
+        <span style={{ fontSize: 12, color: C.dim }}>{rest.length ? `${rest.length} retired · ${show ? "hide" : "show"}` : "nobody's retired yet: use \"Retire to the Sanctuary\" on a creature card"}</span>
+      </button>
+      {show && rest.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span style={{ fontSize: 11, color: C.dim }}>No pen spot and no job, but they still eat from the trough and make their goods at the normal rate. They stay calm (happy) as long as they're fed.{room ? "" : " (Your pen's full: anyone you bring back waits in the meadow.)"}</span>
+          {rest.map(c => (
+            <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 6px", borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
+              <Portrait species={c.species} traits={c.traits} size={30} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ fontWeight: 800, fontSize: 13 }}>{c.name}</span>
+                <span style={{ display: "block", fontSize: 11, color: "#c9a7ff" }}>{typeLabel(c)}{c.owner !== myId ? ` · ${nameOf(c.owner)}'s` : ""}</span>
+                <span style={{ display: "block", fontSize: 11, color: (c.hunger ?? 80) < 25 ? "#ff9a9a" : C.dim }}>{(c.hunger ?? 80) < 25 ? "Hungry: fill the trough!" : `Fed · ${PRODUCT_OF[c.species] ? `making ${ITEMS[PRODUCT_OF[c.species]].name.toLowerCase()}` : "resting"}`}</span>
+              </span>
+              {c.owner === myId && <button data-unretire={c.id} disabled={!W.canAct} onClick={() => W.dispatch({ type: "unretire", cid: c.id })} style={btn(false, { padding: "4px 9px", fontSize: 11 })}>Bring back</button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -394,7 +444,7 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
               <span style={{ color: C.dim, fontWeight: 700, fontSize: 12 }}>{c.traits.rare ? "golden " : ""}{sp.name} · {c.traits.personality}</span>
             </>}
           </div>
-          {<div style={{ fontSize: 11, color: "#c9a7ff", fontWeight: 700 }}>{typeLabel(c)}{c.grow != null ? ` · baby, ${Math.round(c.grow * 100)}% grown` : ""}</div>}
+          {<div title={typeDetail(c)} style={{ fontSize: 11, color: "#c9a7ff", fontWeight: 700 }}>{typeLabel(c)}{c.grow != null ? ` · baby, ${Math.round(c.grow * 100)}% grown` : ""}</div>}
           {c.ribbons && Object.keys(c.ribbons).length > 0 && (
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               {["gold", "silver", "bronze", "blue", "purple", "pink", "green"].filter(r => c.ribbons[r]).map(r => (
@@ -602,12 +652,16 @@ function Housing({ c, world, W, mine, myId }) {
           </span>
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <button disabled={!mine || !W.canAct || full} onClick={() => W.dispatch({ type: "house", cid: c.id })} style={btn(!full && mine, { padding: "5px 10px", fontSize: 12, opacity: mine && !full ? 1 : 0.5 })}>Give a pen spot</button>
-            {full && <span style={{ fontSize: 11, color: C.dim }}>Pen full: build a spot (Buildings tab, {penCost(penSlots(world) + 1)} coins) or move someone out.</span>}
+            {full && <span style={{ fontSize: 11, color: C.dim }}>Pen full: build a spot (Buildings tab, {penPriceText(world)}) or move someone out.</span>}
           </div>
         </div>
       )}
       {c.owner === myId && !starter && (
         <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+          {!confirm && world.buildings?.sanctuary && c.grow == null && !c.away && !c.nest && (
+            <button data-retire disabled={!W.canAct} onClick={() => W.dispatch({ type: "retire", cid: c.id })} title="Retire to the Sanctuary: frees its spot and leaves your lists. Bring it back any time from the Creatures tab."
+              style={btn(false, { padding: "5px 10px", fontSize: 12, borderColor: "rgba(201,167,255,0.6)" })}>Retire to the Sanctuary</button>
+          )}
           {!confirm
             ? <button disabled={!W.canAct} onClick={() => setConfirm(true)} style={btn(false, { padding: "5px 10px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 })}>Find a new home <CoinIcon size={12} /> +{price}</button>
             : <>
@@ -934,6 +988,7 @@ function Hatchery({ world, W, myId, now }) {
 }
 function HatcheryCard({ h, i, world, W, myId, cs }) {
   const [pick, setPick] = useState([]);           // chosen parents (ids)
+  const [lead, setLead] = useState(null);         // Nursery Garden: which type leads the baby
   const [carerPick, setCarerPick] = useState(false);
   const [repeat, setRepeat] = useState(false);
   const [listOpen, setListOpen] = useState(false);   // the full creature list stays tucked away until you ask for it
@@ -954,7 +1009,9 @@ function HatcheryCard({ h, i, world, W, myId, cs }) {
   );
   let body;
   if (!e) {
-    const preview = A && B ? eggPreview(A, B) : null;
+    const leadTypes = A && B && world.buildings?.nursery ? [...new Set([...typesOf(A), ...typesOf(B)])] : [];
+    const myLead = leadTypes.includes(lead) ? lead : null;
+    const preview = A && B ? eggPreview(A, B, myLead) : null;
     const rarities = preview ? [...new Set(preview.map(o => o.rarity))] : [];
     const worst = rarities.slice().sort((x, y) => Object.keys(RARITY_INFO).indexOf(y) - Object.keys(RARITY_INFO).indexOf(x))[0];
     const oneMine = A && B && (canManage(A, myId) || canManage(B, myId));
@@ -988,7 +1045,14 @@ function HatcheryCard({ h, i, world, W, myId, cs }) {
         {!parents.length && <span style={{ fontSize: 12, color: C.faint }}>Nobody free to be a parent right now.</span>}
         {preview && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: 8, borderRadius: 10, background: "rgba(255,255,255,0.04)" }}>
-            <div style={{ fontSize: 12, fontWeight: 800 }}>{A.name} + {B.name} could make:</div>
+            {leadTypes.length > 1 && (
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
+                <span style={{ fontWeight: 800 }}>Nursery Garden · lead type:</span>
+                <button onClick={() => setLead(null)} style={btn(!myLead, { padding: "3px 8px", fontSize: 11 })}>Leave it to chance</button>
+                {leadTypes.map(t => <button key={t} data-lead={t} onClick={() => setLead(t)} style={btn(myLead === t, { padding: "3px 8px", fontSize: 11 })}>{SPECIES[t].name}</button>)}
+              </div>
+            )}
+            <div style={{ fontSize: 12, fontWeight: 800 }}>{A.name} + {B.name} could make:{myLead ? <span style={{ color: "#c9a7ff" }}> (led by {SPECIES[myLead].name}: it'll look, work and fight like one)</span> : ""}</div>
             {preview.slice(0, 6).map((o, k) => (
               <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
                 <span style={{ width: 38, textAlign: "right", fontWeight: 900 }}>{Math.round(o.chance * 100)}%</span>
@@ -1005,7 +1069,7 @@ function HatcheryCard({ h, i, world, W, myId, cs }) {
             </div>
             <div style={{ fontSize: 11, color: C.dim }}>Laying takes {rarities.map(r => clock(RARITY_INFO[r].lay)).join(" to ")}, hatching {rarities.map(r => clock(RARITY_INFO[r].hatch)).join(" to ")} (faster with a high-Care Carer). You need enough for the {RARITY_INFO[worst].name.toLowerCase()} egg; you pay for the one you get.</div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <button disabled={!afford || !W.canAct} onClick={() => { W.dispatch({ type: "make_egg", hid: h.id, a: A.id, b: B.id, repeat, r: Math.random() }); setPick([]); }} style={btn(!!afford, { padding: "6px 14px" })}>{afford ? "Make an egg" : !oneMine ? "One parent has to be yours" : !room ? "Build a pen spot for the baby first" : "Not enough coins, food or goods"}</button>
+              <button disabled={!afford || !W.canAct} onClick={() => { W.dispatch({ type: "make_egg", hid: h.id, a: A.id, b: B.id, repeat, lead: myLead, r: Math.random() }); setPick([]); setLead(null); }} style={btn(!!afford, { padding: "6px 14px" })}>{afford ? "Make an egg" : !oneMine ? "One parent has to be yours" : !room ? "Build a pen spot for the baby first" : "Not enough coins, food or goods"}</button>
               <button onClick={() => setRepeat(v => !v)} title="When the egg hatches, these two start the next one by themselves (if they're free and you can pay)" style={btn(repeat, { padding: "4px 9px", fontSize: 11 })}>{repeat ? "Repeat this pairing: on" : "Repeat this pairing: off"}</button>
             </div>
           </div>
@@ -1287,7 +1351,7 @@ function Land({ world, W }) {
 }
 
 function Pen({ world, W }) {
-  const slots = penSlots(world), used = housedCount(world), coins = world.coins || 0, next = penCost(slots + 1);
+  const slots = penSlots(world), used = housedCount(world), price = penPrice(slots + 1), can = canBuyPen(world);
   const waiting = Object.values(world.creatures || {}).filter(inMeadow).length;
   return (
     <Card data="pen">
@@ -1301,8 +1365,9 @@ function Pen({ world, W }) {
           <div style={{ fontWeight: 900 }}>Pen spots <span style={{ color: C.dim, fontSize: 12 }}>{used}/{slots + hotelRooms(world)} used{hotelRooms(world) ? ` (${slots} hutches + ${hotelRooms(world)} Hotel rooms)` : ""}{waiting ? ` · ${waiting} waiting in the meadow` : ""}</span></div>
           <div style={{ fontSize: 12, color: C.dim }}>Only creatures with a spot eat from the trough, rest, work, get groomed and make goods. Shared by both players.</div>
         </div>
-        <button disabled={!W.canAct || coins < next} onClick={() => W.dispatch({ type: "buy_pen" })} style={btn(coins >= next, { opacity: coins >= next ? 1 : 0.5, display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" })}>
-          Build spot {slots + 1} <CoinIcon size={14} /> {next}
+        <button data-buypen disabled={!W.canAct || !can} onClick={() => W.dispatch({ type: "buy_pen" })} style={btn(can, { opacity: can ? 1 : 0.5, display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap", flexWrap: "wrap" })}>
+          Build spot {slots + 1} <CoinIcon size={14} /> {price.coins}
+          {Object.entries(price.goods).map(([k, n]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3, color: (world.food?.[k] || 0) >= n ? undefined : "#ff9a9a" }}><ItemIcon kind={k} size={14} /> {n}</span>)}
         </button>
       </div>
     </Card>
@@ -1318,6 +1383,8 @@ function Buildings({ world, W }) {
     if (key === "beds") return `${Math.round((1 + 0.5 * lvl) * 100)}% rest speed`;
     if (key === "stall") return lvl ? "open for business" : "not built";
     if (key === "dummy") { const n = Object.values(world.creatures || {}).filter(c => c.job === "defender").length; return lvl ? `${n}/${DUMMY_SPOTS[lvl]} Defenders training at ${DUMMY_SPEED[lvl]}× speed${lvl < 3 ? ` (next level: ${DUMMY_SPOTS[lvl + 1]} at ${DUMMY_SPEED[lvl + 1]}×)` : ""}` : `not built (fits ${DUMMY_SPOTS[1]} Defenders)`; }
+    if (key === "sanctuary") { const n = Object.keys(world.sanctuary || {}).length; return lvl ? `${n} retired (retire or bring back from any creature card, or the Creatures tab)` : "not built"; }
+    if (key === "nursery") return lvl ? "pick the lead type when you make an egg" : "not built";
     if (key === "station") { const n = Object.values(world.creatures || {}).filter(c => c.job === "maker").length; return lvl ? `${n}/${STATION_SPOTS[lvl]} Makers working (2× goods at Craft 1, up to 4.7× at Craft 10)${lvl < 3 ? ` · next level: ${STATION_SPOTS[lvl + 1]} spots` : ""}` : `not built (fits ${STATION_SPOTS[1]} Makers)`; }
     return "";
   };
@@ -1376,7 +1443,7 @@ function Storage({ world, W, setTab }) {
           </Card>
         );
       })}
-      <button onClick={() => setTab("market")} style={btn(false, { alignSelf: "flex-start" })}>Sell or buy in the Market</button>
+      {setTab && <button onClick={() => setTab("market")} style={btn(false, { alignSelf: "flex-start" })}>Sell or buy in the Market</button>}
     </>
   );
 }
@@ -1452,6 +1519,13 @@ function BuildingIcon({ kind }) {
       ctx.fillStyle = "#ffffff"; ctx.fillRect(7, 16, 9, 6);
       ctx.fillStyle = "#8a5a34"; ctx.fillRect(5, 28, 3, 6); ctx.fillRect(32, 28, 3, 6);
     } else if (kind === "dummy") { ctx.save(); ctx.scale(0.62, 0.62); drawDummy(ctx, 32, 42, 0, false, 0); ctx.restore(); }
+    else if (kind === "sanctuary") { ctx.save(); ctx.translate(20, 34); ctx.scale(0.36, 0.36); drawSanctuary(ctx, 0, 0, 0, 2); ctx.restore(); }
+    else if (kind === "nursery") {
+      ctx.fillStyle = "#7a4f2e"; ctx.fillRect(6, 26, 28, 8);
+      ctx.fillStyle = "#5a3a22"; ctx.fillRect(6, 26, 28, 2);
+      for (const [x, c] of [[11, "#ff9ad0"], [20, "#ffd65a"], [29, "#9ad0ff"]]) { ctx.strokeStyle = "#4f9a5e"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, 26); ctx.lineTo(x, 17); ctx.stroke(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, 15, 3.5, 0, Math.PI * 2); ctx.fill(); }
+      drawEgg(ctx, 20, 25, 9, "rare", 0, 0);
+    }
     else if (kind === "station") { ctx.save(); ctx.translate(20, 34); ctx.scale(0.38, 0.38); drawStation(ctx, 0, 0, 0); ctx.restore(); }
     else if (kind === "hatmaker") { ctx.save(); ctx.translate(20, 36); ctx.scale(0.42, 0.42); drawHatMaker(ctx, 0, 0, 0); ctx.restore(); }
     else if (kind === "stall") {

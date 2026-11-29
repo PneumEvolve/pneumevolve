@@ -100,7 +100,7 @@ export function drawBoard(cv, view) {
     ctx.fillStyle = "rgba(255,70,90,0.95)"; ctx.beginPath();
     ctx.moveTo(ax + dx * T * 0.14, ay + dy * T * 0.14); ctx.lineTo(ax - dy * T * 0.12, ay + dx * T * 0.12); ctx.lineTo(ax + dy * T * 0.12, ay - dx * T * 0.12); ctx.closePath(); ctx.fill();
     const key = tg.x + "," + tg.y;
-    danger[key] = (danger[key] || 0) + (tg.empty ? 0 : GOOP[g.kind].dmg);
+    danger[key] = (danger[key] || 0) + (tg.empty ? 0 : GOOP[g.kind].dmg + (st.goopDmg || 0));
     if (!tg.empty || true) { ctx.fillStyle = "rgba(255,70,90,0.22)"; ctx.fillRect(ox + tg.x * T + 2, oy + tg.y * T + 2, T - 4, T - 4); }
   }
 

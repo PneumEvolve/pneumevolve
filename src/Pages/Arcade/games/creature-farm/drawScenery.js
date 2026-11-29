@@ -62,7 +62,7 @@ function blocked(WW) {
   ];
   for (const w of Object.values(MAP.workshops)) list.push([w.x - 48, w.y - 50, 96, 104]);
   for (const h of MAP.hatcheries) list.push([h.x - 42, h.y - 60, 84, 72]);
-  for (const b of [...Object.values(MAP.projects), MAP.hatmaker, MAP.station]) list.push([b.x - 46, b.y - 70, 92, 80]);
+  for (const b of [...Object.values(MAP.projects), MAP.hatmaker, MAP.station, MAP.sanctuary]) list.push([b.x - 46, b.y - 70, 92, 80]);
   return list;
 }
 const inside = (x, y, r) => x > r[0] && x < r[0] + r[2] && y > r[1] && y < r[1] + r[3];

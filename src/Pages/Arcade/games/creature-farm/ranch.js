@@ -174,6 +174,10 @@ export const BUILDINGS = {
                cost: () => 100 },
   station:   { name: "Crafting Station", desc: "Makers work here making their own goods twice as fast (more with Craft). Each level: more Maker spots.", max: 3,
                cost: (lvl) => [200, 600, 1500][lvl], goods: { 2: { brick: 4 }, 3: { brick: 10, blanket: 2 } } },
+  sanctuary: { name: "Creature Sanctuary", desc: "A quiet meadow where creatures can retire. They free up their pen spot and leave your lists, but still live on the farm: they eat from the trough and make their goods at the normal rate (no job, no Groomers needed). Bring them back any time.", max: 1,
+               cost: () => 400, goods: { 1: { blanket: 3, moss: 20 } } },
+  nursery:   { name: "Nursery Garden", desc: "When you make an egg, pick which of the parents' types leads: the baby looks like it, makes its goods and fights like it.", max: 1,
+               cost: () => 800, goods: { 1: { brick: 6, blanket: 4, glow: 15 } } },
   hatmaker:  { name: "Hat Maker", desc: "Makes hats from goods. A hat helps whoever wears it (most on its own type). See the Hats tab.", max: 1,
                cost: () => HAT_MAKER_COST },
 };
@@ -297,9 +301,24 @@ export function hotelGuests(w) {
   const housed = Object.values(w.creatures || {}).filter(c => c.housed).sort((a, b) => (parseInt(String(a.id).replace(/\D/g, ""), 10) || 0) - (parseInt(String(b.id).replace(/\D/g, ""), 10) || 0));
   return new Set(housed.slice(penSlots(w), penSlots(w) + rooms).map(c => c.id));
 }
-// Price of pen spot number n: steep at first (20, 27, 36 … 163 for spot 12), then a
-// gentler 12% a spot so the pen can keep growing (spot 20 ≈ 400, 30 ≈ 1250, 40 ≈ 3900).
-export const penCost = (n) => (n <= 12 ? Math.round(20 * Math.pow(1.35, n - PEN_START - 1)) : Math.round(163 * Math.pow(1.12, n - 12)));
+// Price of pen spot number n.
+//   Spots 5–24: coins only, ramping up (20, 27, 36 … 163 at 12 … 635 at 24).
+//   Spot 25 on: a steady price (+12 coins a spot) plus bricks and blankets, so
+//   the workshops pay for the pen instead of runs having to: spot 40 ≈ 830
+//   coins + 3 bricks + 1 blanket, spot 56 ≈ 1020 + 6 bricks + 3 blankets.
+//   (It used to keep climbing 12% a spot forever: spot 56 was 23,900 coins.)
+export const PEN_EASY = 24;
+const penRamp = (n) => (n <= 12 ? Math.round(20 * Math.pow(1.35, n - PEN_START - 1)) : Math.round(163 * Math.pow(1.12, n - 12)));
+export function penPrice(n) {
+  if (n <= PEN_EASY) return { coins: penRamp(n), goods: {} };
+  const k = n - PEN_EASY;
+  const goods = { brick: 1 + Math.floor(k / 6) };
+  if (k >= 8) goods.blanket = 1 + Math.floor((k - 8) / 10);
+  return { coins: penRamp(PEN_EASY) + 12 * k, goods };
+}
+export const penCost = (n) => penPrice(n).coins;
+export const canBuyPen = (w) => { const p = penPrice(penSlots(w) + 1); return (w.coins || 0) >= p.coins && hasGoods(w, p.goods); };
+export const penPriceText = (w) => { const p = penPrice(penSlots(w) + 1); return [`${p.coins} coins`, ...Object.entries(p.goods).map(([k, n]) => `${n} ${ITEMS[k].name.toLowerCase()}`)].join(" + "); };
 // "Find a new home": coins for a creature (more for good skills; golden ones are worth a lot).
 // Mixed creatures are worth more (+60% per extra type), and so are ones from rare eggs.
 const RARITY_VALUE = { common: 1, uncommon: 1.2, rare: 1.6, epic: 2.4, legendary: 4 };
@@ -390,6 +409,42 @@ export function healRate(c, meadow, boost = 1) { return meadow ? 0.5 : boost; }
 export function healBoostOf(w) {
   return 1 + 0.25 * Object.values(w.creatures || {}).reduce((m, c) => (c.job === "groomer" && stateOf(c) === "working" ? Math.max(m, c.skills?.care || 1) : m), 0);
 }
+// ── The Creature Sanctuary ──────────────────────────────────────────────────
+// Retired creatures (w.sanctuary) don't take a pen spot or work, but they still
+// eat from the trough and make their goods at the normal rate. They're calm out
+// there: happiness drifts to 80 while they're fed (no Groomers needed) and sinks
+// when they go hungry, and a hungry creature stops making goods.
+export const SANCTUARY_HAPPY = 80;
+function stepSanctuary(w, dt, calm, rep) {
+  const rest = w.sanctuary && Object.values(w.sanctuary);
+  if (!rest?.length) return;
+  const garden = projectDone(w, "garden");
+  for (const c of rest) {
+    c.hunger = Math.max(0, (c.hunger ?? 80) - HUNGER_DRAIN * dt);
+    const target = c.hunger < 25 ? 15 : SANCTUARY_HAPPY;
+    c.happy = (c.happy ?? 70) + (target - (c.happy ?? 70)) * Math.min(1, dt / 1800);
+    if (c.hunger < EAT_BELOW) {
+      const loved = SPECIES[c.species]?.food;
+      const k = (w.trough[loved] || 0) >= 1 ? loved : STORE_ITEMS.find(x => (w.trough[x] || 0) >= 1);
+      if (k) { w.trough[k] -= 1; c.hunger = Math.min(100, c.hunger + (k === loved ? LOVED_MEAL : MEAL)); if (rep) rep.meals += 1; }
+    }
+    if (!PRODUCT_OF[c.species] || c.hunger < STOP_HUNGER || c.happy < PRODUCE_HAPPY) continue;
+    const base = (dt / PRODUCE_SECS) * (c.happy / 100) * (c.traits?.rare ? 2 : 1) * calm * (garden ? 1.15 : 1);
+    for (const { type, rate } of goodsRates(c)) {
+      const item = PRODUCT_OF[type];
+      if (!item) continue;
+      if (type === c.species) {
+        c.made = (c.made || 0) + base * rate;
+        if (c.made >= 1) { const n = Math.floor(c.made); c.made -= n; store(w, item, n, rep, "goods"); }
+      } else {
+        c.madeX = { ...(c.madeX || {}) };
+        c.madeX[type] = (c.madeX[type] || 0) + base * rate;
+        if (c.madeX[type] >= 1) { const n = Math.floor(c.madeX[type]); c.madeX[type] -= n; store(w, item, n, rep, "goods"); }
+      }
+    }
+  }
+}
+
 export function stepRanch(w, dt, tMs, rep) {
   if (w.rules) applyRules(w);
   const calm = peaceBoost(w, tMs);                          // a Peaceful Night after defending the farm
@@ -405,6 +460,7 @@ export function stepRanch(w, dt, tMs, rep) {
     if (w.buildings.stall) { const c = sellNow(w, k, extra); if (rep) { rep.autoSold += c; add(rep.sold, k, extra); } }
     else if (rep) add(rep.wasted, k, extra);
   }
+  stepSanctuary(w, dt, calm, rep);
   const crafting = {};                                    // workshop → total crafting speed this step
   const crewed = {};                                      // workshops with a Crafter on shift this step
 
@@ -727,7 +783,7 @@ export function stepHatcheries(w, dt, tMs, rep) {
     // "repeat this pairing": the same two start the next egg straight away (if they can)
     if (h.repeat) {
       const A = w.creatures[h.repeat.a], B = w.creatures[h.repeat.b];
-      const ok = startEgg(w, h, A, B, seededRng(`${h.id}:${w.nextId}`), h.repeat.by, true);
+      const ok = startEgg(w, h, A, B, seededRng(`${h.id}:${w.nextId}`), h.repeat.by, true, h.repeat.lead || null);
       if (!ok && !rep) w._news = [...(w._news || []), `Hatchery ${String(h.id).replace(/\D/g, "")} couldn't start the next egg (parents busy, or not enough food or coins)`];
     }
     if (rep) rep.hatched = [...(rep.hatched || []), baby.name];
@@ -770,6 +826,7 @@ export function cloneRanch(w) {
     contracts: (w.contracts || []).map(c => ({ ...c })),
     hatcheries: (w.hatcheries || []).map(h => ({ ...h, egg: h.egg ? { ...h.egg } : null })),
     bonds: { ...(w.bonds || {}) },
+    ...(w.sanctuary ? { sanctuary: Object.fromEntries(Object.values(w.sanctuary).map(c => [c.id, { ...c }])) } : {}),
     _levelUps: [], _contractsDone: [], _news: [],
   };
 }

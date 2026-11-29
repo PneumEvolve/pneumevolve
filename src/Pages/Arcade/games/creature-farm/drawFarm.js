@@ -9,7 +9,7 @@
 
 import { SPECIES, CROPS } from "./species";
 import { drawHat } from "./hats";
-import { drawProjectArt, drawHatMakerArt, drawStationArt } from "./buildingsArt";
+import { drawProjectArt, drawHatMakerArt, drawStationArt, drawSanctuaryArt } from "./buildingsArt";
 import { MAP, WORLD_W, WORLD_H, PLOT_COUNT, plotRect, growth, worldWidth, plotCost, hutchSpots, worldHeight, penRect } from "./farmWorld";
 import { WORKSHOPS, ITEMS, STORE_ITEMS, troughCap, missingInputs, housedCount, penSlots, penCost } from "./ranch";
 import { sceneryCanvas } from "./drawScenery";
@@ -384,6 +384,7 @@ export function drawMap(ctx, world, now, t) {
   if (world.buildings?.stall && MAP.stall) drawStall(ctx, MAP.stall.x, MAP.stall.y, t);
   if (world.buildings?.hatmaker && MAP.hatmaker) drawHatMaker(ctx, MAP.hatmaker.x, MAP.hatmaker.y, t);
   if (world.buildings?.station && MAP.station) drawStationArt(ctx, MAP.station.x, MAP.station.y, t);
+  if (world.buildings?.sanctuary && MAP.sanctuary) drawSanctuaryArt(ctx, MAP.sanctuary.x, MAP.sanctuary.y, t, 0);   // the real retired creatures are drawn on its lawn (CreatureFarm)
   for (const id of world.projects?.done || []) { const at = MAP.projects?.[id]; if (at) drawProject(ctx, id, at.x, at.y, t); }
   if (world.buildings?.dummy && MAP.dummy) drawDummy(ctx, MAP.dummy.x, MAP.dummy.y, t, Object.values(world.creatures || {}).some(c => c.job === "defender" && c.housed && !c.away && !c.resting), world.buildings.dummy);
 
@@ -541,6 +542,7 @@ function drawTrough(ctx, world, t) {
 export function drawProject(ctx, id, x, y, t = 0) { drawProjectArt(ctx, id, x, y, t); }
 export function drawHatMaker(ctx, x, y, t = 0) { drawHatMakerArt(ctx, x, y, t); }
 export function drawStation(ctx, x, y, t = 0) { drawStationArt(ctx, x, y, t); }
+export function drawSanctuary(ctx, x, y, t = 0, n = 2) { drawSanctuaryArt(ctx, x, y, t, n); }
 
 export function drawDummy(ctx, x, y, t, busy, lvl = 1) {
   ctx.save();

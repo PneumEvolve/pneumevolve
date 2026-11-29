@@ -319,3 +319,47 @@ export function drawStationArt(ctx, x, y, t = 0) {
   ctx.fillStyle = "#e06aa0"; ctx.fillRect(x - 3, y - 58.5, 6, 4);
   ctx.restore();
 }
+
+// ── The Creature Sanctuary ────────────────────────────────────────────────────
+// A cosy lavender-roofed cottage with a heart over the door, a little picket
+// fence, flowers, and a couple of retired creatures dozing on the lawn.
+export function drawSanctuaryArt(ctx, x, y, t = 0, guests = 0) {
+  ctx.save();
+  shadow(ctx, x, y + 2, 46, 8);
+  foundation(ctx, x - 30, y - 6, 60);
+  planks(ctx, x - 28, y - 40, 56, 34, "#f2e6d0");
+  roof(ctx, x - 38, x + 38, y - 38, y - 70, "#a98ad8");
+  eaveShade(ctx, x - 28, y - 38, 56);
+  windowGlass(ctx, x - 22, y - 30, 11, 10, 0.55);
+  windowGlass(ctx, x + 11, y - 30, 11, 10, 0.55);
+  door(ctx, x - 6, y - 23, 12, 17);
+  // heart sign
+  const hx = x, hy = y - 50, pulse = 1 + 0.05 * Math.sin(t * 2);
+  ctx.save(); ctx.translate(hx, hy); ctx.scale(pulse, pulse);
+  ctx.fillStyle = "#ff7aa8"; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, 4); ctx.bezierCurveTo(-8, -2, -5, -8, 0, -4); ctx.bezierCurveTo(5, -8, 8, -2, 0, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.beginPath(); ctx.arc(-2.5, -3.5, 1.2, 0, TAU); ctx.fill();
+  ctx.restore();
+  // picket fence on the left
+  ctx.fillStyle = "#fff7ea"; ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = 0.8;
+  for (let i = 0; i < 4; i++) { const px = x - 54 + i * 6; ctx.beginPath(); ctx.moveTo(px, y); ctx.lineTo(px, y - 9); ctx.lineTo(px + 2, y - 11); ctx.lineTo(px + 4, y - 9); ctx.lineTo(px + 4, y); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  ctx.fillRect(x - 55, y - 7, 25, 2);
+  // flowers
+  for (const [fx, col] of [[x + 34, "#ff9ad0"], [x + 40, "#ffd65a"], [x + 46, "#9ad0ff"], [x - 34, "#ffd65a"]]) {
+    ctx.strokeStyle = "#4f9a5e"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(fx, y); ctx.lineTo(fx, y - 6); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(fx, y - 7, 2.2, 0, TAU); ctx.fill();
+  }
+  // dozing guests (round sleepy blobs with little Zs), more if more have retired
+  const n = Math.min(3, guests);
+  for (let i = 0; i < n; i++) {
+    const gx = x + 26 + i * 13, gy = y + 8 + (i % 2) * 3, hue = [300, 30, 190][i];
+    ctx.fillStyle = `hsl(${hue} 55% 72%)`; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(gx, gy, 6, 4.5, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#3a2a3a"; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.arc(gx - 2, gy - 0.5, 1.2, 0.2, Math.PI - 0.2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(gx + 2, gy - 0.5, 1.2, 0.2, Math.PI - 0.2); ctx.stroke();
+    const z = (t * 0.6 + i * 0.33) % 1;
+    ctx.fillStyle = `rgba(255,255,255,${0.8 * (1 - z)})`; ctx.font = "bold 6px sans-serif"; ctx.fillText("z", gx + 4 + z * 4, gy - 6 - z * 8);
+  }
+  ctx.restore();
+}

@@ -90,8 +90,8 @@ const sortGenes = (genes, dom) => genes.slice().sort((a, b) => (a === dom ? -1 :
 
 // Every possible baby type mix with its chance (for the preview before you breed).
 // [{ types: [dominant-first], counts: {type: n}, chance }]
-export function breedOdds(a, b) {
-  const pa = pairsOf(genesOf(a)), pb = pairsOf(genesOf(b));
+export function breedOdds(a, b, lead = null) {
+  const [pa, pb] = leadPairs(a, b, lead);
   const out = new Map();
   for (const x of pa) for (const y of pb) {
     const genes = [...x, ...y];
@@ -110,10 +110,21 @@ export function breedOdds(a, b) {
 // ── Breeding ──────────────────────────────────────────────────────────────────
 // Rolls the baby when the egg is made (the hatch itself has no randomness, so
 // the farm's catch-up and Forecast stay exact). rng: () => [0,1)
-export function breed(a, b, rng, goldBonus = 0) {
-  const pa = pairsOf(genesOf(a)), pb = pairsOf(genesOf(b));
+// lead (Nursery Garden): a type one of the parents carries; the baby is sure to
+// get at least one gene of it, and it leads (looks, goods and fighting).
+function leadPairs(a, b, lead) {
+  let pa = pairsOf(genesOf(a)), pb = pairsOf(genesOf(b));
+  if (lead) {
+    const withLead = (pairs) => { const f = pairs.filter(p => p.includes(lead)); return f.length ? f : pairs; };
+    if (genesOf(a).includes(lead)) pa = withLead(pa);
+    else if (genesOf(b).includes(lead)) pb = withLead(pb);
+  }
+  return [pa, pb];
+}
+export function breed(a, b, rng, goldBonus = 0, lead = null) {
+  const [pa, pb] = leadPairs(a, b, lead);
   const genes0 = [...pa[Math.floor(rng() * pa.length) % pa.length], ...pb[Math.floor(rng() * pb.length) % pb.length]];
-  const dom = dominantOf(genes0, [a.species, b.species]).pick(rng());
+  const dom = lead && genes0.includes(lead) ? (rng(), lead) : dominantOf(genes0, [a.species, b.species]).pick(rng());
   const genes = sortGenes(genes0, dom);
   // skills: average, rounded; the +1/-1 roll is kept as a number and settled at hatch time
   const skills = {}, rolls = {};
@@ -205,19 +216,28 @@ export function lookFor(genes, dominant) {
 }
 
 // Short label like "Mossling ×2 · Emberpup ×2" (or "purebred Mossling").
+// Plain-words gene mix: "purebred Emberpup", "mostly Emberpup, a bit Puddlet",
+// "half Emberpup, half Puddlet", "part Emberpup, a bit Puddlet and Zapling",
+// "a mix of Emberpup, Puddlet, Zapling and Mossling". (typeDetail: the exact ×n.)
+const listAnd = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 export function typeLabel(c) {
-  const tc = typeCounts(c);
-  if (tc.length === 1) return `purebred ${SPECIES[tc[0].type]?.name || tc[0].type}`;
-  return tc.map(t => `${SPECIES[t.type]?.name || t.type} ×${t.n}`).join(" · ");
+  const tc = typeCounts(c), nm = (t) => SPECIES[t.type]?.name || t.type;
+  if (tc.length === 1) return `purebred ${nm(tc[0])}`;
+  const [a, ...rest] = tc;
+  if (a.n === 3) return `mostly ${nm(a)}, a bit ${nm(rest[0])}`;
+  if (a.n === 2 && rest.length === 1) return `half ${nm(a)}, half ${nm(rest[0])}`;
+  if (a.n === 2) return `part ${nm(a)}, a bit ${listAnd(rest.map(nm))}`;
+  return `a mix of ${listAnd(tc.map(nm))}`;
 }
+export const typeDetail = (c) => typeCounts(c).map(t => `${SPECIES[t.type]?.name || t.type} ×${t.n}`).join(" · ");
 export const comboKey = (genes) => [...new Set(genes)].sort().join("+");
 
 // What making an egg from these two could give: each possible type mix with its
 // chance and rarity (skills are the parents' average, so they're known up front).
-export function eggPreview(a, b) {
+export function eggPreview(a, b, lead = null) {
   const skills = {};
   for (const s of SKILL_KEYS) skills[s] = Math.round(((a.skills?.[s] || 1) + (b.skills?.[s] || 1)) / 2);
-  return breedOdds(a, b).map(o => {
+  return breedOdds(a, b, lead).map(o => {
     const genes = [];
     for (const [t, n] of Object.entries(o.counts)) for (let i = 0; i < n; i++) genes.push(t);
     return { ...o, rarity: rarityOf({ genes, skills, traits: {} }) };
@@ -229,13 +249,13 @@ export const canAfford = (w, rarity) => (w.coins || 0) >= RARITY_INFO[rarity].co
 // Put two creatures in a Hatchery together. MUTATES w (a copy): pays, sets both
 // parents nesting and creates the egg. Returns false (changing nothing) if it
 // can't happen. Used by the make_egg action and by "repeat this pairing".
-export function startEgg(w, h, A, B, rng, by, repeat = false) {
+export function startEgg(w, h, A, B, rng, by, repeat = false, lead = null) {
   // Changes w, w.food, h and the two parent objects IN PLACE (the caller hands in copies).
   if (!h || h.egg || !A || !B || A.id === B.id) return false;
   if (![A, B].every(c => c.housed && !c.away && c.grow == null && !c.nest)) return false;
   if (!roomForBaby(w)) return false;                                          // the baby needs a pen spot to grow up
-  if (!eggPreview(A, B).every(o => canAfford(w, o.rarity))) return false;   // enough for the priciest outcome
-  const { baby, rarity } = breed(A, B, rng, w.perks?.gold || 0);
+  if (!eggPreview(A, B, lead).every(o => canAfford(w, o.rarity))) return false;   // enough for the priciest outcome
+  const { baby, rarity } = breed(A, B, rng, w.perks?.gold || 0, lead);
   const R = RARITY_INFO[rarity];
   w.coins = Math.round(((w.coins || 0) - R.coins) * 100) / 100;
   w.food = { ...w.food };
@@ -248,7 +268,8 @@ export function startEgg(w, h, A, B, rng, by, repeat = false) {
   const id = `e${w.nextId || 1}`;
   w.nextId = (w.nextId || 1) + 1;
   h.egg = { id, stage: "laying", progress: 0, a: A.id, b: B.id, baby, rarity, cost: R.cost, coins: R.coins, by, name };
-  h.repeat = repeat ? { a: A.id, b: B.id, by } : null;
+  h.repeat = repeat ? { a: A.id, b: B.id, by, lead } : null;
+  if (lead) h.egg.lead = lead;
   return true;
 }
 // A repeatable random number source from a string (for "repeat this pairing",

@@ -60,7 +60,7 @@ export function memberFromCreature(c, teamCids = []) {
   const fight = c.skills?.fight || 1, care = c.skills?.care || 1;
   const main = MOVE_OF[c.species] || "bash";
   const second = tc.length > 1 ? MOVE_OF[tc.find(t => t.type !== c.species)?.type] : null;
-  const maxHp = BASE_HP + Math.floor((fight - 1) / 2) + (c.traits?.rare ? 1 : 0) + Math.floor(hatBonus(c, "gHp")) + (c.species === "snowpuff" ? 1 : 0);   // Hard Hat / Crown: +1; Snowpuffs are sturdy
+  const maxHp = BASE_HP + Math.floor((fight - 1) / 3) + (c.traits?.rare ? 1 : 0) + Math.floor(hatBonus(c, "gHp")) + (c.species === "snowpuff" ? 1 : 0);   // Hard Hat / Crown: +1; Snowpuffs are sturdy
   return {
     id: c.id, kind: c.species, name: c.name, traits: c.traits || {}, fight,
     moves: second && second !== main ? [main, second] : [main],
@@ -177,10 +177,18 @@ export const REWARDS = {
 
 // ── Setup ─────────────────────────────────────────────────────────────────────
 // team: member objects (memberFromCreature) or species names (test team).
+// The goop toughen up to match your team, so the Gauntlet stays a puzzle:
+// average Fight 1-3 → normal goop; 4-5 → +1 health; 6-7 → +2 health and they
+// hit 1 harder; 8+ → +3 health and +1 damage. (The last fight's goop get +1 more.)
+export function toughnessOf(team) {
+  const f = team.map(m => m.fight || 1), avg = f.reduce((a, b) => a + b, 0) / Math.max(1, f.length);
+  return avg < 4 ? 0 : Math.min(3, Math.floor((avg - 2) / 2));
+}
 export function newRun(team = ["pebblet", "fluffwing", "emberpup"], seed = Math.floor(Math.random() * 1e9), fights = null) {
+  const members = team.map((m, i) => (typeof m === "string" ? memberFromKind(m, i) : { ...m }));
   const run = {
     phase: "fight", fight: 0, seed, fights: fights || pickFights(seed),
-    team: team.map((m, i) => (typeof m === "string" ? memberFromKind(m, i) : { ...m })),
+    team: members, tough: toughnessOf(members),
     bonuses: 0, rewardsLeft: 0, fightsWon: 0,
   };
   run.st = startFight(run, run.fights[0]);
@@ -194,6 +202,7 @@ export function startFight(run, idx) {
     fight: idx, turn: 1, turns: F.turns, kind: F.kind, cliff: F.cliff || [], phase: "player",
     tiles: tiles.map(r => r.map(c => (c === "#" ? "rock" : c === "~" ? "water" : "grass"))),
     units: [], nextId: 1, spawns: [], events: [], stats: { ringOuts: 0, hayHit: 0, kills: 0, hurtMe: 0, downMe: 0 }, result: null,
+    goopHp: (run.tough || 0) + (F.tier >= 3 ? 1 : 0), goopDmg: (run.tough || 0) >= 2 ? 1 : 0,   // toughnessOf
   };
   // haystack is an object (has health, blocks, can be pushed)
   let hays = 0;
@@ -211,7 +220,8 @@ export function startFight(run, idx) {
 }
 
 function addGoop(st, kind, x, y) {
-  const g = { id: "g" + st.nextId++, side: "goop", kind, x, y, hp: GOOP[kind].hp, maxHp: GOOP[kind].hp, intent: null, moves: [GOOP[kind].attack], rooted: false };
+  const hp = GOOP[kind].hp + (st.goopHp || 0);
+  const g = { id: "g" + st.nextId++, side: "goop", kind, x, y, hp, maxHp: hp, intent: null, moves: [GOOP[kind].attack], rooted: false };
   st.units.push(g);
   return g;
 }
@@ -364,8 +374,8 @@ export function doAttack(st, u, dir, mi = 0) {
       if (p + extra) hurt(st, v, p + extra, u.id);
       if (v.hp > 0 && v.side === "goop") { v.rooted = true; v.intent = null; st.events.push({ k: "freeze", id: v.id, x: v.x, y: v.y }); }
       break;
-    case "chomp": hurt(st, v, GOOP.biter.dmg, u.id); break;
-    case "spit": hurt(st, v, GOOP.spitter.dmg, u.id); break;
+    case "chomp": hurt(st, v, GOOP.biter.dmg + (st.goopDmg || 0), u.id); break;
+    case "spit": hurt(st, v, GOOP.spitter.dmg + (st.goopDmg || 0), u.id); break;
     default: break;
   }
   return true;
@@ -431,7 +441,7 @@ function planGoop(st, g, first) {
       if (!t || t.empty) continue;
       const v = unitAt(st, t.x, t.y);
       if (!v || v === g) continue;
-      let score = v.side === "me" ? 10 + (v.hp <= GOOP[g.kind].dmg ? 3 : 0) : v.kind === "hay" ? 9 : -8;
+      let score = v.side === "me" ? 10 + (v.hp <= GOOP[g.kind].dmg + (st.goopDmg || 0) ? 3 : 0) : v.kind === "hay" ? 9 : -8;
       score -= p.d * 0.1;
       // tie-break: prefer standing nearer the middle, then the lower spot index (fixed order, no randomness)
       score -= (Math.abs(p.x - 2) + Math.abs(p.y - 2)) * 0.01;

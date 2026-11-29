@@ -72,15 +72,22 @@ export function fightPower(c) {
   return Math.round(Math.sqrt(hp * dps) + movesFor(c).filter(m => m.open).length * 4);
 }
 export const roleOf = (c) => (ROLES[c.species] || ROLES.mossling).role;
-const isTank = (c) => roleOf(c) === "Tank";
-const isHealer = (c) => roleOf(c) === "Healer" || c.species === "glowmoth";
-// "Pick best team": the strongest tank, the strongest healer, then the strongest of the
+// Tank / healer go by the moves a creature actually has unlocked, not just its species:
+// a Puddlet-mix with Splash Heal is a healer, a Snowpuff with Ice Shell is a tank.
+const TANK_MOVES = new Set(["shell", "iceshell"]);
+const HEAL_MOVES = new Set(["splash", "rain", "tide", "moon", "snowmelt"]);
+const openMoves = (c) => movesFor(c).filter(m => m.open).map(m => m.k);
+export const isTank = (c) => roleOf(c) === "Tank" || openMoves(c).some(k => TANK_MOVES.has(k));
+export const isHealer = (c) => openMoves(c).some(k => HEAL_MOVES.has(k));
+const healScore = (c) => fightPower(c) + 25 * openMoves(c).filter(k => HEAL_MOVES.has(k)).length;
+// "Pick best team": the strongest tank, the best healer (anyone with a healing move), then the strongest of the
 // rest; the hauler is whoever's left with the best Haul. free: creatures you can send.
 export function bestFighters(free, n = FIGHTERS) {
   const by = [...free].sort((a, b) => fightPower(b) - fightPower(a));
   const fighters = [];
   const tank = by.find(isTank); if (tank && n >= 3) fighters.push(tank);
-  const healer = by.find(c => isHealer(c) && !fighters.includes(c)); if (healer && n >= 3) fighters.push(healer);
+  const healer = by.filter(c => isHealer(c) && !fighters.includes(c)).sort((a, b) => healScore(b) - healScore(a))[0];
+  if (healer && n >= 2) fighters.push(healer);                    // always bring a healer if you have one
   for (const c of by) if (fighters.length < n && !fighters.includes(c)) fighters.push(c);
   return fighters;
 }
@@ -165,9 +172,9 @@ export function applyFight(exp, res, at, creatures) {
   exp.wins++;
   // loot
   const d = exp.depth, k = elite ? 2 : 1;
-  const coins = Math.round((2 + 1.5 * d) * T.loot * k);
+  const coins = Math.round((2 + 1.5 * d) * T.loot * k * (exp.light ? 1.15 : 1));
   const goods = {};
-  for (let i = 0, n = elite ? 3 : 1; i < n; i++) { const g = weighted(exp, Z.goods); goods[g] = (goods[g] || 0) + 1 + (rnd(exp) < 0.3 ? 1 : 0); }
+  for (let i = 0, n = (elite ? 3 : 1) + (exp.light && rnd(exp) < 0.15 ? 1 : 0); i < n; i++) { const g = weighted(exp, Z.goods); goods[g] = (goods[g] || 0) + 1 + (rnd(exp) < 0.3 ? 1 : 0); }
   if (rnd(exp) < Z.crystal * (elite ? 3 : 1)) goods.crystal = 1;
   let egg = null;
   if (rnd(exp) < (elite ? 0.06 + 0.01 * d : 0.004)) egg = weighted(exp, T.egg);
@@ -199,7 +206,7 @@ function sendHauler(exp, now, creatures) {
   let room = cap;
   for (const [g, n] of Object.entries(car.goods)) { const take = Math.min(n, room); if (take > 0) { load.goods[g] = take; room -= take; car.goods[g] = n - take; if (!car.goods[g]) delete car.goods[g]; } }
   car.coins = 0; car.eggs = [];
-  const secs = haulTrip(exp.depth, c.skills?.haul);
+  const secs = haulTrip(exp.depth, c.skills?.haul) / (exp.light ? 1.3 : 1);     // the Lighthouse: faster trips
   exp.xp[exp.hauler] = (exp.xp[exp.hauler] || 0) + secs;
   exp.haul = { where: "toFarm", at: now + secs * 1000, load, leftAt: now };
 }
@@ -233,7 +240,7 @@ function haulArrives(exp, ctx) {
     const want = Math.min(haulCap(haul), Math.max(0, Math.max(exp.packed, haulCap(haul)) - exp.supplies));
     const take = Math.max(0, Math.min(want, Math.floor(ctx.food[exp.food] || 0)));
     ctx.food[exp.food] = (ctx.food[exp.food] || 0) - take;
-    const secs = haulTrip(exp.depth, haul);
+    const secs = haulTrip(exp.depth, haul) / (exp.light ? 1.3 : 1);
     exp.xp[exp.hauler] = (exp.xp[exp.hauler] || 0) + secs;
     exp.haul = { where: "toTeam", at: h.at + secs * 1000, load: { food: take }, leftAt: h.at };
     if (!take && want) say(exp, `The hauler found no ${exp.food === "berry" ? "berries" : exp.food + "s"} at home.`);
