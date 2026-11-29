@@ -21,7 +21,7 @@
 // Pure rules. The reducer (farmWorld.js) calls advanceExpedition on every tick
 // with a fixed fight budget, so both players' copies stay identical.
 
-import { newTrip, makeUnit, startFight, stepTrip, ROLES, RATIONS, TIERS, movesFor } from "../wilds/wildsSim";
+import { newTrip, makeUnit, startFight, stepTrip, friendUp, ROLES, RATIONS, TIERS, movesFor } from "../wilds/wildsSim";
 import { skillFactor } from "../ranch";
 
 export const FIGHTERS = 4;
@@ -137,6 +137,7 @@ export function buildFight(exp, creatures) {
     for (const a of u.abs) a.auto = true;
     return u;
   });
+  friendUp(st, creatures);
   startFight(st, fightType(exp));
   return st;
 }

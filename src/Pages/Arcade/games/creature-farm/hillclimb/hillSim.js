@@ -7,6 +7,7 @@
 // track a little way behind, upright. No one is ever knocked out of the race.
 //
 // World units: x right, y UP. 1 unit ≈ 1 screen px at zoom 1.
+import { hatBonus } from "../hats";
 import { mulberry } from "../minis/rng";
 import { SPECIES } from "../species";
 
@@ -93,6 +94,7 @@ export function cartStats(c) {
   };
   s.engine *= 1 + 0.03 * ((sk.haul || 1) - 1);
   s.vmax *= 1 + 0.015 * ((sk.forage || 1) - 1);
+  s.vmax *= 1 + hatBonus(c, "race"); s.engine *= 1 + hatBonus(c, "race");     // Aviator Goggles / Crown
   if (c?.traits?.rare) s.vmax *= 1.03;
   if (sp === "mossling") s.grip *= 1.35;                   // grippy tyres: climbs better
   if (sp === "emberpup") s.engine *= 1.15;                 // hot engine

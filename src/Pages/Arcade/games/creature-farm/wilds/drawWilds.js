@@ -128,12 +128,12 @@ function drawUnit(ctx, u, t, ui) {
   if (u.st?.glow > 0) { const g = ctx.createRadialGradient(u.x, u.y - 16, 4, u.x, u.y - 16, 34); g.addColorStop(0, "rgba(255,230,110,0.45)"); g.addColorStop(1, "rgba(255,230,110,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(u.x, u.y - 16, 34, 0, TAU); ctx.fill(); }
   if (u.ko) {
     ctx.save(); ctx.globalAlpha = 0.5;
-    drawCreature(ctx, u.x, u.y, u.species, { hue: u.hue, size: u.size, rare: u.rare, personality: "sleepy" }, { face: u.face, t: 0, scale: 1.05, sleepy: true });
+    drawCreature(ctx, u.x, u.y, u.species, { hue: u.hue, size: u.size, rare: u.rare, personality: "sleepy", hat: u.hat }, { face: u.face, t: 0, scale: 1.05, sleepy: true });
     ctx.restore();
     ctx.font = "bold 11px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#e8e0ff"; ctx.fillText("KO", u.x, u.y - 40);
     return;
   }
-  drawCreature(ctx, u.x, u.y, u.species, { hue: u.hue, size: u.size, rare: u.rare, personality: u.personality }, { face: u.face, t, moving: true, scale: 1.05 });
+  drawCreature(ctx, u.x, u.y, u.species, { hue: u.hue, size: u.size, rare: u.rare, personality: u.personality, hat: u.hat }, { face: u.face, t, moving: true, scale: 1.05 });
   if (u.st?.shield > 0) { ctx.strokeStyle = "rgba(220,200,160,0.9)"; ctx.fillStyle = "rgba(230,215,180,0.18)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(u.x, u.y - 18, 28, 0, TAU); ctx.fill(); ctx.stroke(); }
   bar(ctx, u.x, u.y - 46, u.hp / u.maxHp, u.hp / u.maxHp < 0.3 ? "#ff6b6b" : "#7ee081");
   if ((u.abs || []).some(a => a.t <= 0) && mine) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(u.x + 21, u.y - 44, 3.2 + Math.sin(t * 6) * 0.8, 0, TAU); ctx.fill(); }

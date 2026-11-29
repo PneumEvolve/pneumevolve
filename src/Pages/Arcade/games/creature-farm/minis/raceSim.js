@@ -6,6 +6,7 @@
 //   Emberpup dashes harder
 // Each player runs their own creature on their own screen (same track from the seed); the
 // neighbours' racers follow a fixed pace both screens can work out from the race clock.
+import { hatBonus } from "../hats";
 import { SPECIES } from "../species";
 import { mulberry } from "./rng";
 
@@ -41,7 +42,7 @@ export function makeTrack(seed, level = 0) {
 export function runnerStats(c) {
   const sp = c.species;
   const sk = c.skills || {};
-  const speed = 228 * (1 + 0.02 * ((sk.forage || 1) - 1) + 0.015 * ((sk.haul || 1) - 1)) * (c.traits?.rare ? 1.04 : 1) * (0.92 + 0.08 * (c.happy ?? 80) / 100);
+  const speed = 228 * (1 + 0.02 * ((sk.forage || 1) - 1) + 0.015 * ((sk.haul || 1) - 1)) * (c.traits?.rare ? 1.04 : 1) * (0.92 + 0.08 * (c.happy ?? 80) / 100) * (1 + hatBonus(c, "race"));
   return {
     species: sp, speed,
     dashCd: sp === "zapling" ? 3.2 : 5, dashMul: sp === "emberpup" ? 2.1 : 1.75,

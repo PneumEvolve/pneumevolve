@@ -187,7 +187,7 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
         <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 14, color: C.dim, maxWidth: 700 }}>
             Puzzle fights on a small board, one turn at a time. The goop show you what they'll do next; block it, dodge it, or push them into each other. Each run is 3 fights picked from {FIGHTS.length}: an easy one, a medium one, then a hard one.
-            <b style={{ color: C.text }}> {room.players[1] ? `Playing together: you each bring ${PICKS_COOP} and move your own.` : `Pick ${PICKS_SOLO} of your creatures.`}</b> Type decides the attack (hybrids get two), Fight adds health, buddies side by side push further. They're away from the farm while you play.
+            <b style={{ color: C.text }}> {room.players[1] ? `Playing together: you each bring ${PICKS_COOP} and move your own.` : `Pick ${PICKS_SOLO} of your creatures.`}</b> Type decides the attack (hybrids get two), Fight adds health, friends side by side push further. They're away from the farm while you play.
           </div>
           {busy ? (
             <Section title={mineBusy ? "Your team is still out" : "Someone's already in the Gauntlet"}>
@@ -208,7 +208,7 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
                   {(other?.picks || []).map(id => world.creatures[id]).filter(Boolean).map(c => <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 800, color: P_COLORS[1 - mySlot] }}><Pic c={c} size={26} />{c.name}</span>)}
                 </div>
               )}
-              {preview.some(x => x.buddy) && <div style={{ fontSize: 12, color: "#ff8fc4", fontWeight: 700 }}>Buddies on the team: {preview.filter(x => x.buddy).map(x => x.name).join(" & ")}. Side by side, their pushes go 1 further.</div>}
+              {preview.some(x => x.friends.length) && <div style={{ fontSize: 12, color: "#ff8fc4", fontWeight: 700 }}>Friends on the team: {preview.filter(x => x.friends.length).map(x => x.name).join(" & ")}. Side by side, their pushes go 1 further.</div>}
             </Section>
           )}
           <Section title="What you can win">
@@ -342,14 +342,15 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
 }
 
 // "Pick best team" for the Gauntlet: highest Fight first, but try not to double up on the same
-// attack (a mix of pushes, pulls and roots solves more boards), and keep buddies together.
+// attack (a mix of pushes, pulls and roots solves more boards), and keep Best friends together.
 function gauntletBest(list, n) {
   const by = [...list].sort((a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1) || (typeCounts(b).length - typeCounts(a).length));
   const out = [], moves = new Set();
   for (const c of by) { if (out.length >= n) break; const mv = memberFromCreature(c).moves; if (!mv.some(m => moves.has(m))) { out.push(c); mv.forEach(m => moves.add(m)); } }
   for (const c of by) if (out.length < n && !out.includes(c)) out.push(c);
-  const bud = out.find(c => c.buddy && !out.some(o => o.id === c.buddy) && list.some(l => l.id === c.buddy));
-  if (bud && out.length === n && n > 1) { const mate = list.find(l => l.id === bud.buddy); const weakest = out.filter(c => c !== bud).at(-1); out[out.indexOf(weakest)] = mate; }
+  const bf = (c) => Object.keys(c.friends || {}).find(id => c.friends[id] === 3);
+  const bud = out.find(c => bf(c) && !out.some(o => o.id === bf(c)) && list.some(l => l.id === bf(c)));
+  if (bud && out.length === n && n > 1) { const mate = list.find(l => l.id === bf(bud)); const weakest = out.filter(c => c !== bud).at(-1); out[out.indexOf(weakest)] = mate; }
   return out.map(c => c.id);
 }
 

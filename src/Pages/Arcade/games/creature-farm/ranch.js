@@ -2,7 +2,7 @@
 //
 // The Ranch: creatures as a workforce. Pure rules only — no drawing.
 // farmWorld.js calls simulateRanch() from its "tick" and handles the player
-// actions (jobs, buddies, upgrades, selling, buying, contracts).
+// actions (jobs, upgrades, selling, buying, contracts).
 //
 // Phase 1 — colony core
 //   • Needs: hunger, happiness, energy. Hungry (< 10) or sad (< 20) creatures
@@ -11,8 +11,8 @@
 //   • Skills (1–10) grow with XP from doing the job (level n → n+1 takes n²
 //     hours of work — a slow grind).
 //   • Jobs: Forager, Feeder, Groomer, Farmhand.
-//   • Buddies: pairs. A forager/feeder buddy brings food when the trough is
-//     empty; a caring buddy keeps the other happy; some pairs click, some clash.
+//   • Friends (friends.js): creatures working the same job grow closer on their
+//     own; working next to a friend is faster, and a Best friend keeps them happy.
 //   • Buildings: Trough, Storage Shed, Beds, Market Stall, Warehouse.
 //   • Real time. Coming back catches up (up to 24h) with a report.
 //
@@ -29,6 +29,8 @@
 //     you've marked "hands off".
 //   • Contracts board: "Deliver 6 bricks within 12 hours — pays 260".
 
+import { HAT_MAKER_COST, hatJob, hatBonus, crownOnFarm, hatOf } from "./hats";
+import { friendBonus, bestFriendOf, together } from "./friends";
 import { SPECIES, CROPS } from "./species";
 import { RARITY_INFO, GROW_SECS, growRate, settleSkills, lookFor, comboKey, hatcherySpeed, startEgg, seededRng, talentBoost, goodsRates, typeCounts } from "./eggs";
 
@@ -90,7 +92,7 @@ export const PERSONALITY_WORK = {        // how personality changes needs
 
 export const plotsPerFarmhand = (c) => Math.round((c.skills?.farm || 1) * (1 + talentBoost(c, "farm")));   // 1 plot per Farm level (+ Mossling talent)
 
-// Personality chemistry between buddies.
+// Personality chemistry: pairs that click grow closer faster, clashing pairs slower (friends.js).
 const CLICK = [["shy", "bold"], ["playful", "sleepy"], ["greedy", "playful"], ["sleepy", "shy"]];
 const CLASH = [["grumpy", "playful"], ["grumpy", "grumpy"], ["bold", "bold"], ["greedy", "greedy"]];
 export function chemistry(a, b) {
@@ -165,6 +167,8 @@ export const BUILDINGS = {
                cost: (lvl) => [150, 600, 2000][lvl], goods: { 2: { brick: 4 }, 3: { brick: 12, blanket: 4 } } },
   stall:     { name: "Market Stall", desc: "Auto-sells anything that won't fit in storage, at full price. Haulers sell here too.", max: 1,
                cost: () => 100 },
+  hatmaker:  { name: "Hat Maker", desc: "Makes hats from goods. A hat helps whoever wears it (most on its own type). See the Hats tab.", max: 1,
+               cost: () => HAT_MAKER_COST },
 };
 
 export const troughCap = (w) => BUILDINGS.trough.caps[(w.buildings?.trough || 1) - 1];
@@ -254,7 +258,7 @@ export function rollSkills(species, personality, rng, have = {}) {
 export function ranchify(c, rng) {
   const needSkills = !c.skills || SKILLS.some(s => c.skills[s] == null);
   return {
-    energy: 100, job: null, buddy: null, resting: false,
+    energy: 100, job: null, friends: {}, resting: false,
     ...c,
     xp: { forage: 0, care: 0, farm: 0, craft: 0, haul: 0, ...(c.xp || {}) },
     skills: needSkills ? rollSkills(c.species, c.traits.personality, rng, c.skills || {}) : c.skills,
@@ -298,7 +302,7 @@ export const STATE_TEXT = {
 };
 export const makesGoods = (c) => !inMeadow(c) && !c.away && c.grow == null && c.hunger >= STOP_HUNGER && c.happy >= PRODUCE_HAPPY;
 
-// Can this player give this creature jobs / buddies? (Your own, or ones that trust you.)
+// Can this player give this creature jobs? (Your own, or ones that trust you.)
 export const canManage = (c, by) => c.owner === String(by) || (c.bond?.[String(by)] || 0) >= 50;
 
 // Hauler rules: keep[item] = how many to keep (the rest gets sold); missing = hands off.
@@ -380,6 +384,10 @@ export function stepRanch(w, dt, tMs, rep) {
   const crewed = {};                                      // workshops with a Crafter on shift this step
 
   const onDummy = training(w);
+  const crown = crownOnFarm(w);
+  // who's working which job right now (friends on the same job work faster, and grow closer)
+  const workingBy = {};
+  for (const c of list) if (!c.away && stateOf(c) === "working" && c.job) (workingBy[c.job] = workingBy[c.job] || []).push(c.id);
   // Groomers on duty also patch up hurt creatures: the best one's Care speeds healing.
   const healBoost = 1 + 0.25 * list.reduce((m, c) => (c.job === "groomer" && stateOf(c) === "working" ? Math.max(m, c.skills?.care || 1) : m), 0);
   for (const c of list) {
@@ -388,9 +396,8 @@ export function stepRanch(w, dt, tMs, rep) {
     const st = stateOf(c);
     const working = st === "working";
     const meadow = st === "meadow";
-    const buddy = c.buddy && !meadow ? byId[c.buddy] : null;    // buddies only help each other in the pen
-    const chem = buddy ? chemistry(c, buddy) : 0;
-    const speed = chem > 0 ? 1.15 : 1;
+    const speed = working ? (1 + friendBonus(c, workingBy[c.job] || [])) * (1 + hatJob(c, c.job)) : 1;   // a friend on the same job, a hat that helps: faster
+    const bf = bestFriendOf(c), bfHome = bf && byId[bf] && !byId[bf].away;
 
     // ── needs
     c.hunger = Math.max(0, c.hunger - HUNGER_DRAIN * dt * (pw.hunger || 1));
@@ -403,9 +410,10 @@ export function stepRanch(w, dt, tMs, rep) {
     let dh = -HAPPY_DECAY * (pw.happy || 1);
     if (c.hunger < 25) dh -= HAPPY_STARVING * (pw.happy || 1);
     else if (c.hunger > 60 && c.energy > 30) dh += HAPPY_CONTENT;
-    if (chem < 0) dh -= HAPPY_DECAY * 2;                                    // clashing buddies grate on each other
-    if (buddy && (buddy.skills?.care || 0) >= 5 && stateOf(buddy) !== "sad") dh += HAPPY_CONTENT;   // a caring buddy
+    if (bfHome) dh += HAPPY_CONTENT * 0.6;                                  // their Best friend is home
+    if (crown && !meadow) dh += HAPPY_CONTENT * 0.3;                        // the Golden Crown is on the farm
     c.happy = Math.max(0, Math.min(100, c.happy + dh * dt));
+    if (hatOf(c) === "crown") c.happy = 100;                                 // wearing the Crown: always happy
 
     // ── babies grow up (faster when they're fed and happy)
     if (c.grow != null && !meadow) {
@@ -421,15 +429,13 @@ export function stepRanch(w, dt, tMs, rep) {
     if (c.hunger < EAT_BELOW && !meadow) {                 // followers eat too; meadow creatures can't reach the trough
       const loved = SPECIES[c.species].food;
       const pickFrom = (pool) => ((pool[loved] || 0) >= 1 ? loved : STORE_ITEMS.find(k => (pool[k] || 0) >= 1));
-      let k = pickFrom(w.trough), from = "trough";
-      // trough empty → a buddy who forages or feeds brings something from storage
-      if (!k && buddy && (buddy.job === "forager" || buddy.job === "feeder") && stateOf(buddy) === "working") { k = pickFrom(w.food); from = "buddy"; }
+      const k = pickFrom(w.trough);
       if (k) {
-        if (from === "trough") w.trough[k] -= 1; else { w.food[k] -= 1; if (rep) add(rep.eaten, k, 1); }
+        w.trough[k] -= 1;
         const yum = k === loved;
         c.hunger = Math.min(100, c.hunger + (yum ? LOVED_MEAL : MEAL));
         if (yum) c.happy = Math.min(100, c.happy + 6);
-        if (rep) { rep.meals += 1; if (from === "buddy") rep.buddyMeals += 1; }
+        if (rep) rep.meals += 1;
       }
     }
 
@@ -437,7 +443,7 @@ export function stepRanch(w, dt, tMs, rep) {
     //    Mixed creatures make the item of EVERY type they carry (main type at full
     //    speed, the rest at half); purebreds make theirs 50% faster. See goodsRates.
     if (PRODUCT_OF[c.species] && makesGoods(c)) {
-      const base = (dt / PRODUCE_SECS) * (c.happy / 100) * (c.traits.rare ? 2 : 1) * calm;
+      const base = (dt / PRODUCE_SECS) * (c.happy / 100) * (c.traits.rare ? 2 : 1) * calm * (1 + hatBonus(c, "goods"));
       for (const { type, rate } of goodsRates(c)) {
         const item = PRODUCT_OF[type];
         if (!item) continue;
@@ -545,6 +551,8 @@ export function stepRanch(w, dt, tMs, rep) {
       }
     }
   }
+  // creatures on the same job grow closer (friends.js)
+  if (w.bonds) for (const ids of Object.values(workingBy)) if (ids.length > 1) together(w, ids, dt, rep ? null : (s) => { w._news = [...(w._news || []), s]; });
 }
 
 // What a farmhand plants next. Auto picks whichever food you have less of,
@@ -671,7 +679,7 @@ export function stepHatcheries(w, dt, tMs, rep) {
       id, species: b.species, name: e.name || "Bean", genes: b.genes.slice(),
       traits: { ...b.traits, ...(look ? { look } : {}) },
       owner: e.by, bond: { [e.by]: 60 }, follow: null, born: tMs, petAt: 0,
-      hunger: 70, happy: 85, energy: 100, job: null, buddy: null, resting: false,
+      hunger: 70, happy: 85, energy: 100, job: null, friends: {}, resting: false,
       skills: settleSkills(b, care), xp: {}, grow: 0, parents: e.a ? [e.a, e.b] : null, rarity: e.rarity, wild: !!e.wild,
       housed: housedCount(w) < penSlots(w),
     };
@@ -693,6 +701,7 @@ export function stepHatcheries(w, dt, tMs, rep) {
 }
 
 export function simulateRanch(w, secs, endMs, withReport) {
+  if (!w.bonds) w.bonds = {};
   const rep = withReport ? newReport() : null;
   const CHUNK = secs > 60 ? 30 : secs;
   let left = secs, t = endMs - secs * 1000;
@@ -708,7 +717,7 @@ export function simulateRanch(w, secs, endMs, withReport) {
 function newReport() {
   return {
     gained: {}, produced: {}, src: {}, wasted: {}, made: {}, used: {}, sold: {}, eaten: {}, toTrough: {}, delivered: {}, busy: {}, waiting: {},
-    meals: 0, buddyMeals: 0, harvests: 0, autoSold: 0, hauled: 0, contracts: 0, contractCoins: 0, levelUps: [],
+    meals: 0, harvests: 0, autoSold: 0, hauled: 0, contracts: 0, contractCoins: 0, levelUps: [],
   };
 }
 
@@ -725,6 +734,7 @@ export function cloneRanch(w) {
     workshops: Object.fromEntries(Object.entries(w.workshops || {}).map(([k, v]) => [k, { ...v }])),
     contracts: (w.contracts || []).map(c => ({ ...c })),
     hatcheries: (w.hatcheries || []).map(h => ({ ...h, egg: h.egg ? { ...h.egg } : null })),
+    bonds: { ...(w.bonds || {}) },
     _levelUps: [], _contractsDone: [], _news: [],
   };
 }
@@ -739,8 +749,8 @@ export function forecast(w, secs, nowMs) {
 export function jobRate(w, c) {
   if (!c.job) return null;
   const lvl = c.skills?.[JOBS[c.job].skill] || 1;
-  const buddy = c.buddy ? w.creatures?.[c.buddy] : null;
-  const f = skillFactor(lvl) * (buddy && chemistry(c, buddy) > 0 ? 1.15 : 1) * (1 + talentBoost(c, JOBS[c.job].skill));
+  const mates = Object.values(w.creatures || {}).filter(o => o.id !== c.id && o.job === c.job && !o.away && stateOf(o) === "working").map(o => o.id);
+  const f = skillFactor(lvl) * (1 + friendBonus(c, mates)) * (1 + hatJob(c, c.job)) * (1 + talentBoost(c, JOBS[c.job].skill));
   if (c.job === "forager") return { every: 1 / (FORAGE_RATE * f), what: "brings back a berry or carrot", perHour: 3600 * FORAGE_RATE * f, coins: 3600 * FORAGE_RATE * f * 1.5 };   // half berries (1), half carrots (2)
   if (c.job === "feeder") return { every: 1 / (FEED_RATE * f), what: "moves 1 food from storage to the trough", perHour: 3600 * FEED_RATE * f };
   if (c.job === "groomer") return { text: `cheers up the ${1 + Math.floor(lvl / 3)} saddest creature${lvl >= 3 ? "s" : ""} at once, +${Math.round(GROOM_RATE * f * 3600)} happiness an hour each` };
@@ -761,7 +771,7 @@ export function jobRate(w, c) {
     if (lvl2 >= 10) return { text: "Fight 10: as good as it gets. Still comes along to Defend the Farm" };
     return { text: `trains at ${mul.toFixed(1)}× speed: Fight ${lvl2 + 1} in about ${Math.max(1, Math.round((xpForNext(lvl2) - (c.xp?.fight || 0)) / mul / 60))} min of practice` };
   }
-  if (c.job === "crafter") return { text: `works at Craft ${lvl} (${Math.round(f * 100)}% speed${f > skillFactor(lvl) ? ", buddy bonus" : ""})` };
+  if (c.job === "crafter") return { text: `works at Craft ${lvl} (${Math.round(f * 100)}% speed${friendBonus(c, mates) ? ", friend bonus" : ""})` };
   return null;
 }
 

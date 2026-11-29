@@ -104,13 +104,14 @@ export function drawBoard(cv, view) {
     if (!tg.empty || true) { ctx.fillStyle = "rgba(255,70,90,0.22)"; ctx.fillRect(ox + tg.x * T + 2, oy + tg.y * T + 2, T - 4, T - 4); }
   }
 
-  // buddies standing side by side: a little heart between them (their pushes go 1 further)
+  // friends standing side by side: a little heart between them (their pushes go 1 further)
   for (const u of shown.units) {
-    if (u.side !== "me" || u.hp <= 0 || !u.buddy || u.id > u.buddy) continue;
-    const b = shown.units.find(v => v.id === u.buddy && v.hp > 0);
-    if (!b || Math.abs(b.x - u.x) + Math.abs(b.y - u.y) !== 1) continue;
+    if (u.side !== "me" || u.hp <= 0 || !u.friends?.length) continue;
+    for (const b of shown.units.filter(v => v.id > u.id && u.friends.includes(v.id) && v.hp > 0)) {
+    if (Math.abs(b.x - u.x) + Math.abs(b.y - u.y) !== 1) continue;
     const hx = (cx(u.x) + cx(b.x)) / 2, hy = (cy(u.y) + cy(b.y)) / 2 - T * 0.15, r = T * 0.07;
     ctx.fillStyle = "#ff6fae"; ctx.beginPath(); ctx.arc(hx - r * 0.5, hy, r * 0.6, 0, TAU); ctx.arc(hx + r * 0.5, hy, r * 0.6, 0, TAU); ctx.moveTo(hx - r * 1.05, hy + r * 0.2); ctx.lineTo(hx, hy + r * 1.2); ctx.lineTo(hx + r * 1.05, hy + r * 0.2); ctx.fill();
+    }
   }
   // things on the board (sorted top to bottom so lower ones overlap)
   const units = shown.units.filter(u => u.hp > 0 || view.fading?.[u.id]).slice().sort((a, b) => (view.pos?.[a.id]?.y ?? a.y) - (view.pos?.[b.id]?.y ?? b.y));

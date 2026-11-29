@@ -2,7 +2,7 @@
 //
 // The Ranch panel — managing the farm with menus instead of walking around.
 //   Overview   coins, storage, what needs attention, "while you were away"
-//   Creatures  needs, skills, job, buddy for every creature
+//   Creatures  needs, skills, job, friends for every creature
 //   Workshops  build/upgrade, recipes, crafters, progress
 //   Market     contracts board, prices (they move), sell/buy, Hauler rules
 //   Buildings  trough, shed, warehouse, beds, market stall
@@ -16,7 +16,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../ui";
 import { SPECIES, CROPS } from "./species";
-import { drawDummy } from "./drawFarm";
+import { drawDummy, drawHatMaker } from "./drawFarm";
 import { scrollWithin } from "../../noPageScroll";
 import { Ribbon } from "./minis/MiniShell";
 import { RIBBON_NAMES } from "./minis/fairSim";
@@ -27,6 +27,8 @@ import { RARITY_INFO, HATCHERY_MAX, hatcheryCost, eggPreview, typeLabel, typeCou
 import { plotCost, PLOT_COUNT } from "./farmWorld";
 import StickerBook from "./StickerBook";
 import ExpeditionsTab from "./expeditions/ExpeditionsTab";
+import HatsTab, { HatRow } from "./HatsTab";
+import { LEVELS, friendsOf, growing, friendBonus, bestFriendOf } from "./friends";
 import { claimable, suggestPair, newStickerChance, isNewSticker } from "./stickers";
 import {
   DUMMY_SPOTS, DUMMY_SPEED, JOBS, SKILLS, SKILL_NAMES, BUILDINGS, STORE_ITEMS, stateOf, STATE_TEXT, canManage, chemistry,
@@ -40,7 +42,7 @@ import {
 // Manager mode panel width (the farm view uses the rest of the screen).
 export const MANAGER_PANEL_W = "min(100%, max(58%, 560px))";
 
-const TABS = [["overview", "Overview"], ["forecast", "Forecast"], ["creatures", "Creatures"], ["expeditions", "Expeditions"], ["workshops", "Workshops"], ["hatchery", "Hatchery"], ["stickers", "Stickers"], ["market", "Market"], ["buildings", "Buildings"], ["storage", "Storage"]];
+const TABS = [["overview", "Overview"], ["forecast", "Forecast"], ["creatures", "Creatures"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["workshops", "Workshops"], ["hatchery", "Hatchery"], ["stickers", "Stickers"], ["market", "Market"], ["buildings", "Buildings"], ["storage", "Storage"]];
 
 export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition }) {
   const [tab, setTab] = useState(tab0);
@@ -78,6 +80,7 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         {tab === "overview" && <Overview world={world} now={now} alerts={alerts} setTab={setTab} reportKey={reportKey} />}
         {tab === "forecast" && <Forecast world={world} now={now} setTab={setTab} />}
         {tab === "creatures" && <Creatures world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow} />}
+        {tab === "hats" && <HatsTab world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} onWatch={onWatchExpedition} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}
         {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} />}
@@ -195,7 +198,7 @@ function Tips({ world }) {
   else if ((world.plots?.length || 1) < 4) tip = "You start with a single plot. More land is cheap at first: buy plots in the Buildings tab, or walk to the FOR SALE plot next to your field.";
   else if (!jobs.size) tip = "Give a creature a job in the Creatures tab. A Farmhand harvests and replants food crops for you.";
   else if (!jobs.has("feeder")) tip = "Make someone a Feeder so the trough fills itself from storage.";
-  else if (!world.buildings?.stall) tip = "Save up 150 coins for the Market Stall: it sells whatever won't fit in storage, and Haulers sell there.";
+  else if (!world.buildings?.stall) tip = `Save up ${BUILDINGS.stall.cost(0)} coins for the Market Stall: it sells whatever won't fit in storage, and Haulers sell there.`;
   else if (!built.length) tip = "Build a workshop (Workshops tab): the Jam Kitchen turns 4 berries into jam, the Juice Press turns 4 carrots into juice. Both sell for much more.";
   else if (!jobs.has("crafter")) tip = "Make someone a Crafter at your workshop. Creatures with high Craft work faster.";
   else if (!jobs.has("hauler")) tip = "A Hauler takes goods to the stall for you: it fills contracts, then sells anything above your keep amounts (Market tab).";
@@ -218,7 +221,7 @@ function AwayReport({ rep, onDismiss }) {
         {gathered ? <div>Gathered and made by creatures: {gathered}</div> : <div style={{ color: C.dim }}>Nothing was gathered.</div>}
         {made && <div>Workshops made: {made}</div>}
         {rep.harvests > 0 && <div>{rep.harvests} harvests by your Farmhands</div>}
-        <div>{rep.meals} meals eaten{rep.buddyMeals ? ` (${rep.buddyMeals} brought by buddies)` : ""}</div>
+        <div>{rep.meals} meals eaten</div>
         {rep.hauled > 0 && <div style={{ color: "#ffd65a" }}>Haulers sold goods for {Math.floor(rep.hauled)} coins</div>}
         {rep.contracts > 0 && <div style={{ color: "#ffd65a" }}>{rep.contracts} contract{rep.contracts > 1 ? "s" : ""} finished for {Math.floor(rep.contractCoins)} coins</div>}
         {rep.autoSold > 0 && <div style={{ color: "#ffd65a" }}>The stall sold extra goods for {Math.floor(rep.autoSold)} coins</div>}
@@ -353,10 +356,10 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
   const sp = SPECIES[c.species];
   const st = stateOf(c);
   const mine = canManage(c, myId);
-  const buddy = c.buddy ? world.creatures[c.buddy] : null;
-  const chem = buddy ? chemistry(c, buddy) : 0;
+  const bestF = bestFriendOf(c) ? world.creatures[bestFriendOf(c)] : null;
+  const nFriends = Object.keys(c.friends || {}).length;
   const stColor = st === "working" ? C.good : st === "starving" || st === "sad" ? C.bad : C.dim;
-  const others = Object.values(world.creatures).filter(o => o.id !== c.id);
+  const [tab, setTab] = useState("about");
   const product = PRODUCT_OF[c.species];
   const built = Object.keys(WORKSHOPS).filter(k => world.workshops?.[k]?.level);
   const can = mine && W.canAct;
@@ -376,12 +379,11 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
               ))}
             </div>
           )}
-          {open && <div style={{ fontSize: 11, color: C.dim }}>Talents: {typeCounts(c).map(({ type, n }) => TALENTS[type] && `${TALENTS[type].text} (+${Math.round(TALENTS[type].boost * n / 4 * 100)}%)`).filter(Boolean).join(" · ")}</div>}
           <div style={{ fontSize: 12, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <span style={{ color: stColor, fontWeight: 800 }}>{c.job && st === "working" ? jobLabel(c) : STATE_TEXT[st]}</span>
             {c.job && st !== "working" && <span style={{ color: C.dim }}>({jobLabel(c)})</span>}
             <span style={{ color: colorOf(c.owner) }}>{nameOf(c.owner)}</span>
-            {buddy && <span style={{ color: chem > 0 ? C.good : chem < 0 ? C.bad : C.dim }}>buddy: {buddy.name}{chem > 0 ? " (clicks)" : chem < 0 ? " (clashes)" : ""}</span>}
+            {nFriends > 0 && <span style={{ color: "#ff8fc4", fontWeight: 700 }}>{bestF ? `Best friend: ${bestF.name}` : `${nFriends} friend${nFriends === 1 ? "" : "s"}`}</span>}
           </div>
           <div style={{ display: "flex", gap: 6, marginTop: 4, alignItems: "center" }}>
             <MiniBar value={c.hunger} color="#ffb347" title="hunger" />
@@ -395,6 +397,13 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
       </div>
       {open && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 6 }}>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {[["about", "About"], ["job", "Job & home"], ["friends", `Friends${nFriends ? ` · ${nFriends}` : ""}`], ["moves", "Moves"]].map(([k, label]) => (
+              <button key={k} data-ctab={k} onClick={() => setTab(k)} style={btn(tab === k, { padding: "5px 10px", fontSize: 12 })}>{label}</button>
+            ))}
+          </div>
+          {tab === "about" && <>
+            <HatRow c={c} world={world} W={W} myId={myId} />
           <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 10px", alignItems: "center", fontSize: 12 }}>
             <span>Hunger</span><Bar value={c.hunger} max={100} color="#ffb347" compact />
             <span>Happy</span><Bar value={c.happy} max={100} color="#ff7aa8" compact />
@@ -414,6 +423,9 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
               </div>
             ))}
           </div>
+          </>}
+          {tab === "moves" && <>
+            <div style={{ fontSize: 12, color: C.dim }}>Talents: {typeCounts(c).map(({ type, n }) => TALENTS[type] && `${TALENTS[type].text} (+${Math.round(TALENTS[type].boost * n / 4 * 100)}%)`).filter(Boolean).join(" · ") || "none"}</div>
           <div>
             <div style={sub}>Wilds moves <span style={{ color: C.faint, textTransform: "none", letterSpacing: 0 }}>(slots open at Fight 1, 3, 5, 8; more genes of a type = more of its moves)</span></div>
             <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 3 }}>
@@ -425,6 +437,8 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
               ))}
             </div>
           </div>
+          </>}
+          {tab === "job" && <>
           <div>
             <div style={sub}>Job {!mine && <span style={{ color: C.faint }}>(only {nameOf(c.owner)} or someone it trusts can change this)</span>}</div>
             {c.grow != null && <div style={{ fontSize: 12, color: "#ffcf8a", marginTop: 4 }}>Too young to work. Grows up in about {clock(((1 - c.grow) * GROW_SECS) / growRate(c))}{stateOf(c) === "meadow" ? " once it has a pen spot (babies don't grow in the meadow)" : ", faster when it's fed and happy"}.</div>}
@@ -485,30 +499,62 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
               <span style={{ fontSize: 11, color: C.dim }}>{c.follow ? "Followers take a break from their job." : "Your follower joins you on runs."}</span>
             </div>
           )}
-          <div>
-            <div style={sub}>Buddy</div>
-            {/* buddy picker: chips (native dropdowns look broken in dark mode on Windows) — clicks first, clashes last */}
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-              <button disabled={!can} onClick={() => W.dispatch({ type: "set_buddy", cid: c.id, buddy: null })} style={btn(!c.buddy, { padding: "5px 10px", fontSize: 12, opacity: can ? 1 : 0.5 })}>no buddy</button>
-              {others.slice().sort((a, b) => chemistry(c, b) - chemistry(c, a)).map(o => {
-                const ch = chemistry(c, o), on = c.buddy === o.id;
-                return (
-                  <button key={o.id} disabled={!can} onClick={() => W.dispatch({ type: "set_buddy", cid: c.id, buddy: o.id })}
-                    title={`${SPECIES[o.species].name}, ${o.traits.personality}${o.buddy && o.buddy !== c.id ? ` (now buddies with ${world.creatures[o.buddy]?.name})` : ""}`}
-                    style={btn(on, { padding: "3px 10px 3px 4px", fontSize: 12, opacity: can ? 1 : 0.5, display: "inline-flex", alignItems: "center", gap: 4,
-                      borderColor: !on && ch > 0 ? "rgba(126,224,129,0.55)" : !on && ch < 0 ? "rgba(255,122,107,0.45)" : undefined })}>
-                    <Portrait species={o.species} traits={o.traits} size={22} />
-                    {o.name}
-                    <span style={{ fontWeight: 700, color: on ? "#3a2a00" : ch > 0 ? C.good : ch < 0 ? C.bad : C.faint }}>{ch > 0 ? "clicks" : ch < 0 ? "clashes" : o.traits.personality}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ fontSize: 11, color: C.dim, marginTop: 4 }}>Buddies who forage or feed bring food when the trough runs dry. A buddy with Care 5+ keeps the other happy. Pairs that click work faster; pairs that clash get grumpy.</div>
-          </div>
+          </>}
+          {tab === "friends" && <FriendsTab c={c} world={world} W={W} can={can} />}
         </div>
       )}
     </Card>
+  );
+}
+
+// Friends: who it's close to, who it's getting close to. Friendship happens on its own.
+function FriendsTab({ c, world, W, can }) {
+  const list = friendsOf(world, c);
+  const grow = growing(world, c, 4);
+  const [confirm, setConfirm] = useState(null);
+  const lvlColor = ["", "#9fd8ff", "#c9a7ff", "#ff8fc4"];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
+        Friends happen on their own: creatures working the same job, or on the same team in the Wilds, an Expedition or the Gauntlet, grow closer.
+        <b style={{ color: C.text }}> Friends do better together:</b> next to a friend (same job, same team) it gets a boost from its closest one there: Pal +5%, Friend +10%, Best friend +20%. A Best friend at home keeps it happier.
+      </div>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 12 }}>
+        {[3, 2, 1].map(l => {
+          const n = list.filter(x => x.lvl === l).length;
+          return <span key={l} style={{ color: lvlColor[l], fontWeight: 800 }}>{LEVELS[l].name}s {n}/{LEVELS[l].max}</span>;
+        })}
+      </div>
+      {list.length ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {list.map(({ c: o, lvl }) => (
+            <div key={o.id} data-friend={o.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+              <Portrait species={o.species} traits={o.traits} size={30} />
+              <span style={{ flex: 1 }}><b>{o.name}</b> <span style={{ color: lvlColor[lvl], fontWeight: 800 }}>{LEVELS[lvl].name}</span> <span style={{ color: C.faint }}>+{Math.round(LEVELS[lvl].bonus * 100)}% together</span></span>
+              {can && (confirm === o.id
+                ? <><button onClick={() => { W.dispatch({ type: "part_ways", cid: c.id, other: o.id }); setConfirm(null); }} style={btn(false, { padding: "3px 8px", fontSize: 11, color: C.bad })}>Yes, part ways</button>
+                    <button onClick={() => setConfirm(null)} style={btn(false, { padding: "3px 8px", fontSize: 11 })}>Keep</button></>
+                : <button onClick={() => setConfirm(o.id)} style={btn(false, { padding: "3px 8px", fontSize: 11 })}>Part ways</button>)}
+            </div>
+          ))}
+        </div>
+      ) : <div style={{ fontSize: 12, color: C.faint }}>No friends yet. Give it the same job as someone, or take them on a trip together.</div>}
+      {grow.length > 0 && (
+        <div>
+          <div style={sub}>Getting closer</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+            {grow.map(({ c: o, next, frac, blocked }) => (
+              <div key={o.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+                <Portrait species={o.species} traits={o.traits} size={24} />
+                <span style={{ width: 90, fontWeight: 800 }}>{o.name}</span>
+                <span style={{ flex: 1, height: 6, borderRadius: 3, background: "rgba(255,255,255,0.1)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${frac * 100}%`, background: "#ff8fc4" }} /></span>
+                <span style={{ color: C.dim, width: 130, textAlign: "right" }}>{blocked ? `${next.name}, but ${blocked}` : `${Math.round(frac * 100)}% to ${next.name}`}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -593,7 +639,7 @@ function MakingCard({ c, product }) {
 function CraftingCard({ c, world }) {
   const key = c.station, ws = WORKSHOPS[key], st = world.workshops[key];
   const cs = Object.values(world.creatures).filter(o => o.job === "crafter" && o.station === key && stateOf(o) === "working");
-  const speed = cs.reduce((n, o) => n + skillFactor(o.skills.craft || 1) * (o.buddy && chemistry(o, world.creatures[o.buddy]) > 0 ? 1.15 : 1), 0) * wsSpeed(st.level);
+  const speed = cs.reduce((n, o) => n + skillFactor(o.skills.craft || 1) * (1 + friendBonus(o, cs.map(x => x.id))), 0) * wsSpeed(st.level);
   const miss = missingInputs(world, ws.needs).map(([k]) => ITEMS[k].name.toLowerCase());
   const frac = Math.max(0, Math.min(1, st.progress || 0));
   const status = st.on === false ? "workshop paused" : miss.length ? `waiting for ${miss.join(" and ")}` : stateOf(c) !== "working" ? STATE_TEXT[stateOf(c)] : speed > 0 ? `next one in ${clock(((1 - frac) * ws.secs) / speed)}` : "";
@@ -1002,7 +1048,7 @@ function Workshops({ world, W, myId }) {
         const up = nextWorkshop(world, key);
         const crafters = cs.filter(c => c.job === "crafter" && c.station === key);
         const working = crafters.filter(c => stateOf(c) === "working");
-        const speed = working.reduce((n, c) => n + skillFactor(c.skills.craft || 1) * (c.buddy && chemistry(c, world.creatures[c.buddy]) > 0 ? 1.15 : 1), 0) * wsSpeed(lvl);
+        const speed = working.reduce((n, c) => n + skillFactor(c.skills.craft || 1) * (1 + friendBonus(c, working.map(x => x.id))), 0) * wsSpeed(lvl);
         const perItem = speed > 0 ? ws.secs / speed : null;
         const miss = missingInputs(world, ws.needs);
         const affordable = up && coins >= up.cost && hasGoods(world, up.goods);
@@ -1363,6 +1409,7 @@ function BuildingIcon({ kind }) {
       ctx.fillStyle = "#ffffff"; ctx.fillRect(7, 16, 9, 6);
       ctx.fillStyle = "#8a5a34"; ctx.fillRect(5, 28, 3, 6); ctx.fillRect(32, 28, 3, 6);
     } else if (kind === "dummy") { ctx.save(); ctx.scale(0.62, 0.62); drawDummy(ctx, 32, 42, 0, false, 0); ctx.restore(); }
+    else if (kind === "hatmaker") { ctx.save(); ctx.translate(20, 36); ctx.scale(0.42, 0.42); drawHatMaker(ctx, 0, 0, 0); ctx.restore(); }
     else if (kind === "stall") {
       ctx.fillStyle = "#8a5a34"; ctx.fillRect(8, 18, 24, 16);
       for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? "#ffffff" : "#e04848"; ctx.fillRect(6 + i * 7, 10, 7, 8); }

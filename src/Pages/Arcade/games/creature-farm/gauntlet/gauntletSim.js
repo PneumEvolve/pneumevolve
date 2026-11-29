@@ -1,3 +1,4 @@
+import { hatBonus } from "../hats";
 import { typeCounts } from "../eggs";
 import { mulberry } from "../minis/rng";
 // Gauntlet: a turn-based puzzle fight on a 5x5 board (Into the Breach style).
@@ -14,7 +15,7 @@ import { mulberry } from "../minis/rng";
 //
 // Your team is 3 of your real farm creatures (memberFromCreature): their main type decides their
 // attack, a hybrid also gets its second type's attack, purebreds hit harder, Fight level adds
-// health, golden adds 1 health, Care heals between fights, and buddies standing side by side
+// health, golden adds 1 health, Care heals between fights, and Friends standing side by side
 // push 1 further.
 //
 // A run is a chain of fights. Damage carries over; a creature that goes down is out for the run.
@@ -52,25 +53,25 @@ export const GOOP = {
 };
 
 // ── Your team from the farm ───────────────────────────────────────────────────
-// A farm creature as a Gauntlet fighter. teamCids: the other picks (so buddies can find each other).
+// A farm creature as a Gauntlet fighter. teamCids: the other picks (so friends can find each other).
 export function memberFromCreature(c, teamCids = []) {
   const tc = typeCounts(c);
   const fight = c.skills?.fight || 1, care = c.skills?.care || 1;
   const main = MOVE_OF[c.species] || "bash";
   const second = tc.length > 1 ? MOVE_OF[tc.find(t => t.type !== c.species)?.type] : null;
-  const maxHp = BASE_HP + Math.floor((fight - 1) / 2) + (c.traits?.rare ? 1 : 0);
+  const maxHp = BASE_HP + Math.floor((fight - 1) / 2) + (c.traits?.rare ? 1 : 0) + Math.floor(hatBonus(c, "gHp"));   // Hard Hat / Crown: +1
   return {
     id: c.id, kind: c.species, name: c.name, traits: c.traits || {}, fight,
     moves: second && second !== main ? [main, second] : [main],
     power: tc.length === 1 ? 1 : 0,                         // purebred power (main attack only)
     careHeal: Math.floor(care / 4),                         // heals this much after each fight
-    buddy: c.buddy && teamCids.includes(c.buddy) ? c.buddy : null,
+    friends: Object.keys(c.friends || {}).filter(id => c.friends[id] >= 2 && teamCids.includes(id)),   // Friends / Best friends on the team
     hp: maxHp, maxHp, bonusDmg: 0, down: false,
   };
 }
 // The built-in test team (no farm creatures).
 export function memberFromKind(kind, i) {
-  return { id: "m" + i, kind, name: kind[0].toUpperCase() + kind.slice(1), traits: {}, fight: 1, moves: [MOVE_OF[kind]], power: 0, careHeal: 0, buddy: null, hp: BASE_HP, maxHp: BASE_HP, bonusDmg: 0, down: false };
+  return { id: "m" + i, kind, name: kind[0].toUpperCase() + kind.slice(1), traits: {}, fight: 1, moves: [MOVE_OF[kind]], power: 0, careHeal: 0, friends: [], hp: BASE_HP, maxHp: BASE_HP, bonusDmg: 0, down: false };
 }
 
 // ── Fights ────────────────────────────────────────────────────────────────────
@@ -199,7 +200,7 @@ export function startFight(run, idx) {
   run.team.forEach((m, i) => {
     if (m.down) return;
     const [x, y] = F.me[i] || F.me[F.me.length - 1];
-    st.units.push({ id: m.id, side: "me", kind: m.kind, name: m.name, traits: m.traits, x, y, hp: m.hp, maxHp: m.maxHp, bonusDmg: m.bonusDmg, moves: m.moves, power: m.power || 0, buddy: m.buddy, slot: m.slot || 0, moved: false, acted: false });
+    st.units.push({ id: m.id, side: "me", kind: m.kind, name: m.name, traits: m.traits, x, y, hp: m.hp, maxHp: m.maxHp, bonusDmg: m.bonusDmg, moves: m.moves, power: m.power || 0, friends: m.friends || [], slot: m.slot || 0, moved: false, acted: false });
   });
   for (const [kind, x, y] of F.goop) addGoop(st, kind, x, y);
   if (run.team.length > 3) for (const [kind, x, y] of F.coopGoop || []) if (!unitAt(st, x, y)) addGoop(st, kind, x, y);
@@ -312,11 +313,10 @@ export function push(st, u, dir, n = 1) {
   }
 }
 
-// A buddy standing right next to you: your pushes go 1 further.
-function buddyNear(st, u) {
-  if (!u.buddy) return false;
-  const b = st.units.find(v => v.id === u.buddy && v.hp > 0);
-  return !!b && Math.abs(b.x - u.x) + Math.abs(b.y - u.y) === 1;
+// A Friend or Best friend standing right next to you: your pushes go 1 further.
+export function buddyNear(st, u) {
+  if (!u.friends?.length) return false;
+  return st.units.some(v => u.friends.includes(v.id) && v.hp > 0 && Math.abs(v.x - u.x) + Math.abs(v.y - u.y) === 1);
 }
 export const buddyBoost = (st, u) => (buddyNear(st, u) ? 1 : 0);
 

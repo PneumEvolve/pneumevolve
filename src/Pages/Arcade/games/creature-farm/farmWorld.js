@@ -11,12 +11,13 @@
 //   • Crops grow on real time (timestamps).
 //   • Visitors only arrive while someone is actually playing.
 //
-// The Ranch (creatures as workers: needs, skills, jobs, buddies, buildings,
+// The Ranch (creatures as workers: needs, skills, jobs, friends, buildings,
 // coins) lives in ranch.js.
 //
 // Randomness: actions carry `r` (a random number picked by whoever sent it),
 // and the reducer seeds a tiny PRNG from it — so both devices roll the same dice.
 
+import { HATS, hatOf, hatsMade } from "./hats";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
   ranchDefaults, ranchify, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
@@ -26,6 +27,7 @@ import {
   PEACE_SECS, PEACE_BOOST, DEFEND_FIRST,
 } from "./ranch";
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
+import { withTogether, partWays, forget, migrateBuddies, TEAM_SECS } from "./friends";
 import { ZONES, FIGHTERS, FOODS, PACK_MAX, FIGHTS_PER_TICK, newExpedition, advanceExpedition, applyFight, endExpedition, settle, postcardLine } from "./expeditions/expeditionSim";
 import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby } from "./eggs";
@@ -44,6 +46,7 @@ export const MAP = {
   trough: { x: 270, y: 470 },                     // feeding trough (creatures eat from it on their own)
   stall: { x: 60, y: 420 },                       // market stall (once built)
   dummy: { x: 505, y: 266 },                      // training dummy (once built): Defenders practice here
+  hatmaker: { x: 52, y: 318 },                    // the Hat Maker (once built)
   meadow: { x: 250, y: 96, w: 290, h: 46 },       // creatures without a pen spot wait here, under the trees
   workshops: {                                    // each appears once it's built
     kitchen: { x: 900, y: 185 },
@@ -285,6 +288,14 @@ function ensureRanch(w, a) {
 }
 
 // ── Rules ─────────────────────────────────────────────────────────────────────
+// A team that's been through fights together grows closer (friends.js). Returns the new world.
+function teamUp(w, ids, secs, a) {
+  const r = withTogether(w, [...new Set(ids)], secs);
+  let log = r.w.log;
+  for (const s of r.news) log = addLog(log, { ...a, by: null }, s, "catch");
+  return { ...r.w, log };
+}
+
 // ── Expeditions ──────────────────────────────────────────────────────────────
 // Every tick moves each expedition forward (fights, hauler trips) with a fixed
 // fight budget, so both players' copies match. Loot the hauler brings home lands
@@ -332,7 +343,9 @@ function mergeExp(w, a, ctx, list) {
     const why = e.ended.why === "beaten" ? "after a tough fight" : e.ended.why === "food" ? "when the food ran out" : "early";
     log = addLog(log, { ...a, by: e.by }, `welcomed the expedition home from ${ZONES[e.zone].name} ${why}: ${e.wins} fight${e.wins === 1 ? "" : "s"} won${e.home.eggs.length ? `, ${e.home.eggs.length} egg${e.home.eggs.length > 1 ? "s" : ""}` : ""}`, "catch");
   }
-  return { ...w, food, creatures, coins: Math.round(((w.coins || 0) + D.coins) * 100) / 100, eggs, nextId, log, postcards, expeditions: keep };
+  let out = { ...w, food, creatures, coins: Math.round(((w.coins || 0) + D.coins) * 100) / 100, eggs, nextId, log, postcards, expeditions: keep };
+  for (const e of list) if (e.ended && e.fights) out = teamUp(out, e.fighters, TEAM_SECS.expedition * e.fights, a);
+  return out;
 }
 function tickExpeditions(w, a) {
   const list = w.expeditions || [];
@@ -373,6 +386,7 @@ export function farmReducer(w0, a) {
     case "tick": {
       const real = clamp((a.t - w.simAt) / 1000, 0, CATCHUP_MAX);
       if (real < 0.2) return w;
+      w = migrateBuddies(w);                                   // old saves: buddy pairs become Best friends
       if ((w.expeditions || []).length) w = tickExpeditions(w, a);
       if (w.stampede && a.t - w.stampede.at > 15 * 60 * 1000) {    // a Stampede crew that never got sent home (closed tab)
         const creatures = { ...w.creatures };
@@ -412,6 +426,7 @@ export function farmReducer(w0, a) {
         workshops: Object.fromEntries(Object.entries(w.workshops || {}).map(([k, v]) => [k, { ...v }])),
         contracts: (w.contracts || []).map(c => ({ ...c })),
         hatcheries: (w.hatcheries || []).map(h => ({ ...h, egg: h.egg ? { ...h.egg } : null })),
+        bonds: { ...(w.bonds || {}) },
       };
       const report = simulateRanch(sim, dt, a.t, !live && dt > 120);
       nextId = Math.max(nextId || 1, sim.nextId || 1);                // hatching babies take ids too
@@ -436,6 +451,7 @@ export function farmReducer(w0, a) {
       }
 
       const ranchOut = {
+        bonds: sim.bonds,
         food: sim.food, trough: sim.trough, coins: Math.round(sim.coins * 100) / 100, simAt: a.t,
         market: Object.fromEntries(Object.entries(sim.market).map(([k, v]) => [k, Math.round(v * 1000) / 1000])),
         workshops: sim.workshops, contracts, contractAt, nextContract,
@@ -746,7 +762,7 @@ export function farmReducer(w0, a) {
       } else {
         log = addLog(log, a, `came back from the Gauntlet after ${fightsWon} win${fightsWon === 1 ? "" : "s"}${coins ? ` (+${coins} coins${medals ? `, ${medals} Medal${medals === 1 ? "" : "s"}` : ""})` : ""}`, "info");
       }
-      return { ...x, nextId, log };
+      return teamUp({ ...x, nextId, log }, w.gauntlet.cids, TEAM_SECS.gauntlet * Math.max(1, played), a);
     }
     // Medal Shop.
     case "medal_buy": {
@@ -801,21 +817,37 @@ export function farmReducer(w0, a) {
       return { ...w, creatures: { ...w.creatures, [c.id]: { ...c, plant: a.plant } } };
     }
 
-    // Pair two creatures as buddies (or clear a pairing with buddy: null).
-    case "set_buddy": {
+    // ── Hats (hats.js) ──
+    case "hat_make": {
+      const H = HATS[a.hat];
+      if (!by || !H || !w.buildings?.hatmaker) return w;
+      if (H.max && hatsMade(w, a.hat) >= H.max) return w;
+      if ((w.coins || 0) < H.coins || (w.medals || 0) < (H.medals || 0) || !hasGoods(w, H.needs)) return w;
+      const food = { ...w.food };
+      for (const [k, n] of Object.entries(H.needs)) food[k] -= n;
+      return { ...w, food, coins: Math.round((w.coins - H.coins) * 100) / 100, medals: (w.medals || 0) - (H.medals || 0), hats: { ...(w.hats || {}), [a.hat]: (w.hats?.[a.hat] || 0) + 1 },
+        log: addLog(w.log, a, a.hat === "crown" ? "made the Golden Crown!" : `made a ${H.name}`, "catch") };
+    }
+    // Put a hat on (from the wardrobe) or take it off (hat: null). The old hat goes back in the wardrobe.
+    case "hat_wear": {
       const c = w.creatures[a.cid];
-      if (!c || !by || !canManage(c, by)) return w;
-      const b = a.buddy ? w.creatures[a.buddy] : null;
-      if (a.buddy && (!b || b.id === c.id)) return w;
-      const creatures = { ...w.creatures };
-      const unlink = (id) => { const x = creatures[id]; if (x?.buddy) { const o = creatures[x.buddy]; if (o?.buddy === id) creatures[o.id] = { ...o, buddy: null }; creatures[id] = { ...creatures[id], buddy: null }; } };
-      unlink(c.id);
-      if (b) {
-        unlink(b.id);
-        creatures[c.id] = { ...creatures[c.id], buddy: b.id };
-        creatures[b.id] = { ...creatures[b.id], buddy: c.id };
-      }
-      return { ...w, creatures, log: addLog(w.log, a, b ? `made ${c.name} and ${b.name} buddies` : `split up ${c.name}'s buddy pair`, "info") };
+      if (!by || !c || !canManage(c, by) || c.grow != null) return w;
+      const old = hatOf(c), hat = a.hat || null;
+      if (hat === old) return w;
+      if (hat && (!HATS[hat] || (w.hats?.[hat] || 0) < 1)) return w;
+      const hats = { ...(w.hats || {}) };
+      if (hat) hats[hat] -= 1;
+      if (old) hats[old] = (hats[old] || 0) + 1;
+      const { hat: _drop, ...rest } = c.traits || {};
+      return { ...w, hats, creatures: { ...w.creatures, [c.id]: { ...c, traits: hat ? { ...rest, hat } : rest } },
+        log: addLog(w.log, a, hat ? `put the ${HATS[hat].name} on ${c.name}` : `took ${c.name}'s ${HATS[old].name} off`, "info") };
+    }
+
+    // Two creatures part ways: no longer friends, and they start over from nothing.
+    case "part_ways": {
+      const c = w.creatures[a.cid], o = w.creatures[a.other];
+      if (!by || !c || !o || !canManage(c, by) || !c.friends?.[o.id]) return w;
+      return { ...partWays(w, c.id, o.id), log: addLog(w.log, a, `helped ${c.name} and ${o.name} part ways`, "info") };
     }
 
     // Top up the feeding trough from storage (by hand — Feeders do this automatically).
@@ -1102,10 +1134,10 @@ export function farmReducer(w0, a) {
             log = addLog(log, a, `The neighbours say thank you: ${F.text}!`, "catch");
           }
         } else log = addLog(log, a, `couldn't hold the Barn this time (+${Math.round(Number(a.coins) || 0)} coins)`, "catch");
-        return { ...x, nextId, wilds: null, log };
+        return teamUp({ ...x, nextId, wilds: null, log }, w.wilds.squad, TEAM_SECS.wilds * 3, a);
       }
       log = addLog(log, a, a.won ? `came home from the Wilds victorious! (+${Math.round(Number(a.coins) || 0)} coins)` : `limped home from the Wilds (+${Math.round(Number(a.coins) || 0)} coins)`, "catch");
-      return { ...x, nextId, wilds: null, log };
+      return teamUp({ ...x, nextId, wilds: null, log }, w.wilds.squad, TEAM_SECS.wilds * (a.won ? 6 : 3), a);
     }
 
     // ── Pen spots ────────────────────────────────────────────────────────────
@@ -1256,9 +1288,9 @@ export function farmReducer(w0, a) {
       const price = rehomePrice(c);
       const creatures = { ...w.creatures };
       delete creatures[c.id];
-      for (const o of Object.values(creatures)) if (o.buddy === c.id) creatures[o.id] = { ...o, buddy: null };
+      const keptHat = hatOf(c);                                   // its hat stays on the farm
       return {
-        ...w, creatures, coins: Math.round((w.coins + price) * 100) / 100,
+        ...forget({ ...w, creatures, hats: keptHat ? { ...(w.hats || {}), [keptHat]: (w.hats?.[keptHat] || 0) + 1 } : w.hats }, c.id), coins: Math.round((w.coins + price) * 100) / 100,
         log: addLog(w.log, a, `found ${c.name} the ${c.traits.rare ? "golden " : ""}${SPECIES[c.species].name} a happy new home (+${price} coins)`, "catch"),
       };
     }

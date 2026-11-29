@@ -17,6 +17,8 @@
 // home tired). If the whole squad is knocked out, the trip ends early and you
 // keep what you found.
 
+import { hatBonus, hatOf } from "../hats";
+import { friendBonus } from "../friends";
 import { SPECIES } from "../species";
 
 // ── Tuning ────────────────────────────────────────────────────────────────────
@@ -207,18 +209,28 @@ export function makeUnit(st, c, slot) {
   const lvl = c.skills?.fight || 1;
   const gold = c.traits?.rare ? 1.2 : 1;
   const tired = (c.energy ?? 100) < 30 ? 0.75 : 1;              // tired creatures start a little worn out
-  const maxHp = Math.round(R.hp * (1 + 0.12 * (lvl - 1)) * (P.hp || 1) * gold);
+  const maxHp = Math.round(R.hp * (1 + 0.12 * (lvl - 1)) * (P.hp || 1) * gold * (1 + hatBonus(c, "hp")));
   return {
     id: `u${st.nextId++}`, cid: c.id, slot, side: 0, name: c.name, species: c.species,
     hue: c.traits?.hue ?? SPECIES[c.species]?.hue ?? 0, size: c.traits?.size || 1, rare: !!c.traits?.rare, personality: c.traits?.personality,
-    lvl, role: R.role, ab: R.ab, abs: movesFor(c).filter(m => m.open).map(m => ({ k: m.k, t: 0, auto: false })), healer: !!R.healer, regen: R.regen || 0,
+    lvl, role: R.role, ab: R.ab, abs: movesFor(c).filter(m => m.open).map(m => ({ k: m.k, t: 0, auto: false })), healer: !!R.healer, regen: (R.regen || 0) + hatBonus(c, "regen"),
+    hat: hatOf(c), abCd: hatBonus(c, "abCd"),
     maxHp, hp: Math.round(maxHp * tired),
-    dmg: R.dmg * (1 + 0.1 * (lvl - 1)) * (P.dmg || 1) * gold,
-    range: R.range * (R.range > 100 ? (P.range || 1) : 1), spd: R.spd * (P.spd || 1), cd: R.cd * (P.cd || 1), armor: R.armor,
+    dmg: R.dmg * (1 + 0.1 * (lvl - 1)) * (P.dmg || 1) * gold * (1 + hatBonus(c, "dmg") + (R.healer ? hatBonus(c, "heal") : 0)),
+    range: R.range * (R.range > 100 ? (P.range || 1) : 1), spd: R.spd * (P.spd || 1) * (1 + hatBonus(c, "spd")), cd: (R.cd * (P.cd || 1)) / (1 + hatBonus(c, "spd") * 0.5), armor: R.armor,
     luck: P.luck || 1,
     x: 0, y: 0, face: 1, atkT: 0, feedT: 0, ko: false, order: null, tgt: null,
     st: {}, xp: 0,
   };
+}
+
+// Friends on the same squad hit and heal harder (friends.js: Pal +5%, Friend +10%, Best friend +20%).
+export function friendUp(st, creatures) {
+  const cids = st.squad.map(u => u.cid);
+  for (const u of st.squad) {
+    const b = friendBonus(creatures?.[u.cid], cids.filter(id => id !== u.cid));
+    if (b) { u.dmg *= 1 + b; u.friendB = b; }
+  }
 }
 
 // ── Intents (from either player) ──────────────────────────────────────────────
@@ -318,6 +330,7 @@ function setOff(st, ctx) {
   }
   if (st.mode === "defend") for (const g of guardsFor(st, ctx.world, ctx.users)) st.squad.push(makeUnit(st, g.c, g.slot));
   if (!st.squad.length) return false;
+  friendUp(st, ctx.world?.creatures);
   if (st.mode === "defend") {
     st.base = { id: "barn", isBase: true, side: 0, x: 80, y: 270, hp: BARN_HP, maxHp: BARN_HP, armor: 2, st: {} };
     st.towers = TOWER_SPOTS.slice(0, st.lanterns || 0).map((p, i) => ({ id: `t${i}`, ...p, cd: i * 0.3 }));
@@ -637,7 +650,7 @@ export function cast(st, u, n = 0) {
       fx(st, { k: "zap", x: e.x + (rand(st) - 0.5) * 30, y: 60, x2: e.x, y2: e.y - 14 });
     }
   }
-  slot.t = AB.cd;
+  slot.t = AB.cd * (1 - (u.abCd || 0));                                // hats (Propeller Beanie…) bring moves back sooner
   fx(st, { k: "label", x: u.x, y: u.y - 58, text: AB.name });
   return true;
 }

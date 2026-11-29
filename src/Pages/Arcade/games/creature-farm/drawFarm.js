@@ -8,6 +8,7 @@
 // Each creature is drawn at (x, y) = the spot under its feet.
 
 import { SPECIES, CROPS } from "./species";
+import { drawHat } from "./hats";
 import { MAP, WORLD_W, WORLD_H, PLOT_COUNT, plotRect, growth, worldWidth, plotCost, hutchSpots, worldHeight, penRect } from "./farmWorld";
 import { WORKSHOPS, ITEMS, STORE_ITEMS, troughCap, missingInputs, housedCount, penSlots, penCost } from "./ranch";
 import { sceneryCanvas } from "./drawScenery";
@@ -212,6 +213,8 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
     ctx.strokeStyle = "#1b1530"; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(eyeX - 8, eyeY - 6); ctx.lineTo(eyeX - 3, eyeY - 4); ctx.moveTo(eyeX + 6, eyeY - 6); ctx.lineTo(eyeX + 1, eyeY - 4); ctx.stroke();
   }
+  // its hat (hats.js), on top of the head
+  if (traits.hat) drawHat(ctx, traits.hat, -bh + 1.5, 1);
 
   ctx.restore();
 
@@ -259,7 +262,7 @@ export function drawCreatureFast(ctx, x, y, species, traits, opts = {}) {
   else if (animatesIdle(sp)) { frame = Math.floor(((t * 5) / TAU) * 4) % 4; ph = (frame / 4) * TAU + 0.6; }
   else frame = 0;
   if (!moving) blink = Math.sin(t * 1.3 + (traits.hue || 0)) > 0.985;
-  const key = `${species}|${traits.hue}|${traits.rare ? 1 : 0}|${traits.personality || ""}|${traits.look ? JSON.stringify(traits.look) : ""}|${k}|${moving ? "m" : "i"}${frame}|${blink ? "b" : ""}|${opts.sleepy ? "z" : ""}`;
+  const key = `${species}|${traits.hue}|${traits.rare ? 1 : 0}|${traits.personality || ""}|${traits.hat || ""}|${traits.look ? JSON.stringify(traits.look) : ""}|${k}|${moving ? "m" : "i"}${frame}|${blink ? "b" : ""}|${opts.sleepy ? "z" : ""}`;
   let spr = SPRITES.get(key);
   if (!spr) {
     if (SPRITES.size >= SPRITE_MAX) SPRITES.clear();
@@ -369,6 +372,7 @@ export function drawMap(ctx, world, now, t) {
   drawCrate(ctx, world, t);
   drawTrough(ctx, world, t);
   if (world.buildings?.stall && MAP.stall) drawStall(ctx, MAP.stall.x, MAP.stall.y, t);
+  if (world.buildings?.hatmaker && MAP.hatmaker) drawHatMaker(ctx, MAP.hatmaker.x, MAP.hatmaker.y, t);
   if (world.buildings?.dummy && MAP.dummy) drawDummy(ctx, MAP.dummy.x, MAP.dummy.y, t, Object.values(world.creatures || {}).some(c => c.job === "defender" && c.housed && !c.away && !c.resting), world.buildings.dummy);
 
   // workshops (once built)
@@ -521,6 +525,24 @@ function drawTrough(ctx, world, t) {
 }
 
 // Training Dummy: a straw sack on a post with a target face. It wobbles while someone's practising.
+// The Hat Maker: a little shop with a big top hat on the roof (feet of the building at x, y).
+export function drawHatMaker(ctx, x, y, t = 0) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = "rgba(0,0,0,0.18)"; ctx.beginPath(); ctx.ellipse(0, 2, 34, 7, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = "#3a2418"; ctx.lineJoin = "round";
+  ctx.fillStyle = "#f2d9b0"; ctx.beginPath(); ctx.rect(-26, -34, 52, 34); ctx.fill(); ctx.stroke();          // walls
+  ctx.fillStyle = "#8a4bd0"; ctx.beginPath(); ctx.moveTo(-32, -32); ctx.lineTo(0, -54); ctx.lineTo(32, -32); ctx.closePath(); ctx.fill(); ctx.stroke();   // roof
+  ctx.fillStyle = "#6a3418"; ctx.beginPath(); ctx.rect(-7, -20, 14, 20); ctx.fill(); ctx.stroke();          // door
+  ctx.fillStyle = "#9fe0ff"; ctx.beginPath(); ctx.rect(-21, -26, 10, 9); ctx.rect(11, -26, 10, 9); ctx.fill(); ctx.stroke();
+  // the big hat on the roof, bobbing a little
+  const bob = Math.sin(t * 2) * 1.2;
+  ctx.translate(0, -58 + bob);
+  ctx.fillStyle = "#2a2440"; ctx.beginPath(); ctx.ellipse(0, 0, 16, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.rect(-10, -18, 20, 18); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#ff5a8a"; ctx.fillRect(-10, -6, 20, 4);
+  ctx.restore();
+}
+
 export function drawDummy(ctx, x, y, t, busy, lvl = 1) {
   ctx.save();
   ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.beginPath(); ctx.ellipse(x, y + 22, 26, 6, 0, 0, TAU); ctx.fill();
