@@ -37,7 +37,7 @@ import {
   ITEMS, ITEM_KEYS, ITEM_GROUPS, PRODUCT_OF, WORKSHOPS, nextWorkshop, wsSpeed, skillFactor, hasGoods,
   priceOf, buyPriceOf, canBuy, fmtCoins, makesGoods, PRODUCE_SECS, CONTRACT_MAX, missingInputs, usable, FOOD_RESERVE,
   forecast, jobRate, farmhandShare, PRODUCE_HAPPY, STOP_HAPPY, STOP_HUNGER,
-  inMeadow, housedCount, penSlots, penCost, rehomePrice,
+  inMeadow, housedCount, penSlots, penCost, rehomePrice, homeSpots, hotelRooms,
 } from "./ranch";
 
 // Manager mode panel width (the farm view uses the rest of the screen).
@@ -119,10 +119,10 @@ export function alertsFor(w, now = Date.now()) {
   if (full.length) out.push({ level: "warn", text: `${full.map(k => ITEMS[k].name).slice(0, 3).join(", ")}${full.length > 3 ? ` and ${full.length - 3} more` : ""} ${full.length > 1 ? "are" : "is"} full${w.buildings?.stall ? " (the stall sells the extra)" : " — extra gets wasted"}`, tab: "storage" });
   for (const ct of w.contracts || []) if (ct.until - now < 2 * 3600e3) out.push({ level: "warn", text: `Contract for ${ct.n} ${ITEMS[ct.item].name.toLowerCase()} ends in ${timeLeft(ct.until - now)} (${ct.got}/${ct.n})`, tab: "market" });
   const meadow = by("meadow"), hungryOut = meadow.filter(c => c.hunger < 30);
-  const freeSpots = penSlots(w) - housedCount(w);
+  const freeSpots = homeSpots(w) - housedCount(w);
   if (hungryOut.length) out.push({ level: "bad", text: `${names(hungryOut)} ${hungryOut.length > 1 ? "are" : "is"} going hungry in the meadow — feed by hand, give a pen spot, or find a new home`, tab: "creatures" });
   if (meadow.length && freeSpots > 0) out.push({ level: "warn", text: `You have ${freeSpots} free pen spot${freeSpots > 1 ? "s" : ""} and ${meadow.length} waiting in the meadow`, tab: "creatures" });
-  else if (meadow.length) out.push({ level: "info", text: `${meadow.length} waiting in the meadow for a pen spot (pen ${housedCount(w)}/${penSlots(w)})`, tab: "buildings" });
+  else if (meadow.length) out.push({ level: "info", text: `${meadow.length} waiting in the meadow for a pen spot (spots ${housedCount(w)}/${homeSpots(w)})`, tab: "buildings" });
   if (idle.length) out.push({ level: "info", text: `${names(idle)} ${idle.length > 1 ? "have" : "has"} no job`, tab: "creatures" });
   const napping = cs.filter(c => stateOf(c) === "resting").length, workersN = cs.filter(c => c.job).length;
   if (workersN >= 4 && napping / workersN >= 0.3 && (w.buildings.beds || 0) < 3) out.push({ level: "info", text: `${napping} of your workers are napping. Comfy Beds help them recharge faster`, tab: "buildings" });
@@ -163,7 +163,7 @@ function Overview({ world, now, alerts, setTab, reportKey }) {
       <Card>
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
           <Stat label="creatures" value={cs.length} />
-          <Stat label="pen spots used" value={`${housedCount(world)}/${penSlots(world)}`} color={housedCount(world) >= penSlots(world) ? "#ffcf8a" : C.text} />
+          <Stat label={hotelRooms(world) ? "spots used (pen + hotel)" : "pen spots used"} value={`${housedCount(world)}/${homeSpots(world)}`} color={housedCount(world) >= homeSpots(world) ? "#ffcf8a" : C.text} />
           <Stat label="working" value={count("working")} color={C.good} />
           <Stat label="resting" value={count("resting")} />
           <Stat label="making goods" value={makers} color={makers ? "#ffc4e6" : C.dim} />
@@ -563,12 +563,12 @@ function FriendsTab({ c, world, W, can }) {
 // Pen spot + "Find a new home" for one creature.
 function Housing({ c, world, W, mine, myId }) {
   const [confirm, setConfirm] = useState(false);
-  const full = housedCount(world) >= penSlots(world);
+  const full = housedCount(world) >= homeSpots(world);
   const starter = Object.values(world.starters || {}).includes(c.id);
   const price = rehomePrice(c);
   return (
     <div>
-      <div style={sub}>Pen spot <span style={{ color: C.faint }}>({housedCount(world)}/{penSlots(world)} used)</span></div>
+      <div style={sub}>Pen spot <span style={{ color: C.faint }}>({housedCount(world)}/{homeSpots(world)} used{hotelRooms(world) ? `, ${hotelRooms(world)} at the Hotel` : ""})</span></div>
       {c.housed ? (
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
           <span style={{ fontSize: 12, color: C.good, flex: 1 }}>Has a spot: eats from the trough, rests, works and makes goods.</span>
@@ -1258,7 +1258,7 @@ function Pen({ world, W }) {
           ctx.fillStyle = "#3a2516"; ctx.beginPath(); ctx.arc(20, 28, 6, Math.PI, Math.PI * 2); ctx.lineTo(26, 34); ctx.lineTo(14, 34); ctx.closePath(); ctx.fill();
         }} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 900 }}>Pen spots <span style={{ color: C.dim, fontSize: 12 }}>{used}/{slots} used{waiting ? ` · ${waiting} waiting in the meadow` : ""}</span></div>
+          <div style={{ fontWeight: 900 }}>Pen spots <span style={{ color: C.dim, fontSize: 12 }}>{used}/{slots + hotelRooms(world)} used{hotelRooms(world) ? ` (${slots} hutches + ${hotelRooms(world)} Hotel rooms)` : ""}{waiting ? ` · ${waiting} waiting in the meadow` : ""}</span></div>
           <div style={{ fontSize: 12, color: C.dim }}>Only creatures with a spot eat from the trough, rest, work, get groomed and make goods. Shared by both players.</div>
         </div>
         <button disabled={!W.canAct || coins < next} onClick={() => W.dispatch({ type: "buy_pen" })} style={btn(coins >= next, { opacity: coins >= next ? 1 : 0.5, display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" })}>

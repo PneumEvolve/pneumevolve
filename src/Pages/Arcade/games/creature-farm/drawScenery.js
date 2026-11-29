@@ -137,7 +137,7 @@ function paintScenery(ctx, WW) {
   const decor = [
     ["bush", 300, 330], ["bush", 248, 150], ["rocks", 302, 392],
     ["mushrooms", 255, 410], ["rocks", 980, 395], ["bush", 650, 150], ["bush", 990, 120],
-    ["mushrooms", 20, 590], ["bush", 300, 592], ["bush", 800, 560], ["rocks", 1230, 590], ["log", 205, 590],
+    ["mushrooms", 20, 590], ["bush", 300, 592], ["bush", 800, 560], ["rocks", 1230, 590], ["log", 40, 590],
   ];
   for (const [kind, x, y] of decor) {
     if (!free(x, y, bl) && kind !== "bush") continue;

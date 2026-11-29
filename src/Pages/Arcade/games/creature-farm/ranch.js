@@ -284,7 +284,19 @@ export function ranchify(c, rng) {
 // still getting hungry and sad, until they get a spot or are fed by hand.
 export const inMeadow = (c) => !c.housed && !c.follow && !c.away;
 export const housedCount = (w) => Object.values(w.creatures || {}).filter(c => c.housed).length;
-export const penSlots = (w) => w.penSlots || PEN_START;
+export const penSlots = (w) => w.penSlots || PEN_START;          // hutches in the pen (what you've built; sets the price of the next one)
+// The Creature Hotel has its own 8 rooms. They work like pen spots, but they're
+// not hutches in the pen, so they never push up the price of the next hutch.
+export const HOTEL_ROOMS = 8;
+export const hotelRooms = (w) => ((w.projects?.done || []).includes("hotel") ? HOTEL_ROOMS : 0);
+export const homeSpots = (w) => penSlots(w) + hotelRooms(w);      // everywhere a creature can live
+// Who's staying at the Hotel (just for where they hang out): the newest
+// creatures once the pen's hutches are full.
+export function hotelGuests(w) {
+  const rooms = hotelRooms(w); if (!rooms) return new Set();
+  const housed = Object.values(w.creatures || {}).filter(c => c.housed).sort((a, b) => (parseInt(String(a.id).replace(/\D/g, ""), 10) || 0) - (parseInt(String(b.id).replace(/\D/g, ""), 10) || 0));
+  return new Set(housed.slice(penSlots(w), penSlots(w) + rooms).map(c => c.id));
+}
 // Price of pen spot number n: steep at first (20, 27, 36 … 163 for spot 12), then a
 // gentler 12% a spot so the pen can keep growing (spot 20 ≈ 400, 30 ≈ 1250, 40 ≈ 3900).
 export const penCost = (n) => (n <= 12 ? Math.round(20 * Math.pow(1.35, n - PEN_START - 1)) : Math.round(163 * Math.pow(1.12, n - 12)));
@@ -634,7 +646,7 @@ export function applyRules(w) {
   const cs = Object.values(w.creatures);
   // pen spots
   const saved = (w.hatcheries || []).filter(h => h.egg).length;          // spots kept for babies on the way
-  let free = penSlots(w) - housedCount(w) - saved;
+  let free = homeSpots(w) - housedCount(w) - saved;
   if (free > 0) {
     const waiting = cs.filter(c => !c.housed && !c.away && on(c, "autoHouse"))
       .sort((a, b) => (b.grow != null) - (a.grow != null) || a.hunger - b.hunger);
@@ -702,7 +714,7 @@ export function stepHatcheries(w, dt, tMs, rep) {
       owner: e.by, bond: { [e.by]: 60 }, follow: null, born: tMs, petAt: 0,
       hunger: 70, happy: 85, energy: 100, job: null, friends: {}, resting: false,
       skills: settleSkills(b, care), xp: {}, grow: 0, parents: e.a ? [e.a, e.b] : null, rarity: e.rarity, wild: !!e.wild,
-      housed: housedCount(w) < penSlots(w),
+      housed: housedCount(w) < homeSpots(w),
     };
     w.creatures[id] = baby;
     w.dex = { ...(w.dex || {}), [comboKey(b.genes)]: ((w.dex || {})[comboKey(b.genes)] || 0) + 1 };

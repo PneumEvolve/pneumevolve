@@ -26,7 +26,7 @@ export const PROJECTS = [
     id: "hotel", name: "Creature Hotel",
     desc: "A cozy little hotel next to the pen, with blankets on every bed.",
     needs: { coins: 800, brick: 10, blanket: 6, ribbons: 5 },
-    reward: "8 more pen spots, free.",
+    reward: "8 Hotel rooms, free: they work like pen spots, but don't make the next hutch cost more.",
   },
   {
     id: "lighthouse", name: "The Lighthouse",

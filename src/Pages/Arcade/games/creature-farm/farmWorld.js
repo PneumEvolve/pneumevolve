@@ -26,7 +26,7 @@ import {
   ranchDefaults, ranchify, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
   ITEMS, SKILLS, WORKSHOPS, BUILDINGS, nextWorkshop, hasGoods, capFor, priceOf, buyPriceOf, canBuy, sellNow, finishCrafts,
   makeContract, giveToContract, CONTRACT_MAX, CONTRACT_GAP, HAND_CRAFT, fmtCoins, missingInputs,
-  housedCount, penSlots, penCost, rehomePrice, PEN_START, addSkillXp, store,
+  housedCount, penSlots, homeSpots, penCost, rehomePrice, PEN_START, addSkillXp, store,
   PEACE_SECS, PEACE_BOOST, DEFEND_FIRST,
 } from "./ranch";
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
@@ -198,7 +198,13 @@ export function penPos(c, tSec) {
 //   foragers roam the forest edge, farmhands work the field, feeders shuttle
 //   between the food crate and the trough, groomers bustle around the pen,
 //   tired creatures nap by the house, everyone else hangs out in the pen.
-export function workerPos(c, tSec, state, plotCount = PLOT_COUNT) {
+// Hotel guests potter about on the Hotel's front lawn.
+export function hotelPos(c, tSec) {
+  const n = parseInt(String(c.id).replace(/\D/g, ""), 10) || 1, ph = n * 1.7, h = MAP.projects.hotel;
+  const col = n % 4, row = Math.floor(n / 4) % 2;
+  return { x: h.x + 56 + col * 24 + Math.sin(tSec * 0.3 + ph) * 6, y: h.y - 14 + row * 24 + Math.cos(tSec * 0.25 + ph) * 3, face: Math.cos(tSec * 0.3 + ph) >= 0 ? 1 : -1 };
+}
+export function workerPos(c, tSec, state, plotCount = PLOT_COUNT, guest = false) {
   const n = parseInt(String(c.id).replace(/\D/g, ""), 10) || 1;
   const ph = n * 1.7;
   if (state === "meadow") {                        // waiting for a pen spot: mooching about under the trees
@@ -251,7 +257,7 @@ export function workerPos(c, tSec, state, plotCount = PLOT_COUNT) {
     const h = MAP.house;
     return { x: h.x + 14 + ((n * 37) % (h.w - 10)), y: h.y + h.h + 26 + ((n * 13) % 14), face: n % 2 ? 1 : -1, moving: false };
   }
-  return { ...penPos(c, tSec), moving: false };
+  return { ...(guest ? hotelPos(c, tSec) : penPos(c, tSec)), moving: false };
 }
 
 function makeVisitor(species, rng, n, near, w) {
@@ -285,7 +291,14 @@ export function initFarm() {
 // A new creature joins: ranch fields, and a pen spot if one is free (otherwise it waits in the meadow).
 function arrive(w, c, a) {
   const saved = (w.hatcheries || []).filter(h => h.egg).length;          // babies on the way keep their spots
-  return { ...ranchify(c, rngFrom(((Number(a.r) || 0.5) * 7.31) % 1)), housed: housedCount(w) + saved < penSlots(w) };
+  return { ...ranchify(c, rngFrom(((Number(a.r) || 0.5) * 7.31) % 1)), housed: housedCount(w) + saved < homeSpots(w) };
+}
+
+// Farms that finished the Hotel before it had its own rooms got 8 extra hutches
+// in the pen instead (which made the next hutch pricey). Hand those back once.
+function fixHotel(w) {
+  if (w.hotelV || !(w.projects?.done || []).includes("hotel")) return w;
+  return { ...w, hotelV: 1, penSlots: Math.max(PEN_START, (w.penSlots || PEN_START) - 8) };
 }
 
 // Old saves (before the Ranch, or before Phase 2) get the new fields filled in.
@@ -312,7 +325,7 @@ function ensureRanch(w, a) {
 function finishProject(w, p, a) {
   let x = { ...w, projects: { done: [...(w.projects?.done || []), p.id], given: {} } };
   let log = addLog(w.log, a, `${a.by ? "finished" : "The farm finished"} the ${p.name}! ${p.reward}`, "catch");
-  if (p.id === "hotel") x.penSlots = (w.penSlots || 0) + 8;
+  if (p.id === "hotel") x.hotelV = 1;                                     // its 8 rooms come from hotelRooms (ranch.js), not extra hutches
   if (p.id === "tower") {
     x.unlocks = { ...(w.unlocks || {}), snowpuff: true };
     const rng = rngFrom(((Number(a.r) || 0.5) * 3.7 + 0.21) % 1);
@@ -408,7 +421,7 @@ function withExp(w, a, fn) {
 // Every action goes through here: the farm's rules, then XP (and perks) for the
 // player who did it, if it actually happened (farmer.js).
 export function farmReducer(w0, a) {
-  const w = ensureRanch(w0, a);
+  const w = fixHotel(ensureRanch(w0, a));
   const out = farmRules(w, a);
   if (out === w || a.by == null || a.type === "tick") return out;
   return rewardFarmer(w, out, a);
@@ -441,7 +454,7 @@ function rewardFarmer(w, out, a) {
 }
 
 function farmRules(w0, a) {
-  let w = ensureRanch(w0, a);
+  let w = fixHotel(ensureRanch(w0, a));
   // Sticker Book: any mix on the farm that isn't in the book yet becomes a sticker
   if (a.type === "tick") {
     const x = { ...w }, got = collectStickers(x, a.t);
@@ -1251,7 +1264,7 @@ function farmRules(w0, a) {
       if (!c || !by || !canManage(c, by)) return w;
       const want = a.on !== false;
       if (!!c.housed === want) return w;
-      if (want && housedCount(w) >= penSlots(w)) return w;
+      if (want && housedCount(w) >= homeSpots(w)) return w;
       return {
         ...w, creatures: { ...w.creatures, [c.id]: { ...c, housed: want, resting: false } },
         log: addLog(w.log, a, want ? `gave ${c.name} a pen spot` : `moved ${c.name} out to the meadow`, "info"),

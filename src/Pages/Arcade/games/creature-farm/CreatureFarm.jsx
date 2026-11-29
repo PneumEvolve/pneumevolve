@@ -35,7 +35,7 @@ import {
   WORLD_W, VIEW_W, WORLD_H, MAP, REACH, DAY_LEN, PLOT_COUNT, FOLLOW_BOND, FEED_BELOW,
   initFarm, farmReducer, plotRect, growth, visitorPos, penPos, workerPos, worldWidth, plotCost, hutchSpots, worldHeight,
 } from "./farmWorld";
-import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, ITEMS, missingInputs, penSlots, penCost, canManage } from "./ranch";
+import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, ITEMS, missingInputs, penSlots, penCost, canManage, homeSpots, hotelGuests } from "./ranch";
 import RanchPanel, { alertsFor, MANAGER_PANEL_W } from "./RanchPanel";
 import {
   drawCreature, drawCreatureFast, drawFarmer, drawMap, drawBar,
@@ -427,6 +427,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       if (partnerHere && L.partnerId) people[L.partnerId] = partner;
       const cache = {};
       const drawables = [];
+      const guests = hotelGuests(world);                          // staying at the Creature Hotel
 
       for (const c of Object.values(world.creatures)) {
         if (c.away) continue;                                     // out in the Wilds
@@ -442,7 +443,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
           pos = { x: f.x, y: f.y, face: f.face, moving: f.moving };
         } else {
           delete followRef.current[c.id];
-          pos = workerPos(c, tSec, stateOf(c), world.plots.length);
+          pos = workerPos(c, tSec, stateOf(c), world.plots.length, guests.has(c.id));
         }
         cache[c.id] = pos;
         drawables.push({ y: pos.y, kind: "creature", c, pos });
@@ -854,7 +855,7 @@ function promptFor(t, world, now, seed, offering) {
     if (!v) return null;
     const sp = SPECIES[v.species];
     const has = (world.food[sp.food] || 0) > 0;
-    const full = Object.values(world.creatures).filter(c => c.housed).length >= Math.max(4, world.penSlots || 4);
+    const full = Object.values(world.creatures).filter(c => c.housed).length >= homeSpots(world);
     const warn = full ? " · pens are full, it'll wait in the meadow" : "";
     if (offering) return `Befriending… ${Math.floor(v.trust)}%${warn}`;
     return `Hold to befriend · loves ${CROPS[sp.food].name}${has ? "" : " (you have none, slower)"}${warn}`;

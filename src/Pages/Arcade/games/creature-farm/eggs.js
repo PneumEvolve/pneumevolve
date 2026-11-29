@@ -269,7 +269,7 @@ export function seededRng(str) {
 export function roomForBaby(w) {
   const housed = Object.values(w.creatures || {}).filter(c => c.housed).length;
   const coming = (w.hatcheries || []).filter(h => h.egg).length;
-  return housed + coming < Math.max(4, w.penSlots || 4);
+  return housed + coming < Math.max(4, w.penSlots || 4) + ((w.projects?.done || []).includes("hotel") ? 8 : 0);   // + the Hotel's rooms
 }
 
 // ── Type talents: what each type is good at on the farm ──────────────────────
