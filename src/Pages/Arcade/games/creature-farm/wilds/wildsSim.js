@@ -48,7 +48,7 @@ export const ROLES = {
   fluffwing: { role: "Skirmisher", hp: 176, dmg: 8, range: 165, spd: 100, cd: 0.7, armor: 0, ab: "gust" },
   glowmoth:  { role: "Support",  hp: 187,  dmg: 7,  range: 170, spd: 72,  cd: 1.0, armor: 0, ab: "glow" },
   zapling:   { role: "Caster",   hp: 165,  dmg: 10, range: 180, spd: 78,  cd: 1.3, armor: 0, ab: "chain" },
-  snowpuff:  { role: "Controller", hp: 198, dmg: 8,  range: 150, spd: 76,  cd: 1.15, armor: 1, ab: "chill" },
+  snowpuff:  { role: "Guardian", hp: 330, dmg: 10, range: 40,  spd: 68,  cd: 1.0, armor: 4, ab: "iceshell", regen: 1.5 },
 };
 // Every type has 4 moves. ai = when "auto" fires it: near2 (2+ enemies close), any
 // (an enemy around), hurt (an ally under 55%), ko (someone knocked out or hurt), fight (any time).
@@ -89,9 +89,9 @@ export const ABILITIES = {
   overcharge:{ name: "Overcharge",  cd: 16, ai: "any",   desc: "Hits 80% harder for 6s." },
   storm:   { name: "Thunderstorm",  cd: 26, ai: "near2", desc: "8 lightning bolts strike random enemies and stun them." },
   // Snowpuff
+  iceshell:{ name: "Ice Shell",     cd: 12, ai: "near2", desc: "Pulls nearby enemies onto itself, freezes over (takes 60% less damage for 5s) and heals itself 15%." },
+  snowmelt:{ name: "Snowmelt",      cd: 12, ai: "hurt",  desc: "Melting snow heals the whole squad 25%, wherever they are, and puts out burns." },
   chill:   { name: "Frost Breath",  cd: 10, ai: "any",   desc: "Freezes enemies around its target in place for 2s." },
-  flurry:  { name: "Snow Flurry",   cd: 9,  ai: "any",   desc: "Snowballs hit up to 4 enemies and daze them for a moment." },
-  frostward:{ name: "Frost Armor",  cd: 18, ai: "near2", desc: "Coats the whole squad in ice: 40% less damage for 4s." },
   blizzard:{ name: "Blizzard",      cd: 26, ai: "near2", desc: "Every enemy is frozen for 2.5s, hurt, and weakened (-30% damage) for 4s." },
 };
 // Each type's moves in the order they unlock.
@@ -103,7 +103,7 @@ export const TYPE_MOVES = {
   fluffwing: ["gust", "volley", "tailwind", "cyclone"],
   glowmoth: ["glow", "dazzle", "moon", "starfall"],
   zapling: ["chain", "static", "overcharge", "storm"],
-  snowpuff: ["chill", "flurry", "frostward", "blizzard"],
+  snowpuff: ["iceshell", "snowmelt", "chill", "blizzard"],
 };
 // Move slots open at these Fight levels.
 export const SLOT_UNLOCK = [1, 3, 5, 8];
@@ -542,15 +542,14 @@ export function cast(st, u, n = 0) {
     if (!tgt) return false;
     for (const e of foes) if (dist(e, tgt) < 90) { e.st.root = Math.max(e.st.root || 0, e.kind === "boss" ? 0.8 : 2); damage(st, e, 20 * power, u); }
     fx(st, { k: "ring", x: tgt.x, y: tgt.y, r: 90, col: "#bfefff" });
-  } else if (ab === "flurry") {
-    if (!foes.length) return false;
-    for (const e of [...foes].sort((a, b) => dist(a, u) - dist(b, u)).slice(0, 4)) {
-      damage(st, e, 30 * power, u); e.st.stun = Math.max(e.st.stun || 0, e.kind === "boss" ? 0.2 : 0.5);
-      fx(st, { k: "shot", x: u.x, y: u.y - 18, x2: e.x, y2: e.y - 14, col: "#ffffff" });
-    }
-  } else if (ab === "frostward") {
-    for (const a of allies) a.st.shield = Math.max(a.st.shield || 0, 4);
-    fx(st, { k: "ring", x: u.x, y: u.y, r: 240, col: "#bfefff" });
+  } else if (ab === "iceshell") {
+    u.st.shield = Math.max(u.st.shield || 0, 5);
+    heal(st, u, u.maxHp * 0.15);
+    for (const e of foes) if (dist(e, u) < 200) { e.st.taunt = 5; e.st.tauntBy = u.id; }
+    fx(st, { k: "ring", x: u.x, y: u.y, r: 200, col: "#bfefff" });
+  } else if (ab === "snowmelt") {
+    for (const a of allies) { heal(st, a, a.maxHp * 0.25 * Math.min(1.6, power)); a.st.burn = 0; }
+    fx(st, { k: "ring", x: u.x, y: u.y, r: 300, col: "#e8fbff" });
   } else if (ab === "blizzard") {
     if (!foes.length) return false;
     for (const e of foes) { e.st.root = Math.max(e.st.root || 0, e.kind === "boss" ? 1 : 2.5); e.st.weak = 4; damage(st, e, 35 * power, u); }

@@ -9,6 +9,7 @@
 
 import { SPECIES, CROPS } from "./species";
 import { drawHat } from "./hats";
+import { drawProjectArt, drawHatMakerArt, drawStationArt } from "./buildingsArt";
 import { MAP, WORLD_W, WORLD_H, PLOT_COUNT, plotRect, growth, worldWidth, plotCost, hutchSpots, worldHeight, penRect } from "./farmWorld";
 import { WORKSHOPS, ITEMS, STORE_ITEMS, troughCap, missingInputs, housedCount, penSlots, penCost } from "./ranch";
 import { sceneryCanvas } from "./drawScenery";
@@ -382,6 +383,7 @@ export function drawMap(ctx, world, now, t) {
   drawTrough(ctx, world, t);
   if (world.buildings?.stall && MAP.stall) drawStall(ctx, MAP.stall.x, MAP.stall.y, t);
   if (world.buildings?.hatmaker && MAP.hatmaker) drawHatMaker(ctx, MAP.hatmaker.x, MAP.hatmaker.y, t);
+  if (world.buildings?.station && MAP.station) drawStationArt(ctx, MAP.station.x, MAP.station.y, t);
   for (const id of world.projects?.done || []) { const at = MAP.projects?.[id]; if (at) drawProject(ctx, id, at.x, at.y, t); }
   if (world.buildings?.dummy && MAP.dummy) drawDummy(ctx, MAP.dummy.x, MAP.dummy.y, t, Object.values(world.creatures || {}).some(c => c.job === "defender" && c.housed && !c.away && !c.resting), world.buildings.dummy);
 
@@ -535,72 +537,10 @@ function drawTrough(ctx, world, t) {
 }
 
 // Training Dummy: a straw sack on a post with a target face. It wobbles while someone's practising.
-// Finished Farm Projects (feet of each at x, y).
-export function drawProject(ctx, id, x, y, t = 0) {
-  ctx.save(); ctx.translate(x, y);
-  ctx.lineWidth = 2; ctx.strokeStyle = "#3a2418"; ctx.lineJoin = "round";
-  const sh = (w) => { ctx.fillStyle = "rgba(0,0,0,0.18)"; ctx.beginPath(); ctx.ellipse(0, 2, w, w * 0.25, 0, 0, TAU); ctx.fill(); };
-  if (id === "well") {
-    sh(22);
-    ctx.fillStyle = "#9a9a9a"; ctx.beginPath(); ctx.rect(-16, -16, 32, 16); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#3f6fb0"; ctx.beginPath(); ctx.ellipse(0, -16, 14, 4, 0, 0, TAU); ctx.fill();
-    ctx.strokeStyle = "#6a4422"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-14, -16); ctx.lineTo(-14, -40); ctx.moveTo(14, -16); ctx.lineTo(14, -40); ctx.stroke();
-    ctx.fillStyle = "#a0502c"; ctx.strokeStyle = "#3a2418"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-20, -38); ctx.lineTo(0, -50); ctx.lineTo(20, -38); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#8a5a34"; ctx.fillRect(-4, -30 + Math.sin(t * 1.5) * 2, 8, 7);
-  } else if (id === "hotel") {
-    sh(34);
-    ctx.fillStyle = "#ffd9a8"; ctx.beginPath(); ctx.rect(-28, -46, 56, 46); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#c4573a"; ctx.beginPath(); ctx.moveTo(-33, -44); ctx.lineTo(0, -64); ctx.lineTo(33, -44); ctx.closePath(); ctx.fill(); ctx.stroke();
-    for (const [wx, wy] of [[-20, -38], [-4, -38], [12, -38], [-20, -22], [12, -22]]) { ctx.fillStyle = "#ff9ad0"; ctx.fillRect(wx, wy, 9, 9); ctx.fillStyle = "#ffffff"; ctx.fillRect(wx, wy + 5, 9, 2); }
-    ctx.fillStyle = "#6a3418"; ctx.beginPath(); ctx.rect(-5, -16, 10, 16); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#ffd65a"; ctx.font = "bold 8px sans-serif"; ctx.textAlign = "center"; ctx.fillText("HOTEL", 0, -48);
-  } else if (id === "lighthouse") {
-    sh(14);
-    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(-7, -60); ctx.lineTo(7, -60); ctx.lineTo(11, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#e04848"; for (const yy of [-12, -36]) { ctx.beginPath(); ctx.moveTo(-10.2, yy); ctx.lineTo(-8.6, yy - 12); ctx.lineTo(8.6, yy - 12); ctx.lineTo(10.2, yy); ctx.closePath(); ctx.fill(); }
-    ctx.fillStyle = "#ffe36b"; ctx.beginPath(); ctx.rect(-6, -70, 12, 10); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#3a2418"; ctx.beginPath(); ctx.moveTo(-8, -70); ctx.lineTo(0, -78); ctx.lineTo(8, -70); ctx.closePath(); ctx.fill();
-    const a = t * 1.4; ctx.fillStyle = "rgba(255,230,107,0.18)";
-    ctx.beginPath(); ctx.moveTo(0, -65); ctx.lineTo(Math.cos(a) * 70 - 12, -65 + Math.sin(a) * 12 - 8); ctx.lineTo(Math.cos(a) * 70 + 12, -65 + Math.sin(a) * 12 + 8); ctx.closePath(); ctx.fill();
-  } else if (id === "garden") {
-    sh(26);
-    ctx.fillStyle = "#7a5230"; ctx.beginPath(); ctx.ellipse(0, -2, 24, 7, 0, 0, TAU); ctx.fill(); ctx.stroke();
-    const cols = ["#7ff0e0", "#c49bff", "#6fb4ff", "#ff9ad0"];
-    [[-14, 12], [-5, 18], [5, 14], [14, 20], [0, 9]].forEach(([cx, h], i) => {
-      const g = h + Math.sin(t * 1.2 + i) * 1.5;
-      ctx.fillStyle = cols[i % 4]; ctx.beginPath(); ctx.moveTo(cx - 3.5, -3); ctx.lineTo(cx, -3 - g); ctx.lineTo(cx + 3.5, -3); ctx.closePath(); ctx.fill(); ctx.stroke();
-    });
-  } else if (id === "tower") {
-    sh(18);
-    ctx.fillStyle = "#c9b593"; ctx.beginPath(); ctx.rect(-12, -92, 24, 92); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = "rgba(90,70,40,0.35)"; ctx.lineWidth = 1; for (let i = 1; i < 9; i++) { ctx.beginPath(); ctx.moveTo(-12, -i * 10); ctx.lineTo(12, -i * 10); ctx.stroke(); }
-    ctx.strokeStyle = "#3a2418"; ctx.lineWidth = 2;
-    ctx.fillStyle = "#8a4bd0"; ctx.beginPath(); ctx.moveTo(-16, -90); ctx.lineTo(0, -112); ctx.lineTo(16, -90); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#9fe0ff"; for (const yy of [-30, -55, -78]) { ctx.beginPath(); ctx.rect(-4, yy, 8, 9); ctx.fill(); ctx.stroke(); }
-    const glow = 0.5 + Math.sin(t * 2) * 0.3;
-    ctx.fillStyle = `rgba(191,239,255,${glow})`; ctx.beginPath(); ctx.arc(0, -118, 9, 0, TAU); ctx.fill();
-    ctx.fillStyle = "#e8fbff"; ctx.beginPath(); ctx.ellipse(0, -118, 4.5, 6, 0, 0, TAU); ctx.fill(); ctx.stroke();
-  }
-  ctx.restore();
-}
-
-// The Hat Maker: a little shop with a big top hat on the roof (feet of the building at x, y).
-export function drawHatMaker(ctx, x, y, t = 0) {
-  ctx.save(); ctx.translate(x, y);
-  ctx.fillStyle = "rgba(0,0,0,0.18)"; ctx.beginPath(); ctx.ellipse(0, 2, 34, 7, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.lineWidth = 2; ctx.strokeStyle = "#3a2418"; ctx.lineJoin = "round";
-  ctx.fillStyle = "#f2d9b0"; ctx.beginPath(); ctx.rect(-26, -34, 52, 34); ctx.fill(); ctx.stroke();          // walls
-  ctx.fillStyle = "#8a4bd0"; ctx.beginPath(); ctx.moveTo(-32, -32); ctx.lineTo(0, -54); ctx.lineTo(32, -32); ctx.closePath(); ctx.fill(); ctx.stroke();   // roof
-  ctx.fillStyle = "#6a3418"; ctx.beginPath(); ctx.rect(-7, -20, 14, 20); ctx.fill(); ctx.stroke();          // door
-  ctx.fillStyle = "#9fe0ff"; ctx.beginPath(); ctx.rect(-21, -26, 10, 9); ctx.rect(11, -26, 10, 9); ctx.fill(); ctx.stroke();
-  // the big hat on the roof, bobbing a little
-  const bob = Math.sin(t * 2) * 1.2;
-  ctx.translate(0, -58 + bob);
-  ctx.fillStyle = "#2a2440"; ctx.beginPath(); ctx.ellipse(0, 0, 16, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.rect(-10, -18, 20, 18); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = "#ff5a8a"; ctx.fillRect(-10, -6, 20, 4);
-  ctx.restore();
-}
+// Finished Farm Projects and the Hat Maker (feet at x, y): drawn in buildingsArt.js.
+export function drawProject(ctx, id, x, y, t = 0) { drawProjectArt(ctx, id, x, y, t); }
+export function drawHatMaker(ctx, x, y, t = 0) { drawHatMakerArt(ctx, x, y, t); }
+export function drawStation(ctx, x, y, t = 0) { drawStationArt(ctx, x, y, t); }
 
 export function drawDummy(ctx, x, y, t, busy, lvl = 1) {
   ctx.save();

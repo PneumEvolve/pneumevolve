@@ -51,13 +51,18 @@ function blocked(WW) {
     [MAP.store.x - 40, MAP.store.y - 34, 80, 80],
     [f.x - 12, f.y - 12, f.cols * (f.size + f.gap) + 14, f.rows * (f.size + f.gap) + 14],
     [p.x - 14, p.y - 14, p.w + 28, p.h + 28],
-    [110, 245, 470, 42], [MAP.pen.x + 76, 245, 40, MAP.pen.y - 240], [128, 215, 34, 60],
+    [110, 245, f.x - 100, 42], [MAP.pen.x + 76, 245, 40, MAP.pen.y - 240], [128, 215, 34, 60],
+    [MAP.pen.x + 76, MAP.road.y - 8, MAP.lane.x + 30 - MAP.pen.x - 76, MAP.road.h + 14],
+    [MAP.lane.x - 8, MAP.lane.y - 8, MAP.lane.w + 16, WORLD_H - MAP.lane.y - 40],
+    [MAP.dummy.x - 80, MAP.dummy.y - 50, 160, 76],
     [MAP.sign.x - 34, MAP.sign.y - 70, 68, 92],
     [MAP.trough.x - 50, MAP.trough.y - 26, 100, 60],
     [MAP.stall.x - 44, MAP.stall.y - 40, 88, 76],
     [MAP.east.x - 16, f.y - 16, Math.max(0, WW - MAP.east.x), MAP.east.rows * (f.size + f.gap) + 24],
   ];
   for (const w of Object.values(MAP.workshops)) list.push([w.x - 48, w.y - 50, 96, 104]);
+  for (const h of MAP.hatcheries) list.push([h.x - 42, h.y - 60, 84, 72]);
+  for (const b of [...Object.values(MAP.projects), MAP.hatmaker, MAP.station]) list.push([b.x - 46, b.y - 70, 92, 80]);
   return list;
 }
 const inside = (x, y, r) => x > r[0] && x < r[0] + r[2] && y > r[1] && y < r[1] + r[3];
@@ -108,9 +113,11 @@ function paintScenery(ctx, WW) {
 
   // ── paths (dirt with a darker rim, pebbles and grassy edges)
   const paths = [
-    [118, 255, 446, 22],                                  // house → field
+    [118, 255, MAP.field.x - 114, 22],                    // house → field (through the Nursery)
     [133, 222, 24, 44],                                   // front door
     [MAP.pen.x + 84, 262, 22, MAP.pen.y - 256],            // → pen gate
+    [MAP.pen.x + 84, MAP.road.y, MAP.lane.x + MAP.lane.w - MAP.pen.x - 84, MAP.road.h],   // the road east, under the field
+    [MAP.lane.x, MAP.lane.y, MAP.lane.w, MAP.station.y - 60 - MAP.lane.y],                // Workshop Lane
   ];
   ctx.fillStyle = "#9c7b4e";
   for (const [x, y, w, h] of paths) { ctx.beginPath(); ctx.roundRect(x - 3, y - 2, w + 6, h + 5, 13); ctx.fill(); }
@@ -128,9 +135,9 @@ function paintScenery(ctx, WW) {
 
   // ── decorations
   const decor = [
-    ["bush", 26, 262], ["bush", 248, 150], ["bush", 36, 340], ["rocks", 302, 392], ["rocks", 548, 388],
-["log", 296, 205], ["mushrooms", 255, 400], ["rocks", 950, 380], ["bush", 520, 210],
-    ["mushrooms", 20, 590], ["bush", 300, 588],
+    ["bush", 300, 330], ["bush", 248, 150], ["rocks", 302, 392],
+    ["mushrooms", 255, 410], ["rocks", 980, 395], ["bush", 650, 150], ["bush", 990, 120],
+    ["mushrooms", 20, 590], ["bush", 300, 592], ["bush", 800, 560], ["rocks", 1230, 590], ["log", 205, 590],
   ];
   for (const [kind, x, y] of decor) {
     if (!free(x, y, bl) && kind !== "bush") continue;

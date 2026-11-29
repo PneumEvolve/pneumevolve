@@ -10,7 +10,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { C } from "../../ui";
 import { canManage, ITEMS, BUILDINGS } from "./ranch";
 import { SPECIES } from "./species";
-import { HATS, HAT_KEYS, hatOf, fitOf, hatsMade, bestWearers, drawHat } from "./hats";
+import { HATS, HAT_KEYS, hatOf, fitOf, hatsMade, bestWearers, drawHat, crownMadeBy } from "./hats";
 
 function btn(active = false, extra = {}) {
   return {
@@ -93,7 +93,7 @@ export default function HatsTab({ world, W, myId, ui }) {
 
   return (
     <>
-      <div style={{ fontSize: 12, color: C.dim }}>Any creature can wear any hat. On the type it's made for it works fully; on anyone else, half as well. The Golden Crown works fully on everyone, and there's only one.</div>
+      <div style={{ fontSize: 12, color: C.dim }}>Any creature can wear any hat. On the type it's made for it works fully; on anyone else, half as well. The Golden Crown works fully on everyone, and each farmer can make one.</div>
 
       {spare.length > 0 && (
         <Card title="Wardrobe: tap a hat, then who wears it">
@@ -129,7 +129,7 @@ export default function HatsTab({ world, W, myId, ui }) {
           {HAT_KEYS.map(k => {
             const H = HATS[k];
             const made = hatsMade(world, k);
-            const capped = H.max && made >= H.max;
+            const capped = (H.max && made >= H.max) || (H.perFarmer && crownMadeBy(world, myId));
             const enough = Object.entries(H.needs).every(([g, n]) => have(g) >= n) && (world.coins || 0) >= H.coins && (world.medals || 0) >= (H.medals || 0);
             return (
               <div key={k} data-hat={k} style={{ background: k === "crown" ? "rgba(255,214,90,0.08)" : "rgba(255,255,255,0.04)", border: k === "crown" ? "1px solid rgba(255,214,90,0.35)" : "1px solid transparent", borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -137,7 +137,7 @@ export default function HatsTab({ world, W, myId, ui }) {
                   <HatIcon hat={k} size={40} />
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 900 }}>{H.name}</div>
-                    <div style={{ fontSize: 11, color: C.dim }}>{H.fits ? `made for ${SPECIES[H.fits].name}s` : "for anyone · only one"}{made ? ` · ${made} made` : ""}</div>
+                    <div style={{ fontSize: 11, color: C.dim }}>{H.fits ? `made for ${SPECIES[H.fits].name}s` : "for anyone · one per farmer"}{made ? ` · ${made} made` : ""}</div>
                   </div>
                 </div>
                 <div style={{ fontSize: 12, color: C.dim }}>{H.desc}</div>
@@ -149,7 +149,7 @@ export default function HatsTab({ world, W, myId, ui }) {
                   {H.medals ? <span style={{ color: (world.medals || 0) >= H.medals ? "#c9a0ff" : C.bad }}>{H.medals} Medals</span> : null}
                 </div>
                 <button data-make={k} disabled={!W.canAct || !enough || capped} onClick={() => W.dispatch({ type: "hat_make", hat: k })} style={btn(enough && !capped, { padding: "6px 12px", fontSize: 12, alignSelf: "flex-start" })}>
-                  {capped ? "Already made (there's only one)" : enough ? "Make it" : "Not enough yet"}
+                  {capped ? (H.perFarmer ? "You've made yours" : "Already made") : enough ? "Make it" : "Not enough yet"}
                 </button>
               </div>
             );

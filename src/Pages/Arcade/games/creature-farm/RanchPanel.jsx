@@ -16,7 +16,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../ui";
 import { SPECIES, CROPS } from "./species";
-import { drawDummy, drawHatMaker } from "./drawFarm";
+import { drawDummy, drawHatMaker, drawStation } from "./drawFarm";
 import { scrollWithin } from "../../noPageScroll";
 import { Ribbon } from "./minis/MiniShell";
 import { RIBBON_NAMES } from "./minis/fairSim";
@@ -32,7 +32,7 @@ import ProjectsTab from "./ProjectsTab";
 import { LEVELS, friendsOf, growing, friendBonus, bestFriendOf } from "./friends";
 import { claimable, suggestPair, newStickerChance, isNewSticker } from "./stickers";
 import {
-  DUMMY_SPOTS, DUMMY_SPEED, JOBS, SKILLS, SKILL_NAMES, BUILDINGS, STORE_ITEMS, stateOf, STATE_TEXT, canManage, chemistry,
+  DUMMY_SPOTS, STATION_SPOTS, DUMMY_SPEED, JOBS, SKILLS, SKILL_NAMES, BUILDINGS, STORE_ITEMS, stateOf, STATE_TEXT, canManage, chemistry,
   nextUpgrade, troughCap, storageCap, warehouseCap, capFor, xpForNext, plotsPerFarmhand,
   ITEMS, ITEM_KEYS, ITEM_GROUPS, PRODUCT_OF, WORKSHOPS, nextWorkshop, wsSpeed, skillFactor, hasGoods,
   priceOf, buyPriceOf, canBuy, fmtCoins, makesGoods, PRODUCE_SECS, CONTRACT_MAX, missingInputs, usable, FOOD_RESERVE,
@@ -448,9 +448,9 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
             {c.grow == null && !c.nest && <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
               <button disabled={!can} onClick={() => W.dispatch({ type: "set_job", cid: c.id, job: null })} style={btn(!c.job, { padding: "6px 10px", fontSize: 12, opacity: mine ? 1 : 0.5 })}>None</button>
               {Object.entries(JOBS).filter(([id, j]) => !j.hidden || c.job === id).map(([id, j]) => {
-                const blocked = (id === "crafter" && !built.length) || (id === "defender" && !world.buildings?.dummy) || j.hidden;
+                const blocked = (id === "crafter" && !built.length) || (id === "defender" && !world.buildings?.dummy) || (id === "maker" && !world.buildings?.station) || j.hidden;
                 return (
-                  <button key={id} disabled={!can || blocked} title={j.hidden ? "Set from the Hatchery tab" : blocked ? (id === "defender" ? "Build the Training Dummy first (Buildings tab)" : "Build a workshop first") : j.desc} onClick={() => W.dispatch({ type: "set_job", cid: c.id, job: id })}
+                  <button key={id} disabled={!can || blocked} title={j.hidden ? "Set from the Hatchery tab" : blocked ? (id === "defender" ? "Build the Training Dummy first (Buildings tab)" : id === "maker" ? "Build the Crafting Station first (Buildings tab)" : "Build a workshop first") : j.desc} onClick={() => W.dispatch({ type: "set_job", cid: c.id, job: id })}
                     style={btn(c.job === id, { padding: "6px 10px", fontSize: 12, opacity: mine && !blocked ? 1 : 0.4 })}>
                     {j.name} <span style={{ color: C.faint }}>{c.skills[j.skill] || 1}</span>
                   </button>
@@ -1278,6 +1278,7 @@ function Buildings({ world, W }) {
     if (key === "beds") return `${Math.round((1 + 0.5 * lvl) * 100)}% rest speed`;
     if (key === "stall") return lvl ? "open for business" : "not built";
     if (key === "dummy") { const n = Object.values(world.creatures || {}).filter(c => c.job === "defender").length; return lvl ? `${n}/${DUMMY_SPOTS[lvl]} Defenders training at ${DUMMY_SPEED[lvl]}× speed${lvl < 3 ? ` (next level: ${DUMMY_SPOTS[lvl + 1]} at ${DUMMY_SPEED[lvl + 1]}×)` : ""}` : `not built (fits ${DUMMY_SPOTS[1]} Defenders)`; }
+    if (key === "station") { const n = Object.values(world.creatures || {}).filter(c => c.job === "maker").length; return lvl ? `${n}/${STATION_SPOTS[lvl]} Makers working (2× goods at Craft 1, up to 4.7× at Craft 10)${lvl < 3 ? ` · next level: ${STATION_SPOTS[lvl + 1]} spots` : ""}` : `not built (fits ${STATION_SPOTS[1]} Makers)`; }
     return "";
   };
   return [<Pen key="pen" world={world} W={W} />, <Land key="land" world={world} W={W} />, ...Object.entries(BUILDINGS).map(([key, b]) => {
@@ -1411,6 +1412,7 @@ function BuildingIcon({ kind }) {
       ctx.fillStyle = "#ffffff"; ctx.fillRect(7, 16, 9, 6);
       ctx.fillStyle = "#8a5a34"; ctx.fillRect(5, 28, 3, 6); ctx.fillRect(32, 28, 3, 6);
     } else if (kind === "dummy") { ctx.save(); ctx.scale(0.62, 0.62); drawDummy(ctx, 32, 42, 0, false, 0); ctx.restore(); }
+    else if (kind === "station") { ctx.save(); ctx.translate(20, 34); ctx.scale(0.38, 0.38); drawStation(ctx, 0, 0, 0); ctx.restore(); }
     else if (kind === "hatmaker") { ctx.save(); ctx.translate(20, 36); ctx.scale(0.42, 0.42); drawHatMaker(ctx, 0, 0, 0); ctx.restore(); }
     else if (kind === "stall") {
       ctx.fillStyle = "#8a5a34"; ctx.fillRect(8, 18, 24, 16);

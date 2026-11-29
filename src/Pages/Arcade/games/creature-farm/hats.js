@@ -4,7 +4,7 @@
 //   One hat for each type's way of playing, plus the Golden Crown.
 //   Any creature can wear any hat. On the type it's made for it works fully;
 //   on anyone else it works half as well. The Crown works fully on everyone.
-//   There's only ever one Crown on a farm.
+//   Each farmer can make one Crown (so two on a shared farm).
 //
 // A creature's hat lives in c.traits.hat (it's part of how it looks, so every
 // place that draws a creature draws the hat too). Hats not being worn sit in
@@ -60,7 +60,7 @@ export const HATS = {
     fx: { abCd: 0.15, hp: 0.1, calm: true },
   },
   crown: {
-    name: "Golden Crown", fits: null, color: "#ffd65a", max: 1,
+    name: "Golden Crown", fits: null, color: "#ffd65a", perFarmer: true,
     needs: { crystal: 5, lantern: 3, cake: 3 }, coins: 600, medals: 5,
     desc: "A bit of everything, for anyone. Whoever wears it is always happy, and everyone in the pen is a little happier while it's on the farm.",
     fx: { hp: 0.1, dmg: 0.1, heal: 0.1, spd: 0.1, abCd: 0.1, goods: 0.2, race: 0.03, gHp: 1, allJobs: 0.1, happy: true },
@@ -85,6 +85,7 @@ export function hatJob(c, job) {
   const fx = HATS[h].fx;
   return ((fx.jobs?.[job] || 0) + (fx.allJobs || 0)) * fitOf(c, h);
 }
+export const crownMadeBy = (w, uid) => !!w.crowns?.[String(uid)];
 export const crownOnFarm = (w) => Object.values(w.creatures || {}).some(c => hatOf(c) === "crown" && !c.away);
 export const hatsMade = (w, hat) => (w.hats?.[hat] || 0) + Object.values(w.creatures || {}).filter(c => hatOf(c) === hat).length;
 

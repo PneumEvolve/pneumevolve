@@ -36,34 +36,44 @@ import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, MEDALS_FOR_WIN, gauntletEgg
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby } from "./eggs";
 
 // ── Map (world units; the canvas scales to fit) ──────────────────────────────
-export const WORLD_W = 960;
+// The farm is laid out in neighbourhoods, left to right:
+//   Home (house, crate, Hat Maker, stall, hotel)  ·  Nursery (hatcheries, under
+//   the trees)  ·  the Field  ·  Workshop Lane (six workshops + the Crafting
+//   Station along their own path). The Pen sits along the south, with the
+//   Training Yard (dummy + Runs sign) between it and the Field, and a road
+//   running east from the pen gate to Workshop Lane.
+export const WORLD_W = 1240;
+export const VIEW_W = 960;                        // walking zoom: how much farm fits across the screen (the camera follows you)
 export const WORLD_H = 600;
 export const MAP = {
   wildEdge: 74,                                   // trees above this line; visitors come from here
   house: { x: 70,  y: 120, w: 150, h: 110 },
   store: { x: 145, y: 300 },                      // the shared food crate
-  field: { x: 560, y: 100, cols: 4, rows: 4, size: 58, gap: 12 },   // the first 16 plots
-  east:  { x: 990, y: 100, rows: 6 },             // plot 17 onward: new land, column by column to the east
-  pen:   { x: 330, y: 400, w: 440, h: 170 },
-  sign:  { x: 470, y: 335 },                      // run board signpost (go on runs like Critter Stampede)
+  field: { x: 680, y: 100, cols: 4, rows: 4, size: 58, gap: 12 },   // the first 16 plots
+  east:  { x: 1270, y: 100, rows: 6 },            // plot 17 onward: new land, column by column to the east
+  pen:   { x: 330, y: 410, w: 440, h: 170 },
+  road:  { y: 374, h: 20 },                        // pen gate → Workshop Lane, just under the field
+  lane:  { x: 1096, y: 140, w: 22 },               // Workshop Lane's path, north to south
+  sign:  { x: 470, y: 340 },                      // run board signpost (go on runs like Critter Stampede)
   trough: { x: 270, y: 470 },                     // feeding trough (creatures eat from it on their own)
   stall: { x: 60, y: 420 },                       // market stall (once built)
-  dummy: { x: 505, y: 266 },                      // training dummy (once built): Defenders practice here
-  hatmaker: { x: 52, y: 318 },                    // the Hat Maker (once built)
+  dummy: { x: 592, y: 330 },                      // training dummy (once built): Defenders practice here
+  hatmaker: { x: 56, y: 340 },                    // the Hat Maker (once built)
+  station: { x: 1103, y: 575 },                   // the Crafting Station (once built): Makers work here
   projects: {                                     // Farm Projects, once finished
-    well: { x: 250, y: 395 }, hotel: { x: 175, y: 470 }, lighthouse: { x: 548, y: 78 }, garden: { x: 510, y: 190 }, tower: { x: 36, y: 250 },
+    well: { x: 250, y: 395 }, hotel: { x: 128, y: 548 }, lighthouse: { x: 935, y: 580 }, garden: { x: 862, y: 478 }, tower: { x: 36, y: 236 },
   },
-  meadow: { x: 250, y: 96, w: 290, h: 46 },       // creatures without a pen spot wait here, under the trees
-  workshops: {                                    // each appears once it's built
-    kitchen: { x: 900, y: 185 },
-    juicer:  { x: 205, y: 545 },
-    bakery:  { x: 900, y: 300 },
-    kiln:    { x: 872, y: 432 },
-    loom:    { x: 872, y: 540 },
-    lantern: { x: 110, y: 545 },
+  meadow: { x: 250, y: 92, w: 400, h: 40 },       // creatures without a pen spot wait here, under the trees
+  workshops: {                                    // each appears once it's built: two rows along Workshop Lane
+    kitchen: { x: 1036, y: 170 },
+    juicer:  { x: 1170, y: 170 },
+    bakery:  { x: 1036, y: 302 },
+    lantern: { x: 1170, y: 302 },
+    kiln:    { x: 1036, y: 445 },
+    loom:    { x: 1170, y: 445 },
   },
   spawn: [{ x: 230, y: 320 }, { x: 270, y: 345 }],
-  hatcheries: [{ x: 300, y: 215 }, { x: 395, y: 215 }, { x: 300, y: 300 }, { x: 395, y: 300 }],   // one per hatchery you build
+  hatcheries: [{ x: 304, y: 218 }, { x: 396, y: 218 }, { x: 488, y: 218 }, { x: 580, y: 218 }],   // the Nursery: one per hatchery you build
 };
 export const PLOT_COUNT = MAP.field.cols * MAP.field.rows;   // the home field (16); land keeps going east after that
 // Little hutches along the back of the pen, one per pen spot (the first 20 are drawn).
@@ -199,7 +209,7 @@ export function workerPos(c, tSec, state, plotCount = PLOT_COUNT) {
   const pingPong = (speed, off) => { const u = (tSec * speed + off) % 2; return u > 1 ? { u: 2 - u, dir: -1 } : { u, dir: 1 }; };
   if (state === "working" && c.job === "forager") {
     const { u, dir } = pingPong(0.035, n * 0.37);
-    return { x: 290 + u * 620, y: MAP.wildEdge + 22 + Math.sin(tSec * 0.9 + ph) * 8, face: dir, moving: true };
+    return { x: 290 + u * (WORLD_W - 380), y: MAP.wildEdge + 22 + Math.sin(tSec * 0.9 + ph) * 8, face: dir, moving: true };
   }
   if (state === "working" && c.job === "farmhand") {
     const r = plotRect((n * 5) % Math.max(1, plotCount));
@@ -227,6 +237,10 @@ export function workerPos(c, tSec, state, plotCount = PLOT_COUNT) {
     const d = MAP.dummy, side = n % 2 ? 1 : -1, row = Math.floor(n / 2) % 3;
     const ph2 = (tSec * 0.9 + (n % 6) * 0.37) % 1, lunge = ph2 < 0.25 ? Math.sin(ph2 / 0.25 * Math.PI) : 0;
     return { x: d.x + side * (36 + row * 18 - lunge * 16), y: d.y + 6 + (row - 1) * 12, face: -side, moving: lunge > 0 };
+  }
+  if (state === "working" && c.job === "maker" && MAP.station) {
+    const s = MAP.station, side = n % 2 ? 1 : -1, row = Math.floor(n / 2) % 3;
+    return { x: s.x + side * (54 + row * 13), y: s.y - 2 + (row % 2) * 10 + Math.sin(tSec * 2 + ph) * 1.5, face: -side, moving: false };
   }
   if (state === "working" && c.job === "hauler") {
     const { u, dir } = pingPong(0.07, n * 0.41);
@@ -861,6 +875,7 @@ function farmRules(w0, a) {
       const station = job === "crafter" ? (w.workshops?.[a.station]?.level ? a.station : c.station && w.workshops?.[c.station]?.level ? c.station : Object.keys(w.workshops || {}).find(k => w.workshops[k].level)) : null;
       if (job === "crafter" && !station) return w;                 // no workshop to work at yet
       if (job === "defender" && !w.buildings?.dummy) return w;      // nothing to practice on
+      if (job === "maker" && !w.buildings?.station) return w;       // nowhere to make things
       if (c.job === job && (c.station || null) === (station || null)) return w;
       const next = { ...c, job, station, follow: job ? null : c.follow, work: 0 };
       return {
@@ -909,10 +924,12 @@ function farmRules(w0, a) {
       const H = HATS[a.hat];
       if (!by || !H || !w.buildings?.hatmaker) return w;
       if (H.max && hatsMade(w, a.hat) >= H.max) return w;
+      if (H.perFarmer && w.crowns?.[by]) return w;                 // one Crown per farmer
       if ((w.coins || 0) < H.coins || (w.medals || 0) < (H.medals || 0) || !hasGoods(w, H.needs)) return w;
       const food = { ...w.food };
       for (const [k, n] of Object.entries(H.needs)) food[k] -= n;
       return { ...w, food, coins: Math.round((w.coins - H.coins) * 100) / 100, medals: (w.medals || 0) - (H.medals || 0), hats: { ...(w.hats || {}), [a.hat]: (w.hats?.[a.hat] || 0) + 1 },
+        ...(H.perFarmer ? { crowns: { ...(w.crowns || {}), [by]: true } } : {}),
         log: addLog(w.log, a, a.hat === "crown" ? "made the Golden Crown!" : `made a ${H.name}`, "catch") };
     }
     // Put a hat on (from the wardrobe) or take it off (hat: null). The old hat goes back in the wardrobe.

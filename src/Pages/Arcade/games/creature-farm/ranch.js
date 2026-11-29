@@ -66,6 +66,7 @@ export const JOBS = {
   crafter:  { name: "Crafter",  skill: "craft",  desc: "Works a workshop, turning goods into better goods.", needs: "workshop" },
   hauler:   { name: "Hauler",   skill: "haul",   desc: "Takes goods to the Market Stall: fills contracts, then sells what's above your keep amounts.", needs: "stall" },
   defender: { name: "Defender", skill: "fight",  desc: "Practices on the Training Dummy to level up Fight. Every Defender also comes along when you Defend the Farm (on top of your picks).", needs: "dummy" },
+  maker:    { name: "Maker",    skill: "craft",  desc: "Works at the Crafting Station making its own goods: twice as fast as usual, and faster still with more Craft (about 4.7× at Craft 10).", needs: "station" },
   carer:    { name: "Carer",    skill: "care",   desc: "Looks after the egg in a Hatchery until it hatches. Higher Care hatches it faster and makes a skill bonus more likely.", needs: "hatchery", hidden: true },
 };
 const FORAGE_RATE = 1 / 360;                // food per second at skill 1 (10 an hour)
@@ -171,6 +172,8 @@ export const BUILDINGS = {
                cost: (lvl) => [150, 600, 2000][lvl], goods: { 2: { brick: 4 }, 3: { brick: 12, blanket: 4 } } },
   stall:     { name: "Market Stall", desc: "Auto-sells anything that won't fit in storage, at full price. Haulers sell here too.", max: 1,
                cost: () => 100 },
+  station:   { name: "Crafting Station", desc: "Makers work here making their own goods twice as fast (more with Craft). Each level: more Maker spots.", max: 3,
+               cost: (lvl) => [200, 600, 1500][lvl], goods: { 2: { brick: 4 }, 3: { brick: 10, blanket: 2 } } },
   hatmaker:  { name: "Hat Maker", desc: "Makes hats from goods. A hat helps whoever wears it (most on its own type). See the Hats tab.", max: 1,
                cost: () => HAT_MAKER_COST },
 };
@@ -192,6 +195,12 @@ export const DEFEND_FIRST = [
 ];
 // Training Dummy: how many Defenders can train at once, and how fast (× normal XP).
 export const DUMMY_SPOTS = [0, 3, 6, 10];
+// Crafting Station: Makers make their own goods there, faster (see MAKER_SPEED).
+export const STATION_SPOTS = [0, 3, 6, 10];
+export const stationSpots = (w) => STATION_SPOTS[w.buildings?.station || 0];
+export const makers = (w) => new Set(Object.values(w.creatures || {}).filter(c => c.job === "maker").sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, stationSpots(w)).map(c => c.id));
+// How much faster a Maker makes its goods: 2× at Craft 1 … 4.7× at Craft 10.
+export const makerSpeed = (c) => 2 * skillFactor(c.skills?.craft || 1);
 export const DUMMY_SPEED = [0, 1.5, 2.25, 3];
 export const dummySpots = (w) => DUMMY_SPOTS[w.buildings?.dummy || 0];
 export const dummySpeed = (w) => DUMMY_SPEED[w.buildings?.dummy || 0];
@@ -388,6 +397,7 @@ export function stepRanch(w, dt, tMs, rep) {
   const crewed = {};                                      // workshops with a Crafter on shift this step
 
   const onDummy = training(w);
+  const atStation = makers(w);
   const crown = crownOnFarm(w);
   const well = projectDone(w, "well"), garden = projectDone(w, "garden");
   // Snowpuffs (and Fluffy Earmuffs) keep the pen cozy: everyone housed gets a little happier
@@ -451,7 +461,8 @@ export function stepRanch(w, dt, tMs, rep) {
     //    Mixed creatures make the item of EVERY type they carry (main type at full
     //    speed, the rest at half); purebreds make theirs 50% faster. See goodsRates.
     if (PRODUCT_OF[c.species] && makesGoods(c)) {
-      const base = (dt / PRODUCE_SECS) * (c.happy / 100) * (c.traits.rare ? 2 : 1) * calm * (1 + hatBonus(c, "goods")) * (garden ? 1.15 : 1);
+      const base = (dt / PRODUCE_SECS) * (c.happy / 100) * (c.traits.rare ? 2 : 1) * calm * (1 + hatBonus(c, "goods")) * (garden ? 1.15 : 1)
+        * (working && c.job === "maker" && atStation.has(c.id) ? makerSpeed(c) * (1 + talentBoost(c, "craft") * 0.5) : 1);   // at the Crafting Station
       for (const { type, rate } of goodsRates(c)) {
         const item = PRODUCT_OF[type];
         if (!item) continue;
@@ -495,6 +506,8 @@ export function stepRanch(w, dt, tMs, rep) {
         if (ws?.level) crewed[c.station] = true;
         if (ws?.level && ws.on !== false && hasInputs(w, WORKSHOPS[c.station].needs)) crafting[c.station] = (crafting[c.station] || 0) + f;
         else learning = false;
+      } else if (c.job === "maker") {
+        if (!atStation.has(c.id) || !PRODUCT_OF[c.species] || !makesGoods(c)) learning = false;    // no spot at the station: nothing to practise
       } else if (c.job === "carer") {
         const h = (w.hatcheries || []).find(x => x.id === c.station);
         if (!h?.egg || h.egg.stage !== "hatching") learning = false;
@@ -771,6 +784,11 @@ export function jobRate(w, c) {
       text: `looks after ${r.plots} plot${r.plots === 1 ? "" : "s"}${parts.length ? `: about ${parts.join(" and ")} an hour (${Math.round(r.coins)} coins)` : ""}` +
         (r.plots < can ? `. It could handle ${can}, but ${r.plots ? "only " + r.plots + " are" : "none are"} left for it: buy more land` : ""),
     };
+  }
+  if (c.job === "maker") {
+    if (!makers(w).has(c.id)) return { text: `is waiting for a spot at the Crafting Station (${stationSpots(w)} spots)` };
+    const per = (PRODUCE_SECS / makerSpeed(c)) / (1.5);            // about, for a happy purebred
+    return { text: `makes its goods ${makerSpeed(c).toFixed(1)}× as fast as usual at the Crafting Station (about 1 every ${Math.max(1, Math.round(per / 60))} min when happy)` };
   }
   if (c.job === "defender") {
     if (!w.buildings?.dummy) return { text: "needs a Training Dummy (Buildings tab)" };

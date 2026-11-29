@@ -32,7 +32,7 @@ import { useArcadeSave } from "../../net/useArcadeSave";
 import { C } from "../../ui";
 import { SPECIES, CROPS, PERSONALITIES } from "./species";
 import {
-  WORLD_W, WORLD_H, MAP, REACH, DAY_LEN, PLOT_COUNT, FOLLOW_BOND, FEED_BELOW,
+  WORLD_W, VIEW_W, WORLD_H, MAP, REACH, DAY_LEN, PLOT_COUNT, FOLLOW_BOND, FEED_BELOW,
   initFarm, farmReducer, plotRect, growth, visitorPos, penPos, workerPos, worldWidth, plotCost, hutchSpots, worldHeight,
 } from "./farmWorld";
 import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, ITEMS, missingInputs, penSlots, penCost, canManage } from "./ranch";
@@ -518,7 +518,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       // camera slides east/west with you once the farm is wider than the screen.
       const WH = worldHeight(world);               // grows south as the pen grows
       const availH = ch - seedStrip - topStrip;
-      let scale = Math.min(cw / (L.manager ? WW : WORLD_W), availH / (L.manager ? WH : WORLD_H));
+      let scale = Math.min(cw / (L.manager ? WW : VIEW_W), availH / (L.manager ? WH : WORLD_H));
       let ox = WW * scale <= cw ? (cw - WW * scale) / 2 : Math.max(cw - WW * scale, Math.min(0, cw / 2 - me.x * scale));
       // taller than the screen: the camera follows you up and down too
       let oy = WH * scale <= availH ? topStrip + (availH - WH * scale) / 2 : Math.max(topStrip + availH - WH * scale, Math.min(topStrip, topStrip + availH / 2 - me.y * scale));

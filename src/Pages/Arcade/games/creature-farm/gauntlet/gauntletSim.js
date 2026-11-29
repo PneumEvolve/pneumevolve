@@ -60,7 +60,7 @@ export function memberFromCreature(c, teamCids = []) {
   const fight = c.skills?.fight || 1, care = c.skills?.care || 1;
   const main = MOVE_OF[c.species] || "bash";
   const second = tc.length > 1 ? MOVE_OF[tc.find(t => t.type !== c.species)?.type] : null;
-  const maxHp = BASE_HP + Math.floor((fight - 1) / 2) + (c.traits?.rare ? 1 : 0) + Math.floor(hatBonus(c, "gHp"));   // Hard Hat / Crown: +1
+  const maxHp = BASE_HP + Math.floor((fight - 1) / 2) + (c.traits?.rare ? 1 : 0) + Math.floor(hatBonus(c, "gHp")) + (c.species === "snowpuff" ? 1 : 0);   // Hard Hat / Crown: +1; Snowpuffs are sturdy
   return {
     id: c.id, kind: c.species, name: c.name, traits: c.traits || {}, fight,
     moves: second && second !== main ? [main, second] : [main],
