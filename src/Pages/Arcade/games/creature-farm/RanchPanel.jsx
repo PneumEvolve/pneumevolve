@@ -944,6 +944,12 @@ function Hatchery({ world, W, myId, now }) {
   const n = hs.length, next = n < HATCHERY_MAX ? hatcheryCost(n) : null;
   const canBuild = next && W.canAct && (world.coins || 0) >= next.coins && (!next.brick || (world.food?.brick || 0) >= next.brick);
   const dex = Object.keys(world.dex || {});
+  // "Suggest a pair" looks at every pair on the farm, so work it out once for all the
+  // hatcheries, and only again when something it depends on changes (not every frame).
+  const sugKey = hs.some(h => !h.egg)
+    ? `${cs.map(c => `${c.id}${c.housed ? 1 : 0}${c.nest ? 1 : 0}${c.grow != null ? 1 : 0}${c.away ? 1 : 0}${c.owner}`).join()}|${Object.keys(world.stickers || {}).length}|${Math.floor((world.coins || 0) / 25)}|${Math.floor(now / 15000)}`
+    : "";
+  const sug = useMemo(() => (sugKey ? suggestPair(world, myId) : null), [sugKey, myId]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <div style={{ fontSize: 12, color: C.dim }}>
@@ -951,7 +957,7 @@ function Hatchery({ world, W, myId, now }) {
         Babies get 2 of each parent's 4 genes: two purebreds always make a half-and-half baby, and the type with the most genes decides how it looks and what it does.
         Babies need a pen spot to grow up, and grow faster when fed and happy.
       </div>
-      {hs.map((h, i) => <HatcheryCard key={h.id} h={h} i={i} world={world} W={W} myId={myId} cs={cs} />)}
+      {hs.map((h, i) => <HatcheryCard key={h.id} h={h} i={i} world={world} W={W} myId={myId} cs={cs} sug={sug} />)}
       {(world.eggs || []).length > 0 && (
         <Card title={`Wild eggs · ${world.eggs.length}`}>
           {world.eggs.map(e => {
@@ -986,7 +992,7 @@ function Hatchery({ world, W, myId, now }) {
     </>
   );
 }
-function HatcheryCard({ h, i, world, W, myId, cs }) {
+function HatcheryCard({ h, i, world, W, myId, cs, sug }) {
   const [pick, setPick] = useState([]);           // chosen parents (ids)
   const [lead, setLead] = useState(null);         // Nursery Garden: which type leads the baby
   const [carerPick, setCarerPick] = useState(false);
@@ -1019,11 +1025,11 @@ function HatcheryCard({ h, i, world, W, myId, cs }) {
     const afford = preview && oneMine && room && preview.every(o => canAfford(world, o.rarity));
     body = (
       <>
-        {(() => { const sug = suggestPair(world, myId); return sug && (
+        {sug && world.creatures[sug.a] && world.creatures[sug.b] && !world.creatures[sug.a].nest && !world.creatures[sug.b].nest && ((
           <button onClick={() => { setPick([sug.a, sug.b]); setListOpen(false); }} style={btn(false, { alignSelf: "flex-start", padding: "5px 10px", fontSize: 12, background: "rgba(255,138,184,0.18)", border: "1px solid #ff8ab8" })}>
             Suggest a pair for a new sticker ({Math.round(sug.chance * 100)}%)
           </button>
-        ); })()}
+        ))}
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <button data-pickparents onClick={() => setListOpen(v => !v)} disabled={!parents.length} style={btn(listOpen, { padding: "5px 10px", fontSize: 12 })}>
             {listOpen ? "Hide the list" : `Pick parents yourself (${parents.length})`}

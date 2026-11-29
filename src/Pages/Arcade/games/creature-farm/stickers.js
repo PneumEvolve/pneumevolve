@@ -12,7 +12,7 @@
 // finishing each page.
 
 import { SPECIES, BASE_SPECIES } from "./species";
-import { comboKey, eggPreview, canAfford, roomForBaby } from "./eggs";
+import { comboKey, eggPreview, canAfford, roomForBaby, breedOdds } from "./eggs";
 import { canManage } from "./ranch";
 
 export const TYPES = BASE_SPECIES;                     // pages 1–4: the original seven
@@ -96,7 +96,7 @@ export const stickerName = (s) => s.types.length === 1 ? `Purebred ${SPECIES[s.t
 
 // Chance (0..1) that an egg from these two gives a sticker you don't have yet.
 export function newStickerChance(w, a, b) {
-  return eggPreview(a, b).reduce((n, o) => n + (!(w.stickers || {})[o.types.slice().sort().join("+")] ? o.chance : 0), 0);
+  return breedOdds(a, b).reduce((n, o) => n + (!(w.stickers || {})[o.types.slice().sort().join("+")] ? o.chance : 0), 0);
 }
 export const isNewSticker = (w, types) => !(w.stickers || {})[types.slice().sort().join("+")];
 // The best pair to try for a new sticker: one parent yours, both free, affordable.
@@ -104,14 +104,17 @@ export const isNewSticker = (w, types) => !(w.stickers || {})[types.slice().sort
 export function suggestPair(w, userId) {
   if (!roomForBaby(w)) return null;
   const free = Object.values(w.creatures || {}).filter(c => c.housed && !c.away && c.grow == null && !c.nest);
+  const mine = free.map(c => canManage(c, userId));
+  // every pair once (A+B is the same egg as B+A), one of them yours; odds come from breedOdds' cache
   let best = null;
-  for (const A of free) {
-    if (!canManage(A, userId)) continue;
-    for (const B of free) {
-      if (A.id === B.id) continue;
+  for (let i = 0; i < free.length; i++) {
+    for (let j = i + 1; j < free.length; j++) {
+      if (!mine[i] && !mine[j]) continue;
+      const A = free[i], B = free[j];
       const chance = newStickerChance(w, A, B);
-      if (chance <= 0 || !eggPreview(A, B).every(o => canAfford(w, o.rarity))) continue;
-      if (!best || chance > best.chance) best = { a: A.id, b: B.id, chance };
+      if (chance <= 0 || (best && chance <= best.chance)) continue;
+      if (!eggPreview(A, B).every(o => canAfford(w, o.rarity))) continue;          // only checked for a new best
+      best = mine[i] ? { a: A.id, b: B.id, chance } : { a: B.id, b: A.id, chance };
     }
   }
   return best;

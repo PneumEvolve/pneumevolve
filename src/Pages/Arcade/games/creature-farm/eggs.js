@@ -90,7 +90,22 @@ const sortGenes = (genes, dom) => genes.slice().sort((a, b) => (a === dom ? -1 :
 
 // Every possible baby type mix with its chance (for the preview before you breed).
 // [{ types: [dominant-first], counts: {type: n}, chance }]
+// Cached: the odds only depend on the two parents' genes (and the lead type), and a
+// farm only has a few dozen different gene mixes, so the Hatchery's "suggest a
+// pair" (which looks at every pair) stays cheap. Don't change the returned array.
+const ODDS_CACHE = new Map();
+const geneKey = (c) => genesOf(c).slice().sort().join(",");
 export function breedOdds(a, b, lead = null) {
+  const key = `${geneKey(a)}|${geneKey(b)}|${lead || ""}`;
+  let hit = ODDS_CACHE.get(key);
+  if (!hit) {
+    if (ODDS_CACHE.size > 4000) ODDS_CACHE.clear();
+    hit = breedOddsRaw(a, b, lead);
+    ODDS_CACHE.set(key, hit);
+  }
+  return hit;
+}
+function breedOddsRaw(a, b, lead) {
   const [pa, pb] = leadPairs(a, b, lead);
   const out = new Map();
   for (const x of pa) for (const y of pb) {
