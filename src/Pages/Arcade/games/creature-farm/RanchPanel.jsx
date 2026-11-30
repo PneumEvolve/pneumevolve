@@ -14,6 +14,7 @@
 // No emojis: icons are drawn in code.
 
 import FavStar from "./FavStar";
+import JobsBoard from "./JobsBoard";
 import { favsOf, favFirst } from "./favorites";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../ui";
@@ -32,7 +33,7 @@ import ProjectsTab from "./ProjectsTab";
 import { LEVELS, friendsOf, growing, friendBonus, bestFriendOf } from "./friends";
 import { claimable, suggestPair, newStickerChance, isNewSticker } from "./stickers";
 import {
-  DUMMY_SPOTS, STATION_SPOTS, DUMMY_SPEED, JOBS, SKILLS, SKILL_NAMES, BUILDINGS, STORE_ITEMS, stateOf, STATE_TEXT, canManage, chemistry,
+  DUMMY_SPOTS, STATION_SPOTS, DUMMY_SPEED, jobCap, jobCount, CAPPED_JOBS, JOBS, SKILLS, SKILL_NAMES, BUILDINGS, STORE_ITEMS, stateOf, STATE_TEXT, canManage, chemistry,
   nextUpgrade, troughCap, storageCap, warehouseCap, capFor, xpForNext, plotsPerFarmhand,
   ITEMS, ITEM_KEYS, ITEM_GROUPS, PRODUCT_OF, WORKSHOPS, nextWorkshop, wsSpeed, skillFactor, hasGoods,
   priceOf, buyPriceOf, canBuy, fmtCoins, makesGoods, PRODUCE_SECS, CONTRACT_MAX, missingInputs, usable, FOOD_RESERVE,
@@ -43,9 +44,9 @@ import {
 // Manager mode panel width (the farm view uses the rest of the screen).
 export const MANAGER_PANEL_W = "min(100%, max(58%, 560px))";
 
-// 9 tabs (Forecast lives at the bottom of Overview, Storage at the top of Market,
+// 10 tabs (Forecast lives at the bottom of Overview, Storage at the top of Market,
 // and the Sticker Book has its own button on the farm screen).
-const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
+const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["jobs", "Jobs"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
 const TAB_MOVED = { forecast: "overview", storage: "market" };
 
 export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition, onOpenBook }) {
@@ -90,6 +91,7 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         {tab === "creatures" && <Creatures world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow} />}
         {tab === "projects" && <ProjectsTab world={world} W={W} ui={{ Card, ItemIcon, EggIcon }} />}
         {tab === "hats" && <HatsTab world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
+        {tab === "jobs" && <JobsBoard world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} onWatch={onWatchExpedition} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}
         {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} />}
@@ -520,10 +522,23 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
               <button disabled={!can} onClick={() => W.dispatch({ type: "set_job", cid: c.id, job: null })} style={btn(!c.job, { padding: "6px 10px", fontSize: 12, opacity: mine ? 1 : 0.5 })}>None</button>
               {Object.entries(JOBS).filter(([id, j]) => !j.hidden || c.job === id).map(([id, j]) => {
                 const blocked = (id === "crafter" && !built.length) || (id === "defender" && !world.buildings?.dummy) || (id === "maker" && !world.buildings?.station) || j.hidden;
+                // jobs with limited spots show how many are free (and can't be picked when full)
+                const cap = !blocked ? jobCap(world, id) : null, used = cap != null ? jobCount(world, id) : 0;
+                const full = cap != null && used >= cap && c.job !== id, free = cap != null ? Math.max(0, cap - used) : 0;
+                const where = CAPPED_JOBS[id]?.building;
                 return (
-                  <button key={id} disabled={!can || blocked} title={j.hidden ? "Set from the Hatchery tab" : blocked ? (id === "defender" ? "Build the Training Dummy first (Buildings tab)" : id === "maker" ? "Build the Crafting Station first (Buildings tab)" : "Build a workshop first") : j.desc} onClick={() => W.dispatch({ type: "set_job", cid: c.id, job: id })}
-                    style={btn(c.job === id, { padding: "6px 10px", fontSize: 12, opacity: mine && !blocked ? 1 : 0.4 })}>
-                    {j.name} <span style={{ color: C.faint }}>{c.skills[j.skill] || 1}</span>
+                  <button key={id} data-job={id} disabled={!can || blocked || full}
+                    title={j.hidden ? "Set from the Hatchery tab" : blocked ? (id === "defender" ? "Build the Training Dummy first (Buildings tab)" : id === "maker" ? "Build the Crafting Station first (Buildings tab)" : "Build a workshop first") : full ? `The ${where} is full (${used}/${cap}). Upgrade it in the Buildings tab for more spots.` : cap != null ? `${j.desc} (${used}/${cap} spots at the ${where} taken)` : j.desc}
+                    onClick={() => W.dispatch({ type: "set_job", cid: c.id, job: id })}
+                    style={btn(c.job === id, { padding: "6px 10px", fontSize: 12, opacity: mine && !blocked && !full ? 1 : 0.45, display: "inline-flex", alignItems: "center", gap: 5 })}>
+                    {j.name} <span style={{ color: c.job === id ? "rgba(26,19,0,0.6)" : C.faint }}>{c.skills[j.skill] || 1}</span>
+                    {cap != null && (
+                      <span data-spots style={{ fontSize: 10, fontWeight: 900, padding: "1px 6px", borderRadius: 999, lineHeight: 1.5,
+                        background: c.job === id ? "rgba(26,19,0,0.18)" : full ? "rgba(255,120,120,0.16)" : "rgba(126,224,129,0.16)",
+                        color: c.job === id ? "#1a1300" : full ? "#ff9a9a" : "#8ee69a" }}>
+                        {c.job === id ? `${used}/${cap}` : full ? "full" : `${free} free`}
+                      </span>
+                    )}
                   </button>
                 );
               })}

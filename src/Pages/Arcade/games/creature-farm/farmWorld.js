@@ -27,7 +27,7 @@ import {
   ranchDefaults, ranchify, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
   ITEMS, SKILLS, WORKSHOPS, BUILDINGS, nextWorkshop, hasGoods, capFor, priceOf, buyPriceOf, canBuy, sellNow, finishCrafts,
   makeContract, giveToContract, CONTRACT_MAX, CONTRACT_GAP, HAND_CRAFT, fmtCoins, missingInputs,
-  housedCount, penSlots, homeSpots, penCost, penPrice, penPriceText, rehomePrice, PEN_START, addSkillXp, store,
+  housedCount, penSlots, homeSpots, jobCap, jobCount, penCost, penPrice, penPriceText, rehomePrice, PEN_START, addSkillXp, store,
   PEACE_SECS, PEACE_BOOST, DEFEND_FIRST,
 } from "./ranch";
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
@@ -909,6 +909,7 @@ function farmRules(w0, a) {
       if (job === "crafter" && !station) return w;                 // no workshop to work at yet
       if (job === "defender" && !w.buildings?.dummy) return w;      // nothing to practice on
       if (job === "maker" && !w.buildings?.station) return w;       // nowhere to make things
+      if (job && c.job !== job && jobCap(w, job) != null && jobCount(w, job) >= jobCap(w, job)) return w;   // full (Training Dummy / Crafting Station)
       if (c.job === job && (c.station || null) === (station || null)) return w;
       const next = { ...c, job, station, follow: job ? null : c.follow, work: 0 };
       return {

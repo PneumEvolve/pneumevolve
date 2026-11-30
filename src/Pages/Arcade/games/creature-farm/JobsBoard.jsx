@@ -1,0 +1,146 @@
+// src/Pages/Arcade/games/creature-farm/JobsBoard.jsx
+//
+// The Jobs board (a Ranch tab): every job in one place, one row each, with
+// who's doing it, how many spots it has, and buttons to fill it.
+//   + Add best   the free creature (no job) with the highest skill for that job
+//   ×            on a creature: back to no job
+// Crafters get a row per workshop. Rows for jobs that need a building say so.
+// UI pieces (Card, Portrait, ItemIcon) come in as props so this file doesn't
+// import RanchPanel back.
+import React, { useState } from "react";
+import { C } from "../../ui";
+import { JOBS, WORKSHOPS, SKILL_NAMES, canManage, stateOf, jobCap, jobCount, CAPPED_JOBS } from "./ranch";
+
+const btn = (on, extra = {}) => ({
+  padding: "6px 10px", borderRadius: 10, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit",
+  border: on ? "none" : "1px solid rgba(255,255,255,0.18)", background: on ? C.accent : "rgba(255,255,255,0.06)",
+  color: on ? "#1a1300" : C.text, ...extra,
+});
+const ORDER = ["farmhand", "forager", "feeder", "groomer", "hauler", "crafter", "maker", "defender"];
+const STATE_WORD = { resting: "resting", hungry: "hungry", sad: "too sad to work", meadow: "no pen spot", idle: "idle" };
+const skillOf = (c, job) => c.skills?.[JOBS[job].skill] || 1;
+
+// who can be put to work: yours (or trusts you), grown, at home, not nesting
+const workable = (c, myId) => canManage(c, myId) && c.grow == null && !c.nest && !c.away && c.housed;
+
+export default function JobsBoard({ world, W, myId, ui }) {
+  const { Card, Portrait, ItemIcon } = ui;
+  const cs = Object.values(world.creatures || {});
+  const free = cs.filter(c => !c.job && workable(c, myId));
+  const shops = Object.keys(WORKSHOPS).filter(k => world.workshops?.[k]?.level);
+  const set = (c, job, station) => W.dispatch({ type: "set_job", cid: c.id, job, ...(station ? { station } : {}) });
+  const addBest = (job, station) => {
+    const best = [...free].sort((a, b) => skillOf(b, job) - skillOf(a, job) || (a.name || "").localeCompare(b.name || ""))[0];
+    if (best) set(best, job, station);
+  };
+
+  // one row per job (and per workshop for Crafters)
+  const rows = [];
+  for (const job of ORDER) {
+    if (!JOBS[job]) continue;
+    if (job === "crafter") {
+      if (!shops.length) rows.push({ job, key: "crafter", blocked: "Build a workshop first (Workshops tab)", members: [] });
+      for (const k of shops) rows.push({ job, key: `crafter:${k}`, station: k, label: WORKSHOPS[k].name, icon: WORKSHOPS[k].makes, members: cs.filter(c => c.job === "crafter" && c.station === k) });
+      continue;
+    }
+    const need = CAPPED_JOBS[job];
+    const blocked = need && !world.buildings?.[need.key] ? `Build the ${need.building} first (Buildings tab)` : null;
+    rows.push({ job, key: job, blocked, members: cs.filter(c => c.job === job) });
+  }
+
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: 220 }}>Every job in one place. <b style={{ color: C.text }}>+ Add best</b> gives the job to your free creature with the most skill for it; tap the <b style={{ color: C.text }}>×</b> on anyone to take them off a job.</span>
+        <span data-free-count style={{ fontSize: 12, fontWeight: 900, padding: "4px 10px", borderRadius: 999, background: free.length ? "rgba(126,224,129,0.16)" : "rgba(255,255,255,0.06)", color: free.length ? "#8ee69a" : C.dim }}>
+          {free.length} free to work
+        </span>
+      </div>
+      {rows.map(r => <JobRow key={r.key} r={r} world={world} W={W} myId={myId} free={free} set={set} addBest={addBest} Card={Card} Portrait={Portrait} ItemIcon={ItemIcon} />)}
+      <FreeRow free={free} cs={cs} myId={myId} Card={Card} Portrait={Portrait} />
+    </>
+  );
+}
+
+function JobRow({ r, world, W, myId, free, set, addBest, Card, Portrait, ItemIcon }) {
+  const [open, setOpen] = useState(true);
+  const J = JOBS[r.job];
+  const cap = !r.blocked ? jobCap(world, r.job) : null, used = cap != null ? jobCount(world, r.job) : r.members.length;
+  const full = cap != null && used >= cap;
+  const bestFree = [...free].sort((a, b) => skillOf(b, r.job) - skillOf(a, r.job))[0];
+  const members = [...r.members].sort((a, b) => skillOf(b, r.job) - skillOf(a, r.job));
+  const canAdd = W.canAct && !r.blocked && !full && !!bestFree;
+  return (
+    <Card>
+      <div data-jobrow={r.key} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <button onClick={() => setOpen(v => !v)} aria-label={open ? "Fold" : "Open"} style={{ background: "none", border: "none", color: C.text, cursor: "pointer", padding: 0, lineHeight: 0 }}>
+          <svg width="12" height="12" viewBox="0 0 12 12" style={{ transform: open ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+        </button>
+        {r.icon && <ItemIcon kind={r.icon} size={18} />}
+        <span style={{ fontWeight: 900, fontSize: 15 }}>{J.name}{r.label ? <span style={{ color: C.dim, fontWeight: 800 }}> · {r.label}</span> : null}</span>
+        <span style={{ fontSize: 11, fontWeight: 900, padding: "2px 8px", borderRadius: 999,
+          background: cap == null ? "rgba(255,255,255,0.08)" : full ? "rgba(255,120,120,0.16)" : "rgba(126,224,129,0.16)",
+          color: cap == null ? C.dim : full ? "#ff9a9a" : "#8ee69a" }}>
+          {cap == null ? `${r.members.length}` : full ? `${used}/${cap} full` : `${used}/${cap} · ${cap - used} free`}
+        </span>
+        <span style={{ fontSize: 11, color: C.faint }}>uses {SKILL_NAMES[J.skill]}</span>
+        <span style={{ flex: 1 }} />
+        {r.blocked
+          ? <span style={{ fontSize: 12, color: C.faint }}>{r.blocked}</span>
+          : <button data-addbest={r.key} disabled={!canAdd} onClick={() => addBest(r.job, r.station)}
+              title={full ? `Full: upgrade the ${CAPPED_JOBS[r.job]?.building} for more spots` : !bestFree ? "Nobody's free: take someone off another job first" : `Adds ${bestFree.name} (${SKILL_NAMES[J.skill]} ${skillOf(bestFree, r.job)})`}
+              style={btn(canAdd, { opacity: canAdd ? 1 : 0.45, display: "inline-flex", alignItems: "center", gap: 6 })}>
+              + Add best{canAdd ? <span style={{ fontWeight: 700, opacity: 0.75 }}>({bestFree.name} · {skillOf(bestFree, r.job)})</span> : null}
+            </button>}
+      </div>
+      {open && !r.blocked && (
+        members.length
+          ? <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              {members.map(c => {
+                const st = stateOf(c), off = st !== "working";
+                const mine = canManage(c, myId);
+                return (
+                  <span key={c.id} data-member={c.id} title={off ? `${c.name} isn't working right now: ${STATE_WORD[st] || st}` : `${c.name}: ${SKILL_NAMES[J.skill]} ${skillOf(c, r.job)}`}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 4px 3px 3px", borderRadius: 999, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", opacity: off ? 0.6 : 1 }}>
+                    <Portrait species={c.species} traits={c.traits} size={24} />
+                    <span style={{ fontSize: 12, fontWeight: 800 }}>{c.name}</span>
+                    <span style={{ fontSize: 11, fontWeight: 900, color: "#ffd65a" }}>{skillOf(c, r.job)}</span>
+                    {off && <span style={{ fontSize: 10, color: "#ffcf8a" }}>{STATE_WORD[st] || st}</span>}
+                    {mine && W.canAct
+                      ? <button data-remove={c.id} onClick={() => set(c, null)} aria-label={`Take ${c.name} off this job`}
+                          style={{ width: 20, height: 20, borderRadius: 10, border: "none", background: "rgba(255,255,255,0.1)", color: C.text, cursor: "pointer", lineHeight: 0, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                          <svg width="8" height="8" viewBox="0 0 8 8"><path d="M1 1l6 6M7 1L1 7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+                        </button>
+                      : <span style={{ width: 4 }} />}
+                  </span>
+                );
+              })}
+            </div>
+          : <span style={{ fontSize: 12, color: C.faint }}>Nobody yet. {J.desc}</span>
+      )}
+    </Card>
+  );
+}
+
+// Who's free (yours, no job) and who can't work right now (babies, nesting, away).
+function FreeRow({ free, cs, myId, Card, Portrait }) {
+  const busy = cs.filter(c => canManage(c, myId) && !c.job && !workable(c, myId));
+  return (
+    <Card>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontWeight: 900, fontSize: 15 }}>No job</span>
+        <span style={{ fontSize: 11, fontWeight: 900, padding: "2px 8px", borderRadius: 999, background: "rgba(255,255,255,0.08)", color: C.dim }}>{free.length} free</span>
+      </div>
+      {free.length
+        ? <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+            {free.map(c => (
+              <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 8px 3px 3px", borderRadius: 999, background: "rgba(255,255,255,0.06)" }}>
+                <Portrait species={c.species} traits={c.traits} size={22} /><span style={{ fontSize: 12, fontWeight: 800 }}>{c.name}</span>
+              </span>
+            ))}
+          </div>
+        : <span style={{ fontSize: 12, color: C.faint }}>Everyone who can work has a job.</span>}
+      {busy.length > 0 && <span style={{ fontSize: 11, color: C.faint }}>Can't work right now: {busy.length} (babies, nesting parents, or away on a run).</span>}
+    </Card>
+  );
+}

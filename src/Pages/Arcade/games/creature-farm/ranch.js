@@ -211,6 +211,24 @@ export const dummySpeed = (w) => DUMMY_SPEED[w.buildings?.dummy || 0];
 // The Defenders that fit on the dummy (oldest first); the rest wait for a spot.
 export const training = (w) => new Set(Object.values(w.creatures || {}).filter(c => c.job === "defender").sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, dummySpots(w)).map(c => c.id));
 export const bedsBoost = (w) => 1 + 0.5 * (w.buildings?.beds || 0);
+// Jobs with a limited number of spots (the Training Dummy, the Crafting Station).
+// jobCap → spots (null = no limit) · jobCount → how many have that job now.
+export const CAPPED_JOBS = { defender: { building: "Training Dummy", key: "dummy" }, maker: { building: "Crafting Station", key: "station" } };
+export const jobCap = (w, job) => (job === "defender" ? dummySpots(w) : job === "maker" ? stationSpots(w) : null);
+export const jobCount = (w, job) => Object.values(w.creatures || {}).filter(c => c.job === job).length;
+// Anyone past the limit (old saves, or a building that got fewer spots) goes back
+// to no job, newest first, so the list always matches the spots. MUTATES w.
+function trimCappedJobs(w) {
+  for (const job of Object.keys(CAPPED_JOBS)) {
+    const cap = jobCap(w, job), list = Object.values(w.creatures).filter(c => c.job === job);
+    if (cap == null || list.length <= cap) continue;
+    const keep = job === "defender" ? training(w) : makers(w);
+    for (const c of list) if (!keep.has(c.id)) {
+      c.job = null; c.station = null; c.work = 0;
+      w._news = [...(w._news || []), `${c.name} had no spot at the ${CAPPED_JOBS[job].building} (${cap} max), so it's free for another job.`];
+    }
+  }
+}
 
 // Next upgrade for a building: { level, cost, goods } or null when maxed.
 export function nextUpgrade(w, key) {
@@ -446,6 +464,7 @@ function stepSanctuary(w, dt, calm, rep) {
 }
 
 export function stepRanch(w, dt, tMs, rep) {
+  trimCappedJobs(w);
   if (w.rules) applyRules(w);
   const calm = peaceBoost(w, tMs);                          // a Peaceful Night after defending the farm
   const list = Object.values(w.creatures);
