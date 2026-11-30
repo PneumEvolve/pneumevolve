@@ -353,6 +353,7 @@ export function stateOf(c) {
   if (c.hunger < STOP_HUNGER) return "starving";
   if (c.happy < STOP_HAPPY) return "sad";
   if (c.resting) return "resting";
+  if (c.spar && !c.job) return "resting";                   // on a team that's focused on sparring: rests between matches
   if (c.nest) return "nesting";
   if (c.grow != null) return "baby";
   if (!c.job) return "idle";

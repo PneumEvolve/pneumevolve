@@ -435,7 +435,7 @@ function EventCard({ st, intent, nameOf }) {
   let title = "", body = null, actions = <button onClick={() => intent({ k: "next" })} style={btn(true)}>Continue</button>;
   if (ev.type === "spoils") {
     title = ev.wave != null ? (ev.final ? "The farm is safe!" : `Wave ${ev.wave} of ${DEFEND_WAVES.length} held off!`) : ev.boss ? "The Goop King is beaten!" : "Victory!";
-    body = <><div style={{ color: "#ffd65a", fontWeight: 900 }}>+{ev.coins} coins</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>{goodsList(ev.goods)}</div>{ev.egg && <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 900, color: RARITY_INFO[ev.egg].color }}><EggIcon rarity={ev.egg} size={30} /> {RARITY_INFO[ev.egg].name} egg!</div>}<div style={{ fontSize: 12, color: C.dim }}>{ev.wave != null ? "Everyone caught their breath (+45% health) and the Barn got patched up a bit." : "Everyone caught their breath (+25% health)."} Knocked-out creatures are back up.</div></>;
+    body = <><div style={{ color: "#ffd65a", fontWeight: 900 }}>+{ev.coins} coins</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>{goodsList(ev.goods)}</div>{ev.egg && <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 900, color: RARITY_INFO[ev.egg].color }}><EggIcon rarity={ev.egg} size={30} /> {RARITY_INFO[ev.egg].name} egg!</div>}<div style={{ fontSize: 12, color: C.dim }}>{ev.wave != null ? "Everyone caught their breath (+45% health) and the Barn got patched up a bit." : "Everyone caught their breath (+25% health)."} Knocked-out creatures are back up. Every move is ready again for the next fight, but health carries over{ev.wave != null ? "" : ": rest at a camp or feed them rations to heal more"}.</div></>;
     if (ev.final) actions = <button onClick={() => intent({ k: "next" })} style={btn(true)}>{ev.wave != null ? "Collect the loot" : "Head home with the loot"}</button>;
     else if (ev.wave != null) actions = <button onClick={() => intent({ k: "next" })} style={btn(true)}>Next wave</button>;
   } else if (ev.type === "defeat" && st.mode === "defend") {
@@ -543,7 +543,7 @@ function Lobby({ st, world, W, myId, partnerId, mySlot, tripHost, partnerName, p
             <TeamPicker n={limit} picks={myPicks} list={[...myList].sort((a, b) => fightPower(b) - fightPower(a))} taken={otherPicks}
               onSet={(ids) => intent({ k: "setpicks", ids })} world={world} W={W} myId={myId}
               best={() => favPick(myList.filter(c => !otherPicks.includes(c.id)), limit, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
-              sub={(c) => `${ROLES[c.species]?.role} · Fight ${c.skills?.fight || 1}${(c.energy ?? 100) < 30 ? " · tired" : ""}`} label="Squad" />
+              sub={(c) => `${ROLES[c.species]?.role} · Fight ${c.skills?.fight || 1}`} label="Squad" />
           )}
         </Section>
         {st.coop && (

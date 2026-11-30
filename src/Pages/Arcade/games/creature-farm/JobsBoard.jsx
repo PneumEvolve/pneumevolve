@@ -9,7 +9,18 @@
 // import RanchPanel back.
 import React, { useState } from "react";
 import { C } from "../../ui";
-import { JOBS, WORKSHOPS, SKILL_NAMES, canManage, stateOf, jobCap, jobCount, CAPPED_JOBS } from "./ranch";
+import { JOBS, WORKSHOPS, SKILL_NAMES, canManage, stateOf, jobCap, jobCount, CAPPED_JOBS, plotsPerFarmhand } from "./ranch";
+import { CROPS } from "./species";
+
+// Field vs Farmhands: plots that need looking after (lure crops are left alone)
+// and how many your Farmhands can handle (1 plot per Farm level, more for Mosslings).
+export function fieldCover(world) {
+  const plots = (world.plots || []).filter(p => !p || CROPS[p.kind]?.type === "food").length;
+  const hands = Object.values(world.creatures || {}).filter(c => c.job === "farmhand");
+  const can = hands.reduce((n, c) => n + plotsPerFarmhand(c), 0);
+  const resting = hands.filter(c => stateOf(c) !== "working").length;
+  return { plots, can, hands: hands.length, resting, short: Math.max(0, plots - can), spare: Math.max(0, can - plots) };
+}
 
 const btn = (on, extra = {}) => ({
   padding: "6px 10px", borderRadius: 10, fontWeight: 800, fontSize: 12, cursor: "pointer", fontFamily: "inherit",
@@ -52,6 +63,16 @@ export default function JobsBoard({ world, W, myId, ui }) {
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <span style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: 220 }}>Every job in one place. <b style={{ color: C.text }}>+ Add best</b> gives the job to your free creature with the most skill for it; tap the <b style={{ color: C.text }}>×</b> on anyone to take them off a job.</span>
+        {(() => {
+          const f = fieldCover(world);
+          if (!f.plots) return null;
+          return (
+            <span data-field-cover title={`Your ${f.hands} Farmhand${f.hands === 1 ? "" : "s"} can look after ${f.can} plot${f.can === 1 ? "" : "s"} (1 per Farm level). You have ${f.plots} to look after.`}
+              style={{ fontSize: 12, fontWeight: 900, padding: "4px 10px", borderRadius: 999, background: f.short ? "rgba(255,180,90,0.16)" : "rgba(126,224,129,0.16)", color: f.short ? "#ffcf8a" : "#8ee69a" }}>
+              Field: {Math.min(f.can, f.plots)}/{f.plots} plots covered
+            </span>
+          );
+        })()}
         <span data-free-count style={{ fontSize: 12, fontWeight: 900, padding: "4px 10px", borderRadius: 999, background: free.length ? "rgba(126,224,129,0.16)" : "rgba(255,255,255,0.06)", color: free.length ? "#8ee69a" : C.dim }}>
           {free.length} free to work
         </span>
@@ -59,6 +80,19 @@ export default function JobsBoard({ world, W, myId, ui }) {
       {rows.map(r => <JobRow key={r.key} r={r} world={world} W={W} myId={myId} free={free} set={set} addBest={addBest} Card={Card} Portrait={Portrait} ItemIcon={ItemIcon} />)}
       <FreeRow free={free} cs={cs} myId={myId} Card={Card} Portrait={Portrait} />
     </>
+  );
+}
+
+function FieldNote({ world }) {
+  const f = fieldCover(world);
+  if (!f.plots) return null;
+  const text = f.short
+    ? `${f.short} of your ${f.plots} plots ${f.short === 1 ? "has" : "have"} no Farmhand. Your Farmhands can look after ${f.can} (1 plot per Farm level): add another, or swap in one with more Farm skill.`
+    : `All ${f.plots} plots are looked after${f.spare ? `, with room for ${f.spare} more (buy land, or move a Farmhand to another job)` : ""}.`;
+  return (
+    <div data-field-note style={{ fontSize: 12, fontWeight: 700, padding: "6px 10px", borderRadius: 10, background: f.short ? "rgba(255,180,90,0.1)" : "rgba(126,224,129,0.08)", color: f.short ? "#ffcf8a" : "#8ee69a" }}>
+      {text}{f.resting ? ` (${f.resting} ${f.resting === 1 ? "is" : "are"} resting or busy right now, so for a while fewer get tended.)` : ""}
+    </div>
   );
 }
 
@@ -93,6 +127,7 @@ function JobRow({ r, world, W, myId, free, set, addBest, Card, Portrait, ItemIco
               + Add best{canAdd ? <span style={{ fontWeight: 700, opacity: 0.75 }}>({bestFree.name} · {skillOf(bestFree, r.job)})</span> : null}
             </button>}
       </div>
+      {r.job === "farmhand" && <FieldNote world={world} />}
       {open && !r.blocked && (
         members.length
           ? <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>

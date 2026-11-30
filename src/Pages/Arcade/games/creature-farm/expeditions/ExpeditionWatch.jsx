@@ -176,7 +176,7 @@ export default function ExpeditionWatch({ world, W, myId, expId, ui, nameOf = (x
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {mine ? <>
               <button data-mode="hold" onClick={() => act({ type: "exp_mode", mode: "hold" })} style={btn(exp.mode === "hold", { padding: "5px 10px", fontSize: 12 })}>Hold here</button>
-              <button data-mode="push" onClick={() => act({ type: "exp_mode", mode: "push" })} style={btn(exp.mode === "push", { padding: "5px 10px", fontSize: 12 })}>Push deeper</button>
+              <button data-mode="push" onClick={() => act({ type: "exp_mode", mode: "push" })} style={btn(exp.mode === "push", { padding: "5px 10px", fontSize: 12 })}>Go deeper</button>
               {exp.depth > 0 && <button data-back onClick={() => act({ type: "exp_back" })} style={btn(false, { padding: "5px 10px", fontSize: 12 })}>Back up a level</button>}
             </> : <span style={{ color: C.dim }}>{cap(nameOf(exp.by))}'s expedition · {exp.mode === "push" ? "pushing deeper" : "holding"}</span>}
           </div>

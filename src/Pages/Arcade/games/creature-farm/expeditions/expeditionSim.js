@@ -169,7 +169,7 @@ export function applyFight(exp, res, at, creatures) {
   for (const cid of exp.fighters) exp.xp[cid] = (exp.xp[cid] || 0) + (res.won ? FIGHT_XP : LOSS_XP);
   for (const cid of exp.fighters) if (res.hp[cid] != null) exp.hp[cid] = Math.max(0, Math.min(1, Number(res.hp[cid]) || 0));
   const end = at + Math.max(3, Math.min(240, Number(res.secs) || 20)) * 1000;
-  if (!res.won) { say(exp, `Fight ${exp.fights}: the team was beaten.`); return endExpedition(exp, "beaten", end); }
+  if (!res.won) { say(exp, `Fight ${exp.fights}: the team was beaten.`); noteHealth(exp, false); return endExpedition(exp, "beaten", end); }
   exp.wins++;
   // loot
   const d = exp.depth, k = elite ? 2 : 1;
@@ -191,11 +191,38 @@ export function applyFight(exp, res, at, creatures) {
   for (const cid of exp.fighters) {
     for (let m = 0; m < HEAL_MEALS && exp.hp[cid] < HEAL_TO && exp.supplies >= 1; m++) { exp.supplies--; exp.eaten++; exp.hp[cid] = Math.min(1, exp.hp[cid] + heal); }
   }
+  noteHealth(exp, true);
   // deeper?
   if (exp.mode === "push" && exp.wins % DEPTH_EVERY === 0) { exp.depth++; exp.maxDepth = Math.max(exp.maxDepth, exp.depth); say(exp, `Deeper in: level ${exp.depth + 1}.`); }
   exp.nextAt = end + FIGHT_GAP * 1000;
   if (exp.haul?.where === "team") sendHauler(exp, end, creatures);
   return exp;
+}
+
+// ── Team health, fight by fight ──────────────────────────────────────────────
+// After each fight (and the meals after it) the team's average health is noted,
+// so you can see at a glance whether they're holding up or slowly wearing down.
+export const HP_HIST = 12;
+export const teamHealth = (exp) => {
+  const ids = exp.fighters.filter(id => exp.hp?.[id] != null);
+  return ids.length ? Math.round((ids.reduce((s2, id) => s2 + exp.hp[id], 0) / ids.length) * 100) : 100;
+};
+function noteHealth(exp, addToLog) {
+  const now = teamHealth(exp), prev = (exp.hpHist || []).at(-1);
+  exp.hpHist = [...(exp.hpHist || []), now].slice(-HP_HIST);
+  if (addToLog && exp.log?.length) {
+    const d = prev == null ? 0 : now - prev;
+    exp.log[0] = `${exp.log[0]} · team at ${now}%${prev == null || Math.abs(d) < 2 ? "" : d > 0 ? ` (up ${d})` : ` (down ${-d})`}`;
+  }
+}
+// How it's going: "steady", "dropping" (lower over the last few fights) or "rising".
+export function healthTrend(exp) {
+  const h = exp.hpHist || [];
+  const now = h.at(-1) ?? teamHealth(exp);
+  if (h.length < 3) return { now, trend: "new", change: 0 };
+  const back = h[Math.max(0, h.length - 4)], change = now - back;     // over the last 3 fights
+  const trend = change <= -10 || (now < 45 && change < 0) ? "dropping" : change >= 10 ? "rising" : "steady";
+  return { now, trend, change };
 }
 
 function sendHauler(exp, now, creatures) {

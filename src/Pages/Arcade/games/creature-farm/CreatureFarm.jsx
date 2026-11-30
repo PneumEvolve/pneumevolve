@@ -168,7 +168,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
 
   // Everything the loop/handlers need, always fresh.
   const live = useRef({});
-  live.current = { W, world: W.world, myId, partnerId, seed, solo, net, colorOf, nameOf, role, inRun: !!myRun || !!watchExp, myRun, partnerRun, manager, boots: !!W.world && hasPerk(W.world, myId, "boots") };
+  live.current = { W, world: W.world, myId, partnerId, seed, solo, net, colorOf, nameOf, role, inRun: !!myRun || !!watchExp, covered: board || !!party, myRun, partnerRun, manager, boots: !!W.world && hasPerk(W.world, myId, "boots") };
 
   const canvasRef = useRef(null);
   const keysRef   = useRef({});
@@ -395,7 +395,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    let raf = 0, last = performance.now(), lastSend = 0, lastTargetKey = "";
+    let raf = 0, last = performance.now(), lastSend = 0, lastTargetKey = "", lastDraw = 0;
 
     function resize() {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -413,6 +413,8 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       last = nowMs;
       const L = live.current, world = L.world;
       if (!world || L.inRun) return;                     // out on a run: the farm waits behind it
+      if (L.covered && nowMs - lastDraw < 250) return;   // a board is open over the farm: 4 frames a second is plenty behind it
+      lastDraw = nowMs;
       const me = meRef.current, partner = partnerRef.current;
       const worldNow = L.W.now();
       const tSec = worldNow / 1000;
@@ -581,13 +583,16 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         const worldPx = WW * scale;
         ox = Math.max(cw - worldPx, Math.min(0, cw / 2 - me.x * scale));
       }
+      ox = Math.round(ox); oy = Math.round(oy);                 // whole pixels: the farm's still layer copies 1:1, crisp and fast
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalAlpha = 1;   // always start a frame fully opaque, so a hiccup can never leave the farm faded
       ctx.fillStyle = "#1d3b22";
       ctx.fillRect(0, 0, cw, ch);
       ctx.setTransform(scale, 0, 0, scale, ox, oy);
 
-      drawMap(ctx, world, worldNow, tSec);
+      // what part of the farm is on screen (anything else isn't drawn)
+      const view = { x0: -ox / scale - 90, y0: -oy / scale - 120, x1: (cw - ox) / scale + 90, y1: (ch - oy) / scale + 60 };
+      drawMap(ctx, world, worldNow, tSec, view);
 
       // highlight target
       if (best?.kind === "plot" || best?.kind === "buyplot") {
@@ -609,6 +614,8 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
 
       drawables.sort((a, b) => a.y - b.y);
       for (const d of drawables) {
+        const dp = d.pos || d.p;
+        if (dp && (dp.x < view.x0 || dp.x > view.x1 || dp.y < view.y0 || dp.y > view.y1)) continue;   // off screen
         if (d.kind === "farmer") {
           drawFarmer(ctx, d.p.x, d.p.y, L.colorOf(d.who), d.p.face, tSec, d.p.moving, d.who === L.myId ? "you" : L.nameOf(d.who));
         } else if (d.kind === "creature") {

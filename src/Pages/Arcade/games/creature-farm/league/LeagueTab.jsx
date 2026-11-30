@@ -14,7 +14,7 @@ import { SMOVES, loadoutOf } from "../story/storySim";
 import Loadout from "../story/Loadout";
 import {
   leagueOf, whyNot, pickMatch, expected, matchXp, resultText, xpText,
-  TEAM_SIZE, MAX_TEAMS, ENERGY_COST, READY_ENERGY, GAP_MIN, GAP_MAX, SESSION_SECS,
+  TEAM_SIZE, MAX_TEAMS, ENERGY_COST, READY_ENERGY, GAP_MIN, GAP_MAX, SESSION_SECS, FOCUS_GAP_MIN, FOCUS_GAP_MAX,
 } from "./league";
 
 function btn(active = false, extra = {}) {
@@ -58,7 +58,7 @@ export default function LeagueTab({ world, W, myId, now, nameOf = (id) => `Playe
           Save teams of {TEAM_SIZE}. While the league is on, two ready teams spar every {GAP_MIN} to {GAP_MAX} minutes, all by themselves (the same battles as The Story, both sides on auto).
           Each team has a rating that starts at 1000. Fight practice depends on the ratings: an even match gives the winners {xpText(even.win)} and the losers {xpText(even.lose)} (a session is {SESSION_SECS / 60} minutes of practice).
           Beating a weaker team gives a little; beating a stronger one gives almost double. Each match uses {ENERGY_COST} energy, and a creature needs {READY_ENERGY} to play, so teams rest in between.
-          Creatures keep doing their jobs too.
+          Creatures keep doing their jobs too, so they're often too tired to play. Press <b style={{ color: C.text }}>Focus on sparring</b> on a team to take its creatures off their jobs: they rest up to full, play a run of matches (4 from full), then rest again. Focused teams are picked first, and while one is ready, matches come every {FOCUS_GAP_MIN} to {FOCUS_GAP_MAX} minutes.
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <button data-league-on disabled={!W.canAct} onClick={() => W.dispatch({ type: "league_on", on: !L.on })} style={btn(L.on)}>{L.on ? "League is on" : "League is off"}</button>
@@ -80,7 +80,7 @@ export default function LeagueTab({ world, W, myId, now, nameOf = (id) => `Playe
               <div style={{ width: 26, textAlign: "center", fontWeight: 900, color: rank === 0 ? "#ffd65a" : C.dim }}>#{rank + 1}</div>
               <div style={{ minWidth: 130 }}>
                 <div style={{ fontWeight: 900 }}>{t.name}</div>
-                <div style={{ fontSize: 11, color: C.dim }}>{own ? "yours" : nameOf(t.by)} · {t.w || 0} won, {t.l || 0} lost</div>
+                <div style={{ fontSize: 11, color: C.dim }}>{own ? "yours" : nameOf(t.by)} · {t.w || 0} won, {t.l || 0} lost{t.focus ? <span style={{ color: "#c9a7ff", fontWeight: 800 }}> · sparring only</span> : ""}</div>
               </div>
               <div style={{ fontWeight: 900, fontSize: 18, color: "#ffd65a", minWidth: 50 }} title="Rating">{t.rating}</div>
               <div style={{ display: "flex", gap: 4 }}>
@@ -99,6 +99,9 @@ export default function LeagueTab({ world, W, myId, now, nameOf = (id) => `Playe
               </div>
               <div style={{ fontSize: 12, fontWeight: 800, color: why ? "#ffcf8a" : C.good, flex: 1, minWidth: 110 }}>{why ? `Waiting: ${why}` : "Ready"}</div>
               {own && <div style={{ display: "flex", gap: 6 }}>
+                <button data-team-focus={t.id} disabled={!W.canAct} onClick={() => W.dispatch({ type: "league_focus", id: t.id, on: !t.focus })}
+                  title="Sparring only: these 4 leave their jobs and just rest and spar. They rest up to full, play a run of matches (4 from full), then rest again. Focused teams get picked first, and matches come faster while one is ready."
+                  style={btn(!!t.focus, { padding: "5px 10px", fontSize: 12 })}>{t.focus ? "Sparring only" : "Focus on sparring"}</button>
                 <button data-team-edit={t.id} disabled={!W.canAct} onClick={() => (edit === t.id ? setEdit(null) : open(t))} style={btn(edit === t.id, { padding: "5px 10px", fontSize: 12 })}>Change</button>
                 <button data-team-del={t.id} disabled={!W.canAct} onClick={() => { W.dispatch({ type: "league_del", id: t.id }); if (edit === t.id) setEdit(null); }} style={btn(false, { padding: "5px 10px", fontSize: 12 })}>Break up</button>
               </div>}

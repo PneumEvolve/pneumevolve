@@ -251,7 +251,84 @@ function drawSparkles(ctx, x, y, s, bw, bh, t, alpha) {
 // flame / fin / antennae), blinking, and 4 walking steps. The bob, the squash,
 // the shadow and the golden sparkles stay live (they're cheap).
 const SPRITES = new Map();
-const SPRITE_MAX = 900;
+// 100 creatures × 4 animation frames × blinking needs well over 1,000 pictures; when
+// it's full, the oldest quarter goes (emptying it all would redraw every creature at once)
+const SPRITE_MAX = 4000;
+const trim = (map, max) => { if (map.size < max) return; let n = Math.ceil(max / 4); for (const k of map.keys()) { const v = map.get(k); if (v?.cv?.close) v.cv.close(); map.delete(k); if (--n <= 0) break; } };
+
+// ── Stamps: small pictures drawn once (at the current zoom) and then copied ──
+// A farm with 100 creatures draws hundreds of hearts, icons, crops and hutches
+// every frame; copying a finished picture is far cheaper than drawing its shapes.
+// draw(c2) paints in local units with (0,0) at the picture's top-left.
+const STAMPS = new Map();
+const STAMP_MAX = 1500;
+const zoomOf = (ctx) => { const m = ctx.getTransform(); return Math.hypot(m.a, m.b) || 1; };
+// a finished picture, frozen: an ImageBitmap copies far faster than a live canvas
+export const freeze = (cv) => (typeof cv.transferToImageBitmap === "function" ? cv.transferToImageBitmap() : cv);
+const newCanvas = (W, H) => (typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(W, H) : Object.assign(document.createElement("canvas"), { width: W, height: H }));
+export function stampRect(ctx, key, x, y, w, h, draw) {
+  const k = Math.max(0.5, Math.min(6, Math.ceil(zoomOf(ctx) * 4) / 4));
+  const id = `${key}|${k}`;
+  let cv = STAMPS.get(id);
+  if (!cv) {
+    trim(STAMPS, STAMP_MAX);
+    cv = newCanvas(Math.max(1, Math.ceil(w * k)), Math.max(1, Math.ceil(h * k)));
+    const c2 = cv.getContext("2d");
+    c2.setTransform(k, 0, 0, k, 0, 0);
+    draw(c2);
+    cv = freeze(cv);
+    STAMPS.set(id, cv);
+  }
+  ctx.drawImage(cv, x, y, w, h);
+}
+// a square picture centred on (cx, cy), half = half its width
+const stampAt = (ctx, key, cx, cy, half, draw) => stampRect(ctx, key, cx - half, cy - half, half * 2, half * 2, (c2) => draw(c2, half, half));
+
+// ── Live stamps: an animated thing (a building with smoke, a hatchery) redrawn
+// about 12 times a second instead of every frame. Each one refreshes on its own
+// beat, so the redraws are spread across frames. draw(c2) paints in farm
+// coordinates, exactly as it would on the farm itself. (x, y, w, h): its box.
+const LIVE = new Map();
+const beat = (key) => { let h = 7; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0; return (h % 1000) / 1000; };
+export function liveStamp(ctx, key, x, y, w, h, t, fps, draw) {
+  const k = Math.max(0.5, Math.min(6, Math.ceil(zoomOf(ctx) * 4) / 4));
+  const id = `${key}|${k}|${x}|${y}|${w}|${h}`;
+  let e = LIVE.get(id);
+  if (!e) {
+    if (LIVE.size > 200) LIVE.clear();
+    e = { cv: newCanvas(Math.max(1, Math.ceil(w * k)), Math.max(1, Math.ceil(h * k))), img: null, slot: null, off: beat(key) };
+    LIVE.set(id, e);
+  }
+  const slot = Math.floor(t * fps + e.off);
+  if (e.slot !== slot) {
+    const c2 = e.cv.getContext("2d");
+    c2.setTransform(1, 0, 0, 1, 0, 0); c2.clearRect(0, 0, e.cv.width, e.cv.height);
+    c2.setTransform(k, 0, 0, k, -x * k, -y * k);
+    draw(c2);
+    e.slot = slot;
+    // frozen into an image: copying a live canvas every frame makes the browser snapshot it each time
+    if (typeof e.cv.transferToImageBitmap === "function") { if (e.img?.close) e.img.close(); e.img = e.cv.transferToImageBitmap(); }
+  }
+  ctx.drawImage(e.img || e.cv, x, y, w, h);
+}
+
+// ── The still layer: everything on the farm that never moves (the scenery,
+// the hutches, the empty plot boxes), drawn as one picture at screen size and
+// only redrawn when something in it changes. Copied 1:1, it's the cheapest thing
+// a frame can draw.
+let still = null;
+function stillLayer(ctx, key, WW, WH, draw) {
+  const m = ctx.getTransform(), z = Math.hypot(m.a, m.b) || 1;
+  const W = Math.min(12000, Math.ceil(WW * z)), H = Math.min(12000, Math.ceil(WH * z));
+  const id = `${key}|${W}x${H}`;
+  if (!still || still.id !== id) {
+    const cv = newCanvas(W, H), c2 = cv.getContext("2d");
+    c2.setTransform(W / WW, 0, 0, H / WH, 0, 0);
+    draw(c2);
+    still = { id, cv: freeze(cv) };
+  }
+  ctx.drawImage(still.cv, 0, 0, WW, WH);
+}
 const BOX = { l: -42, r: 42, t: -66, b: 10 };            // creature units around the feet
 const BODY_H = { round: 14, blob: 12, long: 11, tall: 18 };
 const BODY_W = { round: 15, blob: 19, long: 21, tall: 12 };
@@ -275,13 +352,13 @@ export function drawCreatureFast(ctx, x, y, species, traits, opts = {}) {
   const key = `${species}|${traits.hue}|${traits.rare ? 1 : 0}|${traits.personality || ""}|${traits.hat || ""}|${traits.look ? JSON.stringify(traits.look) : ""}|${k}|${moving ? "m" : "i"}${frame}|${blink ? "b" : ""}|${opts.sleepy ? "z" : ""}`;
   let spr = SPRITES.get(key);
   if (!spr) {
-    if (SPRITES.size >= SPRITE_MAX) SPRITES.clear();
+    trim(SPRITES, SPRITE_MAX);
     const W = Math.ceil((BOX.r - BOX.l) * k), H = Math.ceil((BOX.b - BOX.t) * k);
     const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(W, H) : Object.assign(document.createElement("canvas"), { width: W, height: H });
     const c2 = cv.getContext("2d");
     c2.setTransform(k, 0, 0, k, -BOX.l * k, -BOX.t * k);
     drawCreature(c2, 0, 0, species, { ...traits, size: 1 }, { face: 1, moving, sleepy: opts.sleepy, noShadow: true, noSparkle: true, anim: { bob: 0, squash: 1, ph, blink } });
-    spr = { cv, k, W, H };
+    spr = { cv: freeze(cv), k, W, H };
     SPRITES.set(key, spr);
   }
   const bob = moving ? Math.abs(Math.sin(t * 10)) * 3 : Math.sin(t * 2.2) * 1.2;
@@ -370,45 +447,70 @@ export function drawFarmer(ctx, x, y, color, face, t, moving, label) {
 
 // ── Map ───────────────────────────────────────────────────────────────────────
 
-export function drawMap(ctx, world, now, t) {
+export function drawMap(ctx, world, now, t, view = null) {
+  const seen = (x, y, w, h) => !view || (x + w > view.x0 && x < view.x1 && y + h > view.y0 && y < view.y1);
   const WW = worldWidth(world);                   // the farm grows east as you buy land
-  // the still background (grass, paths, house, forest, pen) is painted once and reused
   const WH = worldHeight(world);                  // and south as the pen grows
-  const bg = sceneryCanvas(WW, WH, penRect(world));
-  if (bg) ctx.drawImage(bg, 0, 0, WW, WH);
-  else { ctx.fillStyle = "#5c9e4c"; ctx.fillRect(0, 0, WW, WH); }
+  const pen = penRect(world);
+  // the still layer: scenery, hutches, plot boxes (redrawn only when one of these changes)
+  const plotsKey = world.plots.map(p => (p ? 1 : 0)).join("");
+  stillLayer(ctx, `${WW}|${WH}|${pen.x},${pen.y},${pen.w},${pen.h}|${penSlots(world)}|${housedCount(world)}|${plotsKey}`, WW, WH, (c2) => {
+    const bg = sceneryCanvas(WW, WH, pen);           // the painted scenery (made once, kept)
+    if (bg) c2.drawImage(bg, 0, 0, WW, WH);
+    else { c2.fillStyle = "#5c9e4c"; c2.fillRect(0, 0, WW, WH); }
+    drawHutches(c2, world, 0);
+    for (let i = 0; i < world.plots.length; i++) drawPlotBox(c2, plotRect(i), world.plots[i]);
+  });
+  drawHutchForSale(ctx, world, t);
 
-  drawHutches(ctx, world, t);
-  drawCrate(ctx, world, t);
-  drawTrough(ctx, world, t);
-  if (world.buildings?.stall && MAP.stall) drawStall(ctx, MAP.stall.x, MAP.stall.y, t);
-  if (world.buildings?.hatmaker && MAP.hatmaker) drawHatMaker(ctx, MAP.hatmaker.x, MAP.hatmaker.y, t);
-  if (world.buildings?.station && MAP.station) drawStationArt(ctx, MAP.station.x, MAP.station.y, t);
-  if (world.buildings?.sanctuary && MAP.sanctuary) drawSanctuaryArt(ctx, MAP.sanctuary.x, MAP.sanctuary.y, t, 0);   // the real retired creatures are drawn on its lawn (CreatureFarm)
-  for (const id of world.projects?.done || []) { const at = MAP.projects?.[id]; if (at) drawProject(ctx, id, at.x, at.y, t); }
-  if (world.buildings?.dummy && MAP.dummy) drawDummy(ctx, MAP.dummy.x, MAP.dummy.y, t, Object.values(world.creatures || {}).some(c => c.job === "defender" && c.housed && !c.away && !c.resting), world.buildings.dummy);
-
-  // workshops (once built)
+  // buildings: each redrawn ~12 times a second (their smoke and lights still move)
+  const B = (key, x, y, draw, box = BOX_BUILDING) => { if (seen(x + box[0], y + box[1], box[2], box[3])) liveStamp(ctx, key, x + box[0], y + box[1], box[2], box[3], t, 12, draw); };
+  B("crate", MAP.store.x, MAP.store.y, (c2) => drawCrate(c2, world, t), BOX_WIDE);
+  B("trough", MAP.trough.x, MAP.trough.y, (c2) => drawTrough(c2, world, t), BOX_WIDE);
+  if (world.buildings?.stall && MAP.stall) B("stall", MAP.stall.x, MAP.stall.y, (c2) => drawStall(c2, MAP.stall.x, MAP.stall.y, t));
+  if (world.buildings?.hatmaker && MAP.hatmaker) B("hatmaker", MAP.hatmaker.x, MAP.hatmaker.y, (c2) => drawHatMaker(c2, MAP.hatmaker.x, MAP.hatmaker.y, t));
+  if (world.buildings?.station && MAP.station) B("station", MAP.station.x, MAP.station.y, (c2) => drawStationArt(c2, MAP.station.x, MAP.station.y, t));
+  if (world.buildings?.sanctuary && MAP.sanctuary) B("sanctuary", MAP.sanctuary.x, MAP.sanctuary.y, (c2) => drawSanctuaryArt(c2, MAP.sanctuary.x, MAP.sanctuary.y, t, 0));   // its guests are drawn by CreatureFarm
+  for (const id of world.projects?.done || []) { const at = MAP.projects?.[id]; if (at) B(`project-${id}`, at.x, at.y, (c2) => drawProject(c2, id, at.x, at.y, t)); }
+  if (world.buildings?.dummy && MAP.dummy) {
+    const busy = Object.values(world.creatures || {}).some(c => c.job === "defender" && c.housed && !c.away && !c.resting);
+    B(`dummy-${busy ? 1 : 0}`, MAP.dummy.x, MAP.dummy.y, (c2) => drawDummy(c2, MAP.dummy.x, MAP.dummy.y, t, busy, world.buildings.dummy));
+  }
   for (const [key, st] of Object.entries(world.workshops || {})) {
     const pos = MAP.workshops?.[key];
-    if (st?.level && pos) drawWorkshop(ctx, key, pos.x, pos.y, st, world, t);
+    if (st?.level && pos) B(`ws-${key}`, pos.x, pos.y, (c2) => drawWorkshop(c2, key, pos.x, pos.y, st, world, t));
   }
-  (world.hatcheries || []).forEach((h, i) => { const pos = MAP.hatcheries[i]; if (pos) drawHatchery(ctx, pos.x, pos.y, h, t); });
+  (world.hatcheries || []).forEach((h, i) => { const pos = MAP.hatcheries[i]; if (pos) B(`hatchery-${i}`, pos.x, pos.y, (c2) => drawHatchery(c2, pos.x, pos.y, h, t)); });
 
-  // field: the next plot for sale, then every plot you own
+  // the field: the next plot for sale (its dashes march), then the crops
   drawForSale(ctx, plotRect(world.plots.length), plotCost(world.plots.length + 1), t);
-  for (let i = 0; i < world.plots.length; i++) drawPlot(ctx, plotRect(i), world.plots[i], now, t, i);
+  for (let i = 0; i < world.plots.length; i++) { const r = plotRect(i); if (world.plots[i] && seen(r.x - 20, r.y - 30, r.w + 40, r.h + 40)) drawPlotCrop(ctx, r, world.plots[i], now, t, i); }
 
   drawSignpost(ctx, MAP.sign.x, MAP.sign.y, t);
   drawButterflies(ctx, WW, t);
 }
+// boxes (relative to a building's spot) big enough for any building, its roof, smoke and label
+const BOX_BUILDING = [-110, -150, 220, 200];
+const BOX_WIDE = [-80, -90, 160, 130];
 
 // One little hutch per pen spot (filled ones have a straw bed and a heart),
 // plus a dashed "for sale" hutch for the next spot.
 function drawHutches(ctx, world, t) {
   const spots = hutchSpots(world), slots = penSlots(world), used = housedCount(world);   // every spot gets a hutch, however many
   const n = Math.min(slots, spots.length);
-  for (let i = 0; i < n; i++) hutch(ctx, spots[i].x, spots[i].y, i < used);
+  if (n) {                                                    // all the hutches are one picture (they only change when the pen does)
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < n; i++) { x0 = Math.min(x0, spots[i].x); y0 = Math.min(y0, spots[i].y); x1 = Math.max(x1, spots[i].x); y1 = Math.max(y1, spots[i].y); }
+    const L = x0 - 16, T = y0 - 26, Wd = x1 - x0 + 34, Ht = y1 - y0 + 32;
+    stampRect(ctx, `hutches|${n}|${Math.min(used, n)}|${L}|${T}|${Wd}|${Ht}`, L, T, Wd, Ht, (c2) => {
+      for (let i = 0; i < n; i++) hutch(c2, spots[i].x - L, spots[i].y - T, i < used);
+    });
+  }
+
+}
+// the dashed "for sale" hutch at the back of the pen (its dashes march, so it's drawn live)
+function drawHutchForSale(ctx, world, t) {
+  const spots = hutchSpots(world), slots = penSlots(world);
   if (slots < spots.length) {
     const s = spots[slots];
     ctx.save();
@@ -435,6 +537,10 @@ function hutch(ctx, x, y, used) {
 
 // A raised wooden garden bed with tilled soil.
 function drawPlot(ctx, r, crop, now, t, i) {
+  stampRect(ctx, `plot|${r.w}|${r.h}|${crop ? 1 : 0}`, r.x - 2, r.y - 2, r.w + 6, r.h + 9, (c2) => drawPlotBox(c2, { ...r, x: 2, y: 2 }, crop));
+  if (crop) drawPlotCrop(ctx, r, crop, now, t, i);
+}
+function drawPlotBox(ctx, r, crop) {
   ctx.fillStyle = "rgba(0,0,0,0.2)"; ctx.beginPath(); ctx.roundRect(r.x + 1, r.y + 4, r.w, r.h, 7); ctx.fill();
   ctx.fillStyle = "#7d5333"; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 7); ctx.fill();
   ctx.fillStyle = "#9b6a40"; ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h - 3, 7); ctx.fill();
@@ -447,7 +553,8 @@ function drawPlot(ctx, r, crop, now, t, i) {
     ctx.fillStyle = "rgba(0,0,0,0.22)"; ctx.fillRect(sx + 3, y + 1.5, sw - 6, 2);
     ctx.fillStyle = crop ? "rgba(140,100,65,0.55)" : "rgba(150,110,72,0.6)"; ctx.fillRect(sx + 3, y - 1, sw - 6, 2);
   }
-  if (!crop) return;
+}
+function drawPlotCrop(ctx, r, crop, now, t, i) {
   const g = growth(crop, now);
   const ripe = g >= 1;
   const bobY = r.cy - 2 + (ripe ? Math.sin(t * 4 + i) * 1.5 : 0);
@@ -628,6 +735,10 @@ function inBox(ctx, cx, cy, size, fn) {
 }
 
 export function drawSprout(ctx, cx, cy, size) {
+  const sz = Math.round(size);
+  stampAt(ctx, `sprout|${sz}`, cx, cy, sz * 0.62, (c2, x, y) => drawSproutShape(c2, x, y, sz));
+}
+function drawSproutShape(ctx, cx, cy, size) {
   inBox(ctx, cx, cy, size, () => {
     ctx.strokeStyle = "#3f8f3a"; ctx.lineWidth = 2.5; ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(0, 12); ctx.quadraticCurveTo(1, 4, 0, -2); ctx.stroke();
@@ -638,6 +749,12 @@ export function drawSprout(ctx, cx, cy, size) {
 }
 
 export function drawCropSprite(ctx, kind, cx, cy, size, t = 0) {
+  const sz = Math.round(size);
+  // the glowcap pulses: 8 pictures per pulse
+  const f = kind === "glowcap" ? Math.floor(((t * 3) / TAU) * 8) % 8 : 0, tq = (f / 8) * (TAU / 3);
+  stampAt(ctx, `crop|${kind}|${sz}|${f}`, cx, cy, sz * 0.62, (c2, x, y) => drawCropShape(c2, kind, x, y, sz, tq));
+}
+function drawCropShape(ctx, kind, cx, cy, size, t = 0) {
   inBox(ctx, cx, cy, size, () => {
     if (kind === "berry") {
       ctx.fillStyle = "#3f8f3a";
@@ -677,6 +794,9 @@ export function drawCropSprite(ctx, kind, cx, cy, size, t = 0) {
 }
 
 export function drawHeart(ctx, cx, cy, size, color) {
+  stampAt(ctx, `heart|${color}|${size}`, cx, cy, size * 0.7, (c2, x, y) => drawHeartShape(c2, x, y, size, color));
+}
+function drawHeartShape(ctx, cx, cy, size, color) {
   inBox(ctx, cx, cy, size, () => {
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -758,7 +878,12 @@ export function drawSignpost(ctx, x, y, t = 0) {
 // Little icon over a creature showing what it's doing (no emojis — drawn shapes).
 //   forager: basket · farmhand: sprout · feeder: bowl · groomer: heart
 //   resting: z's · sad: grey raincloud · starving: empty bowl
+const STILL_ICONS = new Set(["forager", "farmhand", "feeder", "groomer", "meadow", "hauler"]);
 export function drawWorkIcon(ctx, x, y, kind, t) {
+  if (STILL_ICONS.has(kind)) return stampAt(ctx, `icon|${kind}`, x, y, 12, (c2, cx, cy) => drawWorkIconLive(c2, cx, cy, kind, 0));
+  drawWorkIconLive(ctx, x, y, kind, t);
+}
+function drawWorkIconLive(ctx, x, y, kind, t) {
   ctx.save();
   if (kind === "forager") {
     ctx.fillStyle = "#c9955a"; ctx.beginPath(); ctx.moveTo(x - 6, y - 3); ctx.lineTo(x + 6, y - 3); ctx.lineTo(x + 4, y + 4); ctx.lineTo(x - 4, y + 4); ctx.closePath(); ctx.fill();

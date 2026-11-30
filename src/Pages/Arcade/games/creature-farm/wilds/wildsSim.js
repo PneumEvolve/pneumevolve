@@ -216,7 +216,6 @@ export function makeUnit(st, c, slot) {
   const P = PERSONALITY[c.traits?.personality] || {};
   const lvl = c.skills?.fight || 1;
   const gold = c.traits?.rare ? 1.2 : 1;
-  const tired = (c.energy ?? 100) < 30 ? 0.75 : 1;              // tired creatures start a little worn out
   const maxHp = Math.round(R.hp * (1 + 0.12 * (lvl - 1)) * (P.hp || 1) * gold * (1 + hatBonus(c, "hp")));
   // moves start on auto: they fire on their own (tap Auto to switch a creature to manual)
   return {
@@ -224,7 +223,7 @@ export function makeUnit(st, c, slot) {
     hue: c.traits?.hue ?? SPECIES[c.species]?.hue ?? 0, size: c.traits?.size || 1, rare: !!c.traits?.rare, personality: c.traits?.personality,
     lvl, role: R.role, ab: R.ab, abs: movesFor(c).filter(m => m.open).map(m => ({ k: m.k, t: 0, auto: true })), healer: !!R.healer, regen: (R.regen || 0) + hatBonus(c, "regen"),
     hat: hatOf(c), abCd: hatBonus(c, "abCd"),
-    maxHp, hp: Math.round(maxHp * tired),
+    maxHp, hp: maxHp,                                        // everyone sets off at full health
     dmg: R.dmg * (1 + 0.1 * (lvl - 1)) * (P.dmg || 1) * gold * (1 + hatBonus(c, "dmg") + (R.healer ? hatBonus(c, "heal") : 0)),
     range: R.range * (R.range > 100 ? (P.range || 1) : 1), spd: R.spd * (P.spd || 1) * (1 + hatBonus(c, "spd")), cd: (R.cd * (P.cd || 1)) / (1 + hatBonus(c, "spd") * 0.5), armor: R.armor,
     luck: P.luck || 1,
@@ -466,6 +465,7 @@ export function startFight(st, type) {
   alive.forEach((u, i) => {
     u.x = 150 + (u.range > 100 ? -40 : 30); u.y = alive.length > 1 ? 160 + i * (240 / (alive.length - 1)) : 270;
     u.order = null; u.tgt = null; u.atkT = 0; u.st = {}; u.face = 1;
+    for (const a of u.abs || []) a.t = 0;                         // every fight starts with every move ready (health still carries over on a trip)
     if (u.ko) { u.ko = false; u.hp = Math.max(1, Math.round(u.maxHp * 0.2)); }
   });
   if (type === "boss") {

@@ -24,7 +24,7 @@ import { HATS, hatOf, hatsMade, planHatAll } from "./hats";
 import { toggleFav } from "./favorites";
 import { runMinutes, addRunLoot } from "./runLoot";
 import { movesFor } from "./wilds/wildsSim";
-import { tickLeague, playMatch, pickMatch, leagueOf, resultText, TEAM_SIZE, MAX_TEAMS, START_RATING, SESSION_SECS } from "./league/league";
+import { tickLeague, playMatch, pickMatch, leagueOf, resultText, setFocusFlags, energyOf, FULL_ENERGY, TEAM_SIZE, MAX_TEAMS, START_RATING, SESSION_SECS } from "./league/league";
 import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
@@ -833,7 +833,7 @@ function farmRules(w0, a) {
     }
     case "exp_recall": return withExp(w, a, (e) => { endExpedition(e, "home", a.t); });
     case "exp_mode": return withExp(w, a, (e) => { if (a.mode !== "push" && a.mode !== "hold") return false; e.mode = a.mode; });
-    case "exp_back": return withExp(w, a, (e) => { if (e.depth <= 0) return false; e.depth--; e.log = [`Backed up to level ${e.depth + 1}.`, ...e.log].slice(0, 8); });
+    case "exp_back": return withExp(w, a, (e) => { if (e.depth <= 0) return false; e.depth--; e.mode = "hold"; e.log = [`Backed up to level ${e.depth + 1} (holding there).`, ...e.log].slice(0, 8); });   // hold, or it would just push deeper again
     // Someone's watching: the fights wait for them (they keep this fresh every few seconds).
     case "exp_watch": return withExp(w, a, (e) => { e.watch = a.off ? null : { by, until: a.t + 15000 }; });
     case "exp_skip": return withExp(w, a, (e) => { if (!e.watch || e.watch.by !== by || e.nextAt <= a.t) return false; e.nextAt = a.t; });
@@ -979,6 +979,7 @@ function farmRules(w0, a) {
       if (job && c.job !== job && jobCap(w, job) != null && jobCount(w, job) >= jobCap(w, job)) return w;   // full (Training Dummy / Crafting Station)
       if (c.job === job && (c.station || null) === (station || null)) return w;
       const next = { ...c, job, station, follow: job ? null : c.follow, work: 0 };
+      if (job && next.spar != null) delete next.spar;                // a job takes it off "sparring only"
       return {
         ...w, creatures: { ...w.creatures, [c.id]: next },
         log: addLog(w.log, a, job === "crafter" ? `put ${c.name} to work at the ${WORKSHOPS[station].name}` : job ? `made ${c.name} a ${JOBS[job].name}` : `gave ${c.name} the day off`, "info"),
@@ -1478,12 +1479,23 @@ function farmRules(w0, a) {
       const nextId = L.nextId || 1;
       const team = old ? { ...old, cids, name: name || old.name } : { id: nextId, by, name: name || `Team ${nextId}`, cids, rating: START_RATING, w: 0, l: 0 };
       const teams = old ? L.teams.map(t => (t.id === old.id ? team : t)) : [...L.teams, team];
-      return { ...w, league: { ...L, teams, nextId: old ? nextId : nextId + 1 }, log: addLog(w.log, a, `${old ? "changed" : "made"} the sparring team ${team.name}`, "info") };
+      let creatures = w.creatures;
+      if (old?.focus) { creatures = setFocusFlags(creatures, old.cids.filter(id => !cids.includes(id)), null); creatures = setFocusFlags(creatures, cids, old.id); }
+      return { ...w, creatures, league: { ...L, teams, nextId: old ? nextId : nextId + 1 }, log: addLog(w.log, a, `${old ? "changed" : "made"} the sparring team ${team.name}`, "info") };
     }
     case "league_del": {
       const L = leagueOf(w), t = L.teams.find(x => x.id === a.id);
       if (!by || !t || t.by !== by) return w;
-      return { ...w, league: { ...L, teams: L.teams.filter(x => x.id !== t.id) }, log: addLog(w.log, a, `broke up the sparring team ${t.name}`, "info") };
+      return { ...w, creatures: t.focus ? setFocusFlags(w.creatures, t.cids, null) : w.creatures, league: { ...L, teams: L.teams.filter(x => x.id !== t.id) }, log: addLog(w.log, a, `broke up the sparring team ${t.name}`, "info") };
+    }
+    // Focus on sparring: the team's creatures leave their jobs and just rest and spar (or back to normal)
+    case "league_focus": {
+      const L = leagueOf(w), t = L.teams.find(x => x.id === a.id);
+      if (!by || !t || t.by !== by) return w;
+      const on = !!a.on;
+      const teams = L.teams.map(x => (x.id === t.id ? { ...x, focus: on, recharging: on && energyOf(w, t) < FULL_ENERGY } : x));   // tired when it starts: rest up to full first
+      return { ...w, creatures: setFocusFlags(w.creatures, t.cids, on ? t.id : null), league: { ...L, teams },
+        log: addLog(w.log, a, on ? `put ${t.name} on sparring only (no jobs, just rest and spar)` : `took ${t.name} off sparring only`, "info") };
     }
     // a Skirmish you played yourselves (skirmish/skirmishRoom.js): Fight practice for both teams
     case "skirmish_done": {

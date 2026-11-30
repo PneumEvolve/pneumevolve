@@ -15,7 +15,7 @@ import { favsOf, favFirst } from "../favorites";
 import FavStar from "../FavStar";
 import MoveFilter, { withMove } from "../minis/MoveFilter";
 import {
-  ZONES, ZONE_KEYS, FIGHTERS, FOODS, PACK_MAX, zoneFight, fightPower, roleOf, bestTeam, bestFighters, rankFor, plan,
+  ZONES, ZONE_KEYS, FIGHTERS, FOODS, PACK_MAX, zoneFight, fightPower, roleOf, bestTeam, bestFighters, rankFor, plan, healthTrend,
 } from "./expeditionSim";
 
 function btn(active = false, extra = {}) {
@@ -156,6 +156,28 @@ export function haulerText(exp, world, now) {
 }
 
 // ── A team slot card (tap to swap) ────────────────────────────────────────────
+const hpColor = (hp) => (hp >= 65 ? "#7fdc8a" : hp >= 40 ? "#ffd65a" : "#ff7a7a");
+// Team health after each recent fight (a little chart) and how it's going, in words.
+function HealthLine({ e }) {
+  const { now, trend, change } = healthTrend(e);
+  const h = e.hpHist || [];
+  const W2 = 84, H2 = 18;
+  const pts = h.map((v, i) => `${h.length < 2 ? W2 : (i / (h.length - 1)) * W2},${H2 - (v / 100) * H2}`).join(" ");
+  const words = trend === "new" ? "just getting started"
+    : trend === "dropping" ? `going down (${change} over the last 3 fights)${e.mode === "push" ? ": try Hold" : e.depth > 0 ? ": try Back up" : ": they may need more food"}`
+    : trend === "rising" ? `getting better (+${change})` : "steady";
+  return (
+    <div data-exp-health style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: trend === "dropping" ? "#ffb35c" : C.dim }}>
+      {h.length >= 2 && (
+        <svg width={W2} height={H2} style={{ flex: "none", background: "rgba(255,255,255,0.04)", borderRadius: 4 }}>
+          <polyline points={pts} fill="none" stroke={hpColor(now)} strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+      )}
+      <span><b style={{ color: hpColor(now) }}>Team health {now}%</b> · {words}</span>
+    </div>
+  );
+}
+
 function SlotCard({ c, label, on, onClick, ui, hauler }) {
   const { Portrait } = ui;
   return (
@@ -235,8 +257,20 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
               <div key={e.id} data-out={e.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                 <ZonePic zone={e.zone} w={72} h={44} />
                 <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-                  <div style={{ fontSize: 13, fontWeight: 900 }}>{ZONES[e.zone].name} · level {e.depth + 1} <span style={{ fontWeight: 700, color: C.dim, fontSize: 11 }}>{e.mode === "push" ? "pushing deeper" : "holding"}{mine ? "" : ` · ${nameOf(e.by)}'s team`}</span></div>
-                  <div style={{ display: "flex", gap: 3, alignItems: "center" }}>{e.fighters.map(id => world.creatures[id]).filter(Boolean).map(c => <Portrait key={c.id} species={c.species} traits={c.traits} size={22} />)}<span style={{ fontSize: 11, color: C.dim, marginLeft: 4 }}>{names.join(", ")}</span></div>
+                  <div style={{ fontSize: 13, fontWeight: 900 }}>{ZONES[e.zone].name} · level {e.depth + 1} <span style={{ fontWeight: 700, color: C.dim, fontSize: 11 }}>{e.mode === "push" ? "going deeper" : "holding"}{mine ? "" : ` · ${nameOf(e.by)}'s team`}</span></div>
+                  <div style={{ display: "flex", gap: 4, alignItems: "flex-end", flexWrap: "wrap" }}>
+                    {e.fighters.map(id => world.creatures[id]).filter(Boolean).map(c => {
+                      const hp = Math.round((e.hp?.[c.id] ?? 1) * 100);
+                      return (
+                        <span key={c.id} data-exp-hp={c.id} title={`${c.name}: ${hp}% health`} style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
+                          <Portrait species={c.species} traits={c.traits} size={22} />
+                          <span style={{ width: 26, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.12)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${hp}%`, background: hpColor(hp) }} /></span>
+                        </span>
+                      );
+                    })}
+                    <span style={{ fontSize: 11, color: C.dim, marginLeft: 4, alignSelf: "center" }}>{names.join(", ")}</span>
+                  </div>
+                  <HealthLine e={e} />
                   <div style={{ fontSize: 11, color: C.dim, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: e.supplies < 6 ? C.bad : C.dim, fontWeight: 800 }}><ItemIcon kind={e.food} size={14} />{e.supplies} left</span>
                     <span>{plural(e.wins, "win")}</span>
@@ -244,9 +278,18 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
                     <span>{haulerText(e, world, now)}</span>
                   </div>
                 </div>
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button data-watch={e.id} onClick={() => onWatch?.(e.id)} style={btn(true, { padding: "6px 12px" })}>Watch</button>
-                  {mine && <button onClick={() => W.dispatch({ type: "exp_recall", id: e.id })} disabled={!W.canAct} style={btn(false, { padding: "6px 10px", fontSize: 11 })}>Call home</button>}
+                <div style={{ display: "flex", flexDirection: "column", gap: 5, alignItems: "flex-end" }}>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button data-watch={e.id} onClick={() => onWatch?.(e.id)} style={btn(true, { padding: "6px 12px" })}>Watch</button>
+                    {mine && <button onClick={() => W.dispatch({ type: "exp_recall", id: e.id })} disabled={!W.canAct} style={btn(false, { padding: "6px 10px", fontSize: 11 })}>Call home</button>}
+                  </div>
+                  {mine && (
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <button data-exp-mode="push" disabled={!W.canAct} onClick={() => W.dispatch({ type: "exp_mode", id: e.id, mode: "push" })} title="Go one level deeper every few wins: tougher goop, better loot" style={btn(e.mode === "push", { padding: "4px 9px", fontSize: 11 })}>Go deeper</button>
+                      <button data-exp-mode="hold" disabled={!W.canAct} onClick={() => W.dispatch({ type: "exp_mode", id: e.id, mode: "hold" })} title="Stay on this level" style={btn(e.mode === "hold", { padding: "4px 9px", fontSize: 11 })}>Hold</button>
+                      {e.depth > 0 && <button data-exp-back disabled={!W.canAct} onClick={() => W.dispatch({ type: "exp_back", id: e.id })} title="Back up to an easier level (and hold there)" style={btn(false, { padding: "4px 9px", fontSize: 11 })}>Back up</button>}
+                    </div>
+                  )}
                 </div>
               </div>
             );
