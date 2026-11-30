@@ -24,6 +24,7 @@ import { HATS, hatOf, hatsMade, planHatAll } from "./hats";
 import { toggleFav } from "./favorites";
 import { runMinutes, addRunLoot } from "./runLoot";
 import { movesFor } from "./wilds/wildsSim";
+import { townBonus, cropHeadStart, townCost, townLevel, TOWN, lookChange, trainerCost, trainedToday, TRAINER_SECS } from "./shop";
 import { tickLeague, playMatch, pickMatch, leagueOf, resultText, setFocusFlags, energyOf, FULL_ENERGY, TEAM_SIZE, MAX_TEAMS, START_RATING, SESSION_SECS } from "./league/league";
 import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
@@ -648,7 +649,7 @@ function farmRules(w0, a) {
     case "plant": {
       if (!(a.i >= 0 && a.i < w.plots.length) || w.plots[a.i] || !CROPS[a.kind]) return w;
       const plots = w.plots.slice();
-      plots[a.i] = { kind: a.kind, at: a.t, by };
+      plots[a.i] = { kind: a.kind, at: a.t - CROPS[a.kind].grow * cropHeadStart(w), by };   // the Town's Clock Tower: crops start a little way grown
       return { ...w, plots };
     }
 
@@ -917,7 +918,7 @@ function farmRules(w0, a) {
         const c0 = creatures[id];
         if (!c0) continue;
         const c = { ...c0, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };
-        for (const line of addSkillXp(c, "fight", FIGHT_XP_SECS * (won ? 1 : 0.4))) log = addLog(log, a, line, "catch");
+        for (const line of addSkillXp(c, "fight", FIGHT_XP_SECS * (won ? 1 : 0.4) * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");   // the Town's Arena
         creatures[id] = c;
       }
       const x = { ...w, creatures };
@@ -1510,8 +1511,9 @@ function farmRules(w0, a) {
         for (const msg of addSkillXp(c, "fight", secs)) log = addLog(log, { ...a, by: null }, msg, "catch");
         creatures[id] = c;
       };
-      for (const id of win) pay(id, Math.round(SESSION_SECS * (a.upset ? 1.5 : 1)));
-      for (const id of lose) pay(id, Math.round(SESSION_SECS * 0.5));
+      const arena = 1 + townBonus(w, "arena");                       // the Town's Arena
+      for (const id of win) pay(id, Math.round(SESSION_SECS * (a.upset ? 1.5 : 1) * arena));
+      for (const id of lose) pay(id, Math.round(SESSION_SECS * 0.5 * arena));
       const who = (ids) => { const c = creatures[ids[0]]; return c ? `${c.name}'s team` : "a team"; };
       const text = a.mode === "challenge" ? (a.won ? `beat the sparring team ${a.vsName || ""} in a Skirmish` : `lost a Skirmish to the sparring team ${a.vsName || ""}`) : `Skirmish: ${who(win)} beat ${who(lose)}`;
       return { ...w, creatures, log: addLog(log, a, `${text}${a.upset ? " (upset!)" : ""}`.replace(/ {2,}/g, " "), "catch") };
@@ -1525,6 +1527,40 @@ function farmRules(w0, a) {
       return { ...out.w, log };
     }
     // Name a creature (owner only, any time).
+    // ── Late-game coin sinks (shop.js) ──
+    // The Town: one more level for one of its buildings (shared by the farm)
+    case "town_up": {
+      const T = TOWN[a.k];
+      if (!by || !T) return w;
+      const lvl = townLevel(w, a.k), cost = townCost(a.k, lvl);
+      if ((w.coins || 0) < cost) return w;
+      return { ...w, coins: Math.round((w.coins - cost) * 100) / 100, town: { ...(w.town || {}), [a.k]: lvl + 1 },
+        log: addLog(w.log, a, `upgraded the ${T.name} to level ${lvl + 1} (${cost} coins)`, "info") };
+    }
+    // A new look for one of your creatures: colour, pattern, aura (just for looks)
+    case "dye": {
+      const c = w.creatures[a.cid];
+      if (!by || !c || c.owner !== by) return w;
+      const ch = lookChange(c.traits, a);
+      if (!ch.changed || (w.coins || 0) < ch.cost) return w;
+      const traits = { ...c.traits };
+      for (const [k, v] of Object.entries(ch.next)) { if (v == null) delete traits[k]; else traits[k] = v; }
+      if (!traits.pattern) delete traits.pHue;
+      if (!traits.aura) delete traits.aHue;
+      return { ...w, coins: Math.round((w.coins - ch.cost) * 100) / 100, creatures: { ...w.creatures, [c.id]: { ...c, traits } },
+        log: addLog(w.log, a, `gave ${c.name} ${ch.parts.join(", ")}${ch.cost ? ` (${ch.cost} coins)` : ""}`, "info") };
+    }
+    // Hire a trainer: an hour of Fight practice, once per creature per farm day
+    case "trainer": {
+      const c = w.creatures[a.cid];
+      const cost = trainerCost(c);
+      if (!by || !c || !canManage(c, by) || !w.buildings?.dummy || cost == null || trainedToday(w, c) || c.away || c.grow != null || (w.coins || 0) < cost) return w;
+      const nc = { ...c, trainedDay: w.day };
+      let log = w.log;
+      for (const line of addSkillXp(nc, "fight", TRAINER_SECS)) log = addLog(log, { ...a, by: null }, line, "catch");
+      return { ...w, coins: Math.round((w.coins - cost) * 100) / 100, creatures: { ...w.creatures, [c.id]: nc },
+        log: addLog(log, a, `hired a trainer for ${c.name}: an hour of Fight practice (${cost} coins)`, "info") };
+    }
     // the 2 moves a creature brings to battles (Story, Skirmish, Sparring), from its first 3
     case "set_loadout": {
       const c = w.creatures[a.cid];

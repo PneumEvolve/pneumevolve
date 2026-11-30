@@ -186,6 +186,7 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
     const fx0 = -bw * 0.45, fy0 = bh * 0.15;
     for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI; ctx.beginPath(); ctx.moveTo(fx0 - Math.cos(a) * 2.6, fy0 - Math.sin(a) * 2.6); ctx.lineTo(fx0 + Math.cos(a) * 2.6, fy0 + Math.sin(a) * 2.6); ctx.stroke(); }
   }
+  if (traits.pattern) drawPattern(ctx, traits, species, bw, bh);     // a bought look (shop.js)
   ctx.restore();
   // top shine
   ctx.fillStyle = "rgba(255,255,255,0.45)";
@@ -230,6 +231,44 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
 
   // rare: twinkling sparkles around it
   if (traits.rare && !opts.noSparkle) drawSparkles(ctx, x, y, s, bw, bh, t, alpha);
+  if (traits.aura && !opts.noSparkle) drawAura(ctx, x, y, s, bw, bh, t, alpha, traits);
+}
+// A bought pattern, painted inside the body outline (the caller has clipped to the body).
+function drawPattern(ctx, traits, species, bw, bh) {
+  const sp = SPECIES[species];
+  ctx.fillStyle = traits.pHue != null ? `hsla(${traits.pHue}, 70%, 45%, 0.85)` : traits.rare ? "hsla(36, 80%, 38%, 0.75)" : `hsla(${traits.hue}, ${sp?.sat ?? 50}%, ${Math.max(12, (sp?.light ?? 55) - 24)}%, 0.8)`;
+  const p = traits.pattern;
+  if (p === "spots") {
+    for (const [sx, sy, r] of [[-0.55, -0.55, 0.2], [0.05, -0.85, 0.15], [0.5, -0.4, 0.17], [-0.25, -0.1, 0.13], [0.35, 0.05, 0.12], [-0.7, 0.1, 0.11]]) { ctx.beginPath(); ctx.arc(sx * bw, sy * bh, r * Math.max(bw, bh), 0, TAU); ctx.fill(); }
+  } else if (p === "stripes") {
+    for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * bw * 0.36 - bw * 0.07, -bh * 2); ctx.quadraticCurveTo(i * bw * 0.36 + bw * 0.12, -bh * 0.5, i * bw * 0.36 - bw * 0.07, bh); ctx.lineTo(i * bw * 0.36 + bw * 0.07, bh); ctx.quadraticCurveTo(i * bw * 0.36 + bw * 0.26, -bh * 0.5, i * bw * 0.36 + bw * 0.07, -bh * 2); ctx.closePath(); ctx.fill(); }
+  } else if (p === "stars") {
+    const star = (cx, cy, r) => { ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); };
+    star(-bw * 0.45, -bh * 0.5, 4.2); star(bw * 0.3, -bh * 0.75, 3.2); star(bw * 0.1, -bh * 0.05, 3.6); star(-bw * 0.7, bh * 0.05, 2.6);
+  } else if (p === "patches") {
+    ctx.beginPath(); ctx.ellipse(-bw * 0.45, -bh * 0.55, bw * 0.38, bh * 0.32, 0.4, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(bw * 0.45, -bh * 0.05, bw * 0.3, bh * 0.28, -0.3, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-bw * 0.15, bh * 0.2, bw * 0.18, bh * 0.15, 0, 0, TAU); ctx.fill();
+  }
+}
+// A bought aura: sparkles or little hearts floating around the creature (drawn live, not in the sprite).
+export function drawAura(ctx, x, y, s, bw, bh, t, alpha, traits) {
+  const h = traits.aHue ?? 50;
+  ctx.save();
+  if (traits.aura === "sparkle") {
+    for (let i = 0; i < 4; i++) {
+      const a = t * 1.1 + i * 1.57, tw = (Math.sin(t * 4 + i * 1.9) + 1) / 2;
+      ctx.globalAlpha = alpha * (0.45 + tw * 0.55);
+      drawTwinkle(ctx, x + Math.cos(a) * (bw + 9) * s, y - (bh + 4) * s + Math.sin(a) * (bh + 7) * s, (2.2 + tw * 3) * s, `hsl(${h}, 95%, 75%)`);
+    }
+  } else if (traits.aura === "hearts") {
+    for (let i = 0; i < 3; i++) {
+      const k = (t * 0.45 + i / 3) % 1;
+      ctx.globalAlpha = alpha * Math.sin(k * Math.PI);
+      drawHeart(ctx, x + Math.sin(t * 1.3 + i * 2.1) * (bw + 4) * s * 0.8, y - (bh * 1.4 + 6 + k * 22) * s, 8 * s, `hsl(${h}, 85%, 68%)`);
+    }
+  }
+  ctx.restore();
 }
 function drawSparkles(ctx, x, y, s, bw, bh, t, alpha) {
   {
@@ -349,7 +388,7 @@ export function drawCreatureFast(ctx, x, y, species, traits, opts = {}) {
   else if (animatesIdle(sp)) { frame = Math.floor(((t * 5) / TAU) * 4) % 4; ph = (frame / 4) * TAU + 0.6; }
   else frame = 0;
   if (!moving) blink = Math.sin(t * 1.3 + (traits.hue || 0)) > 0.985;
-  const key = `${species}|${traits.hue}|${traits.rare ? 1 : 0}|${traits.personality || ""}|${traits.hat || ""}|${traits.look ? JSON.stringify(traits.look) : ""}|${k}|${moving ? "m" : "i"}${frame}|${blink ? "b" : ""}|${opts.sleepy ? "z" : ""}`;
+  const key = `${species}|${traits.hue}|${traits.rare ? 1 : 0}|${traits.personality || ""}|${traits.hat || ""}|${traits.look ? JSON.stringify(traits.look) : ""}|${traits.pattern || ""}${traits.pHue ?? ""}|${k}|${moving ? "m" : "i"}${frame}|${blink ? "b" : ""}|${opts.sleepy ? "z" : ""}`;
   let spr = SPRITES.get(key);
   if (!spr) {
     trim(SPRITES, SPRITE_MAX);
@@ -378,6 +417,7 @@ export function drawCreatureFast(ctx, x, y, species, traits, opts = {}) {
   ctx.drawImage(spr.cv, BOX.l, BOX.t, spr.W / spr.k, spr.H / spr.k);
   ctx.restore();
   if (traits.rare) drawSparkles(ctx, x, y, s, bw, bh, t, alpha);
+  if (traits.aura) drawAura(ctx, x, y, s, bw, bh, t, alpha, traits);
 }
 export const creatureSpriteCount = () => SPRITES.size;
 

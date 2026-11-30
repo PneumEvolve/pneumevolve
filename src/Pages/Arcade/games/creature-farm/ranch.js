@@ -35,6 +35,7 @@ import { HAT_MAKER_COST, hatJob, hatBonus, crownOnFarm, hatOf } from "./hats";
 import { friendBonus, bestFriendOf, together } from "./friends";
 import { SPECIES, CROPS } from "./species";
 import { RARITY_INFO, GROW_SECS, growRate, settleSkills, lookFor, comboKey, hatcherySpeed, startEgg, seededRng, talentBoost, goodsRates, typeCounts } from "./eggs";
+import { townBonus, cropHeadStart } from "./shop";
 
 // ── Tuning ────────────────────────────────────────────────────────────────────
 export const H = 3600;
@@ -242,8 +243,9 @@ export const hasGoods = (w, goods) => !goods || Object.entries(goods).every(([k,
 // Prices are fixed: every item always sells for its listed price, and buying
 // (food and creature goods only) costs double. The only thing whose value
 // changes is a creature, by its skills and whether it's golden (rehomePrice).
-export const priceOf = (w, k) => ITEMS[k]?.price || 0;
-export const buyPriceOf = (w, k) => priceOf(w, k) * 2;
+// (the Town's Market Hall adds 2% a level to what things sell for; buying isn't affected)
+export const priceOf = (w, k) => (ITEMS[k]?.price || 0) * (1 + townBonus(w, "market"));
+export const buyPriceOf = (w, k) => (ITEMS[k]?.price || 0) * 2;
 export const fmtCoins = (n) => (n >= 10 || Number.isInteger(n) ? String(Math.floor(n)) : n.toFixed(1));
 // Sell n of item k right now. Returns coins earned.
 export function sellNow(w, k, n, factor = 1) {
@@ -488,6 +490,7 @@ export function stepRanch(w, dt, tMs, rep) {
   const atStation = makers(w);
   const crown = crownOnFarm(w);
   const well = projectDone(w, "well"), garden = projectDone(w, "garden");
+  const library = 1 + townBonus(w, "library"), fountain = 1 - townBonus(w, "fountain"), headStart = cropHeadStart(w);   // the Town
   // Snowpuffs (and Fluffy Earmuffs) keep the pen cozy: everyone housed gets a little happier
   const cozy = Math.min(0.8, list.reduce((n, c) => (c.housed && !c.away ? n + talentBoost(c, "happy") + (hatOf(c) === "earmuffs" ? 0.3 : 0) : n), 0));
   // who's working which job right now (friends on the same job work faster, and grow closer)
@@ -512,7 +515,7 @@ export function stepRanch(w, dt, tMs, rep) {
     if (c.resting && c.energy >= RESTED) c.resting = false;
     if (!c.resting && c.energy < TIRED && c.job) c.resting = true;
 
-    let dh = -HAPPY_DECAY * (pw.happy || 1) * (hasPerk(w, c.owner, "kindheart") ? 0.8 : 1) * (well ? 0.9 : 1);   // Kind Heart perk, the Old Well
+    let dh = -HAPPY_DECAY * (pw.happy || 1) * (hasPerk(w, c.owner, "kindheart") ? 0.8 : 1) * (well ? 0.9 : 1) * fountain;   // Kind Heart perk, the Old Well, the Town's Fountain
     if (c.hunger < 25) dh -= HAPPY_STARVING * (pw.happy || 1);
     else if (c.hunger > 60 && c.energy > 30) dh += HAPPY_CONTENT;
     if (bfHome) dh += HAPPY_CONTENT * 0.6;                                  // their Best friend is home
@@ -615,7 +618,7 @@ export function stepRanch(w, dt, tMs, rep) {
       if (learning) {
         const s = job.skill;
         c.xp = { ...(c.xp || {}) };
-        c.xp[s] = (c.xp[s] || 0) + dt * xpMul * (hasPerk(w, c.owner, "coach") ? 1.15 : 1);   // Coach perk
+        c.xp[s] = (c.xp[s] || 0) + dt * xpMul * (hasPerk(w, c.owner, "coach") ? 1.15 : 1) * library;   // Coach perk, the Town's Library
         if (c.skills[s] < 10 && c.xp[s] >= xpForNext(c.skills[s])) {
           c.xp[s] -= xpForNext(c.skills[s]);
           c.skills = { ...c.skills, [s]: c.skills[s] + 1 };
@@ -651,7 +654,7 @@ export function stepRanch(w, dt, tMs, rep) {
         if (crop && CROPS[crop.kind].type !== "food") { i++; continue; }   // they leave lure crops alone
         slots--;
         // the owner's perks work for their Farmhands too (farmer.js)
-        const sow = () => { const kind = plantChoice(w, h); return { kind, at: tMs - (hasPerk(w, h.owner, "greenthumb") ? CROPS[kind].grow * 0.2 : 0), by: null }; };
+        const sow = () => { const kind = plantChoice(w, h); return { kind, at: tMs - CROPS[kind].grow * ((hasPerk(w, h.owner, "greenthumb") ? 0.2 : 0) + headStart), by: null }; };   // Green Thumb perk, the Town's Clock Tower
         if (!crop) plots[i] = sow();
         else if (tMs - crop.at >= CROPS[crop.kind].grow) {
           store(w, crop.kind, CROPS[crop.kind].yield + (hasPerk(w, h.owner, "bigpockets") ? 1 : 0), rep, "farm");

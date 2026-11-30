@@ -11,6 +11,7 @@
 
 import { newDuel, autoDuel } from "../story/storySim";
 import { addSkillXp } from "../ranch";
+import { townBonus } from "../shop";
 
 export const TEAM_SIZE = 4;
 export const MAX_TEAMS = 8;
@@ -86,7 +87,8 @@ export function playMatch(w, a, b, tMs, seedStr) {
   const aWins = res.aWins;
   const eA = expected(a.rating, b.rating);
   const eWin = aWins ? eA : 1 - eA;
-  const xp = matchXp(eWin);
+  const xp = matchXp(eWin), arena = 1 + townBonus(w, "arena");   // the Town's Arena
+  xp.win = Math.round(xp.win * arena); xp.lose = Math.round(xp.lose * arena);
   const delta = Math.round(ELO_K * ((aWins ? 1 : 0) - eA));
   const creatures = { ...w.creatures };
   const ups = [];

@@ -30,6 +30,7 @@ import { RARITY_INFO, HATCHERY_MAX, hatcheryCost, eggPreview, typeLabel, typeDet
 import { plotCost, PLOT_COUNT } from "./farmWorld";
 import ExpeditionsTab from "./expeditions/ExpeditionsTab";
 import LeagueTab from "./league/LeagueTab";
+import { LooksTab, TrainerRow, TownTab } from "./ShopParts";
 import HatsTab, { HatRow } from "./HatsTab";
 import ProjectsTab from "./ProjectsTab";
 import { LEVELS, friendsOf, growing, friendBonus, bestFriendOf } from "./friends";
@@ -48,7 +49,7 @@ export const MANAGER_PANEL_W = "min(100%, max(58%, 560px))";
 
 // 10 tabs (Forecast lives at the bottom of Overview, Storage at the top of Market,
 // and the Sticker Book has its own button on the farm screen).
-const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["jobs", "Jobs"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["league", "Sparring"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
+const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["jobs", "Jobs"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["league", "Sparring"], ["town", "Town"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
 const TAB_MOVED = { forecast: "overview", storage: "market" };
 
 export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition, onOpenBook }) {
@@ -95,6 +96,7 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         {tab === "hats" && <HatsTab world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "jobs" && <JobsBoard world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} onWatch={onWatchExpedition} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
+        {tab === "town" && <TownTab world={world} W={W} ui={{ Card }} />}
         {tab === "league" && <LeagueTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} ui={{ Card, Portrait }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}
         {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} />}
@@ -505,7 +507,7 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
       {open && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 6 }}>
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
-            {[["about", "About"], ["job", "Job & home"], ["friends", `Friends${nFriends ? ` · ${nFriends}` : ""}`], ["moves", "Moves"]].map(([k, label]) => (
+            {[["about", "About"], ["job", "Job & home"], ["friends", `Friends${nFriends ? ` · ${nFriends}` : ""}`], ["moves", "Moves"], ["looks", "Looks"]].map(([k, label]) => (
               <button key={k} data-ctab={k} onClick={() => setTab(k)} style={btn(tab === k, { padding: "5px 10px", fontSize: 12 })}>{label}</button>
             ))}
           </div>
@@ -531,7 +533,9 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
             ))}
           </div>
           </>}
+          {tab === "looks" && <LooksTab c={c} world={world} W={W} myId={myId} ui={{ Portrait }} />}
           {tab === "moves" && <>
+            <TrainerRow c={c} world={world} W={W} can={can} />
             <div style={{ fontSize: 12, color: C.dim }}>Talents: {typeCounts(c).map(({ type, n }) => TALENTS[type] && `${TALENTS[type].text} (+${Math.round(TALENTS[type].boost * n / 4 * 100)}%)`).filter(Boolean).join(" · ") || "none"}</div>
           <div>
             <div style={sub}>Wilds moves <span style={{ color: C.faint, textTransform: "none", letterSpacing: 0 }}>(slots open at Fight 1, 3, 5, 8; more genes of a type = more of its moves)</span></div>
@@ -1544,7 +1548,7 @@ function Canvas({ size, draw, deps = [] }) {
   return <canvas ref={ref} style={{ width: size, height: size, flexShrink: 0, display: "inline-block", verticalAlign: "middle" }} />;
 }
 export function Portrait({ species, traits, size }) {
-  return <Canvas size={size} deps={[species, traits.hue, traits.rare, traits.size, JSON.stringify(traits.look || null)]} draw={(ctx, s) => {
+  return <Canvas size={size} deps={[species, traits.hue, traits.rare, traits.size, JSON.stringify(traits.look || null), traits.pattern, traits.pHue, traits.aura, traits.aHue]} draw={(ctx, s) => {
     ctx.save(); ctx.translate(s / 2, s * 0.86); ctx.scale(s / 64, s / 64);
     drawCreature(ctx, 0, 0, species, traits, { face: 1, t: 1 });
     ctx.restore();
