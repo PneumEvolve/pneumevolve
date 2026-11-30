@@ -23,6 +23,7 @@ import { addXp, pickPerk, hasPerk, XP_FOR, GAMES, BEFRIEND_XP, PERK_EVERY, PERKS
 import { HATS, hatOf, hatsMade, planHatAll } from "./hats";
 import { toggleFav } from "./favorites";
 import { runMinutes, addRunLoot } from "./runLoot";
+import { movesFor } from "./wilds/wildsSim";
 import { tickLeague, playMatch, pickMatch, leagueOf, resultText, TEAM_SIZE, MAX_TEAMS, START_RATING, SESSION_SECS } from "./league/league";
 import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
@@ -1512,6 +1513,14 @@ function farmRules(w0, a) {
       return { ...out.w, log };
     }
     // Name a creature (owner only, any time).
+    // the 2 moves a creature brings to battles (Story, Skirmish, Sparring), from its first 3
+    case "set_loadout": {
+      const c = w.creatures[a.cid];
+      if (!by || !c || c.owner !== by) return w;
+      const first3 = movesFor(c).slice(0, 3).map(m => m.k);
+      const moves = [...new Set((a.moves || []).map(String))].filter(k => first3.includes(k)).slice(0, 2);
+      return { ...w, creatures: { ...w.creatures, [c.id]: { ...c, loadout: moves } } };
+    }
     case "rename": {
       const c = w.creatures[a.cid];
       const name = String(a.name || "").replace(/[^\p{L}\p{N} '\-]/gu, "").trim().slice(0, 14);

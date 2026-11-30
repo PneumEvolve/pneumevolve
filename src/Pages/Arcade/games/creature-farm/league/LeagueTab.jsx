@@ -10,8 +10,8 @@ import { C } from "../../../ui";
 import TeamPicker from "../minis/TeamPicker";
 import { favPick, favsOf } from "../favorites";
 import { bestFighters, roleOf } from "../expeditions/expeditionSim";
-import { movesFor } from "../wilds/wildsSim";
-import { SMOVES } from "../story/storySim";
+import { SMOVES, loadoutOf } from "../story/storySim";
+import Loadout from "../story/Loadout";
 import {
   leagueOf, whyNot, pickMatch, expected, matchXp, resultText, xpText,
   TEAM_SIZE, MAX_TEAMS, ENERGY_COST, READY_ENERGY, GAP_MIN, GAP_MAX, SESSION_SECS,
@@ -24,7 +24,7 @@ function btn(active = false, extra = {}) {
     border: active ? "none" : "1px solid rgba(255,255,255,0.15)", ...extra,
   };
 }
-const movesText = (c) => movesFor(c).slice(0, 2).filter(x => x.open && SMOVES[x.k]).map(x => SMOVES[x.k].name).join(" + ") || "just Attack";
+const movesText = (c) => { const L = loadoutOf(c); return (L.picks.map(k => SMOVES[k].name).join(" + ") || "just Attack") + (L.sup ? ` + super ${SMOVES[L.sup].name}` : ""); };
 const mins = (ms) => Math.max(0, Math.ceil(ms / 60000));
 
 export default function LeagueTab({ world, W, myId, now, nameOf = (id) => `Player ${id}`, ui }) {
@@ -120,6 +120,7 @@ export default function LeagueTab({ world, W, myId, now, nameOf = (id) => `Playe
                 best={() => favPick(list, TEAM_SIZE, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
                 sub={(c) => `${roleOf(c)} · Fight ${c.skills?.fight || 1} · ${movesText(c)}`} />
             )}
+            <Loadout ids={picks} world={world} W={W} myId={myId} />
             <div style={{ fontSize: 11, color: C.dim }}>A creature can only be on one team. Teams start at 1000 (changing who's on a team keeps its rating).</div>
             <div style={{ display: "flex", gap: 8 }}>
               <button data-team-save disabled={!W.canAct || picks.length !== TEAM_SIZE} onClick={save} style={btn(true)}>{edit === "new" ? "Save team" : "Save changes"}</button>

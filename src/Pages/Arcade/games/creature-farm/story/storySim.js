@@ -48,20 +48,51 @@ export const SMOVES = {
   static:   { name: "Static Field",  cd: 3, target: "foe",  desc: "A zap that leaves the goop Shocked: it takes 50% more from everyone for 2 rounds." },
   iceshell: { name: "Ice Shell",     cd: 3, target: "self", desc: "Pulls the goop's attacks onto itself, takes 60% less for 2 rounds, and heals itself 15%." },
   snowmelt: { name: "Snowmelt",      cd: 4, target: "team", desc: "Heals the whole team by 18% and puts out burns." },
+  // 3rd moves (open at Fight 5)
+  stone:    { name: "Stone Skin",    cd: 4, target: "team", desc: "The whole team takes 35% less damage for 2 rounds." },
+  bloom:    { name: "Overgrowth",    cd: 4, target: "team", desc: "Heals itself 35%, and the whole team heals 8% a round for 3 rounds." },
+  kindle:   { name: "Kindle",        cd: 4, target: "self", desc: "For 2 rounds it hits 40% harder and its hits set the goop burning." },
+  rain:     { name: "Gentle Rain",   cd: 4, target: "team", desc: "Heals the whole team 20%, puts out burns, and soaks every goop (Zaplings love that)." },
+  tailwind: { name: "Tailwind",      cd: 4, target: "team", desc: "The whole team hits 25% harder for 2 rounds, and everyone's moves are ready 1 round sooner." },
+  moon:     { name: "Moonbeam",      cd: 3, target: "ally", desc: "Heals the most hurt friend by half." },
+  overcharge:{ name: "Overcharge",   cd: 4, target: "self", desc: "Hits 80% harder for 2 rounds." },
+  chill:    { name: "Frost Breath",  cd: 3, target: "foe",  desc: "Freezes a goop: it skips its turn, and its hits are 40% weaker for 2 rounds." },
+  // supers: the 4th move (opens at Fight 8). Charges up during the fight, once per battle.
+  avalanche:{ name: "Avalanche",     cd: 0, target: "foes", super: true, desc: "SUPER: a huge rockslide hits every goop (×2) and stuns them all." },
+  grove:    { name: "Ancient Grove", cd: 0, target: "foes", super: true, desc: "SUPER: roots every goop (they skip their turn) and hurts them all (×1.4)." },
+  inferno:  { name: "Inferno",       cd: 0, target: "foes", super: true, desc: "SUPER: a wall of fire hits every goop (×2.4) and leaves them burning for 3 rounds." },
+  tide:     { name: "Tidal Wave",    cd: 0, target: "team", super: true, desc: "SUPER: knocked-out friends get back up at 40%, and everyone heals 35%." },
+  cyclone:  { name: "Cyclone",       cd: 0, target: "foes", super: true, desc: "SUPER: a whirlwind stuns every goop, hurts them (×1.2) and makes their hits 40% weaker for 2 rounds." },
+  starfall: { name: "Starfall",      cd: 0, target: "foes", super: true, desc: "SUPER: stars hit every goop (×2.6), right through shields." },
+  storm:    { name: "Thunderstorm",  cd: 0, target: "foes", super: true, desc: "SUPER: 6 lightning bolts (×0.9) hit random goop and stun them (double on soaked ones)." },
+  blizzard: { name: "Blizzard",      cd: 0, target: "foes", super: true, desc: "SUPER: freezes every goop (they skip their turn), hurts them (×1.3) and makes their hits 40% weaker for 3 rounds." },
 };
+// a super charges this much each round, and a bit more each time its creature is hit
+export const SUPER_ROUND = 30, SUPER_HIT = 8;
+// The moves a creature brings: Attack + 2 picked from its first 3 (c.loadout, or the
+// first 2 open ones) + its 4th move as a super, once it's open.
+export function loadoutOf(c) {
+  const mv = movesFor(c);
+  const open3 = mv.slice(0, 3).filter(m => m.open && SMOVES[m.k] && !SMOVES[m.k].super).map(m => m.k);
+  const pick = (Array.isArray(c.loadout) ? c.loadout : []).filter(k => open3.includes(k)).slice(0, 2);
+  for (const k of open3) if (pick.length < 2 && !pick.includes(k)) pick.push(k);
+  const sup = mv[3]?.open && SMOVES[mv[3].k] ? mv[3].k : null;
+  return { picks: pick, sup, choices: mv.slice(0, 3), supInfo: mv[3] || null };
+}
 const ZAPS = new Set(["chain", "static"]);
 
 // ── your creatures ───────────────────────────────────────────────────────────
 // Health and punch come from its type (Wilds role) and Fight level.
 export function storyUnit(c, slot, i, autoOff = []) {
   const R = ROLES[c.species] || ROLES.pebblet, f = c.skills?.fight || 1, lvl = 1 + TUNE.lvl * (f - 1);
-  const specials = movesFor(c).slice(0, 2).filter(m => m.open && SMOVES[m.k]).map(m => m.k);
+  const L = loadoutOf(c), specials = L.picks;
   const hp = Math.round((R.hp / 3.5) * lvl * (c.traits?.rare ? 1.1 : 1));
   return {
     id: `u${i}`, cid: c.id, side: "me", slot, name: c.name, species: c.species, traits: c.traits || {}, weak: [],
     // atk: +5 so tanks and healers still chip in
     hp, maxHp: hp, atk: Math.round((R.dmg * 1.2 + 5) * lvl), armor: R.armor || 0, fight: f,
     moves: ["attack", ...specials].map(k => ({ k, t: 0, auto: !autoOff.includes(k) })),
+    sup: L.sup ? { k: L.sup, charge: 0, used: false, auto: !autoOff.includes(L.sup) } : null,
     st: {}, plan: null, manual: false, down: false,
   };
 }
@@ -103,7 +134,9 @@ export function newBattle(team, foes, { seed = 1, mult = 1, autoOff = {} } = {})
 }
 export const alive = (list) => list.filter(u => !u.down);
 export const unitById = (b, id) => b.me.find(u => u.id === id) || b.foes.find(u => u.id === id);
-const ready = (u, k) => u.moves.find(m => m.k === k && m.t <= 0);
+// a move that can be used now (a super: charged up and not used yet)
+const ready = (u, k) => u.moves.find(m => m.k === k && m.t <= 0) || (u.sup && u.sup.k === k && !u.sup.used && u.sup.charge >= 100 ? u.sup : null);
+export const superReady = (u) => !!(u.sup && !u.sup.used && u.sup.charge >= 100);
 
 // The goop say what they'll do, and every creature without a manual plan gets its auto plan.
 export function planRound(b) {
@@ -140,13 +173,26 @@ export function autoPlan(b, u) {
   const charger = foes.find(g => g.intent?.k === "charge" || g.intent?.k === "smash");
   const aimed = (id) => foes.some(g => g.intent?.target === id && (g.intent.k === "smash" || g.intent.n >= 12));
   const many = foes.length >= 2 || foes.some(g => g.boss);
-  if ((can("splash") || can("snowmelt")) && (hurt.length >= 1 || avg < 0.7)) return { k: can("splash") ? "splash" : "snowmelt" };
+  // the super, once it's charged
+  if (superReady(u) && u.sup.auto) {
+    const sk = u.sup.k;
+    if (sk === "tide") { if (b.me.some(a => a.down) || avg < 0.5) return { k: sk }; }
+    else if (SMOVES[sk].target === "foe") return { k: sk, target: bestTarget(b, u).id };
+    else if (SMOVES[sk].target === "foes" || SMOVES[sk].super) return { k: sk };
+    else return { k: sk };
+  }
+  if (can("moon") && team.some(a => a.hp / a.maxHp < 0.5)) return { k: "moon" };
+  for (const k of ["splash", "rain", "snowmelt"]) if (can(k) && (hurt.length >= 1 || avg < 0.7)) return { k };
+  if (can("bloom") && (u.hp / u.maxHp < 0.6 || avg < 0.75)) return { k: "bloom" };
   if (can("bubble") && team.some(a => a.hp / a.maxHp < 0.55 || aimed(a.id))) return { k: "bubble" };
   const smasher = foes.find(g => g.intent?.k === "smash" || g.intent?.k === "charge");
   if (smasher && can("rock")) return { k: "rock", target: smasher.id };
   if (smasher && can("snare")) return { k: "snare", target: smasher.id };
   for (const k of ["iceshell", "shell", "thorns"]) if (can(k) && u.hp / u.maxHp > 0.35 && (many || team.some(a => a.id !== u.id && aimed(a.id)))) return { k };
+  if (can("stone") && team.length >= 2 && (many || team.some(a => aimed(a.id)))) return { k: "stone" };
   if (can("glow") && many && team.length >= 2) return { k: "glow" };
+  if (can("tailwind") && team.length >= 2) return { k: "tailwind" };
+  if (smasher && can("chill")) return { k: "chill", target: smasher.id };
   if (can("dazzle") && (many || charger)) return { k: "dazzle" };
   if (can("gust") && (many || charger)) return { k: "gust" };
   if (can("chain") && (foes.length >= 2 || foes.some(g => g.st.soak))) return { k: "chain" };
@@ -154,6 +200,8 @@ export function autoPlan(b, u) {
   if (can("volley") && foes.length >= 2) return { k: "volley" };
   const big = [...foes].sort((a, c) => c.hp - a.hp)[0];
   if (can("static") && big.hp > u.atk * 3) return { k: "static", target: big.id };
+  for (const k of ["overcharge", "kindle"]) if (can(k) && foes.reduce((n, g) => n + g.hp, 0) > u.atk * 4) return { k };
+  if (can("chill") && many) return { k: "chill", target: [...foes].sort((a, c) => c.dmg - a.dmg || c.atk - a.atk)[0].id };
   const low = bestTarget(b, u);
   if (can("dash")) return { k: "dash", target: low.id };
   if (can("rock")) return { k: "rock", target: low.id };
@@ -180,7 +228,7 @@ export function setPlan(b, uid, k, target) {
   return true;
 }
 export function setAuto(b, uid, k, on) {
-  const u = b.me.find(x => x.id === uid), m = u?.moves.find(x => x.k === k);
+  const u = b.me.find(x => x.id === uid), m = u?.moves.find(x => x.k === k) || (u?.sup?.k === k ? u.sup : null);
   if (!m || k === "attack") return false;
   m.auto = !!on;
   if (!u.manual && b.phase === "plan") u.plan = autoPlan(b, u);
@@ -195,7 +243,9 @@ function hurt(b, src, g, amount, tags = []) {
   if ((g.st.stun || 0) > 0) { n *= STUN_BONUS; tags.push("open"); }
   if ((g.st.shocked || 0) > 0) n *= 1.5;
   if (src && (g.weak || []).includes(src.species)) { n *= 1.6; tags.push("weak"); }
-  if ((g.st.shield || 0) > 0) n *= 0.4;
+  if ((g.st.shield || 0) > 0 && !tags.includes("pierce")) n *= 0.4;
+  if ((g.st.stone || 0) > 0) n *= 0.65;
+  if (g.sup && !g.sup.used) g.sup.charge = Math.min(100, g.sup.charge + SUPER_HIT);
   n = Math.max(1, Math.round(n));
   g.hp = Math.max(0, g.hp - n);
   b.events.push({ k: "hit", id: g.id, n, tags, by: src?.id, hp: g.hp });
@@ -217,7 +267,8 @@ function heal(b, u, amount) {
   if (n <= 0) return;
   u.hp += n; b.events.push({ k: "heal", id: u.id, n, hp: u.hp });
 }
-const power = (u) => u.atk * ((u.st.glow || 0) > 0 ? 1.4 : 1) * ((u.st.weak || 0) > 0 ? 0.6 : 1);   // (weak: only creatures in Sparring get it)
+const power = (u) => u.atk * ((u.st.glow || 0) > 0 ? 1.4 : 1) * ((u.st.weak || 0) > 0 ? 0.6 : 1)
+  * ((u.st.over || 0) > 0 ? 1.8 : 1) * ((u.st.kindle || 0) > 0 ? 1.4 : 1) * ((u.st.haste || 0) > 0 ? 1.25 : 1);   // (weak: only creatures in Sparring get it)
 
 function useMove(b, u) {
   const plan = u.plan || { k: "attack" };
@@ -228,8 +279,12 @@ function useMove(b, u) {
   let target = unitById(b, plan.target);
   if (!target || target.down || !b.foes.includes(target)) target = bestTarget(b, u);
   const m = u.moves.find(x => x.k === k); if (m && SMOVES[k].cd) m.t = SMOVES[k].cd;
-  b.events.push({ k: "act", id: u.id, move: k, target: SMOVES[k].target === "foe" ? target?.id : null });
-  const P = power(u);
+  const isSuper = !m && u.sup && u.sup.k === k;
+  if (isSuper) u.sup.used = true;
+  b.events.push({ k: "act", id: u.id, move: k, target: SMOVES[k].target === "foe" ? target?.id : null, super: isSuper || undefined });
+  if (isSuper) b.events.push({ k: "combo", id: u.id, text: `${SMOVES[k].name}!` });
+  // a 4th move that isn't a real super (some mixes) hits twice as hard when used as one
+  const P = power(u) * (isSuper && !SMOVES[k].super ? 2 : 1);
   const zap = (g, mult) => {
     const tags = [];
     let x = mult;
@@ -243,6 +298,7 @@ function useMove(b, u) {
         hurt(b, u, target, P);
         if (u.species === "puddlet" && !target.down) { target.st.soak = 2; b.events.push({ k: "status", id: target.id, s: "soak" }); }
       }
+      if ((u.st.kindle || 0) > 0 && !target.down) target.st.burn = 2;
       break;
     case "rock": hurt(b, u, target, P * 1.8); if (!target.down) stun(b, target); break;
     case "snare": {
@@ -272,6 +328,33 @@ function useMove(b, u) {
       break;
     }
     case "glow": for (const a of alive(b.me)) a.st.glow = 2; b.events.push({ k: "status", id: u.id, s: "glow" }); break;
+    // 3rd moves
+    case "stone": for (const a of alive(b.me)) a.st.stone = 2; b.events.push({ k: "status", id: u.id, s: "stone" }); break;
+    case "bloom": heal(b, u, u.maxHp * 0.35); for (const a of alive(b.me)) a.st.regen = 3; b.events.push({ k: "status", id: u.id, s: "regen" }); break;
+    case "kindle": u.st.kindle = 2; b.events.push({ k: "status", id: u.id, s: "kindle" }); break;
+    case "overcharge": u.st.over = 2; b.events.push({ k: "status", id: u.id, s: "over" }); break;
+    case "rain":
+      for (const a of alive(b.me)) { heal(b, a, a.maxHp * 0.2); a.st.burn = 0; }
+      for (const g of foes) { g.st.soak = 2; b.events.push({ k: "status", id: g.id, s: "soak" }); }
+      break;
+    case "tailwind":
+      for (const a of alive(b.me)) { a.st.haste = 2; for (const mv of a.moves) if (mv.t > 0) mv.t--; }
+      b.events.push({ k: "status", id: u.id, s: "haste" });
+      break;
+    case "moon": { const a = [...alive(b.me)].sort((x, y) => x.hp / x.maxHp - y.hp / y.maxHp)[0]; heal(b, a, a.maxHp * 0.5); break; }
+    case "chill": hurt(b, u, target, P * 0.5); if (!target.down) { stun(b, target); target.st.weak = 2; refreshIntent(b, target); } break;
+    // supers
+    case "avalanche": for (const g of foes) { hurt(b, u, g, P * 2); if (!g.down) stun(b, g); } break;
+    case "grove": for (const g of foes) { hurt(b, u, g, P * 1.4); if (!g.down) stun(b, g); } break;
+    case "inferno": for (const g of foes) { hurt(b, u, g, P * 2.4); if (!g.down) g.st.burn = 3; } break;
+    case "cyclone": for (const g of foes) { hurt(b, u, g, P * 1.2); if (!g.down) { stun(b, g); g.st.weak = 2; refreshIntent(b, g); } } break;
+    case "starfall": for (const g of foes) hurt(b, u, g, P * 2.6, ["pierce"]); break;
+    case "blizzard": for (const g of foes) { hurt(b, u, g, P * 1.3); if (!g.down) { stun(b, g); g.st.weak = 3; refreshIntent(b, g); } } break;
+    case "storm": for (let i = 0; i < 6; i++) { const live = alive(b.foes); if (!live.length) break; const g = live[Math.floor(rnd(b) * live.length) % live.length]; zap(g, 0.9); if (!g.down) stun(b, g); } break;
+    case "tide":
+      for (const a of b.me) if (a.down) { a.down = false; a.hp = Math.round(a.maxHp * 0.4); a.st = {}; b.events.push({ k: "revive", id: a.id, hp: a.hp }); }
+      for (const a of alive(b.me)) heal(b, a, a.maxHp * 0.35);
+      break;
     default: break;
   }
 }
@@ -295,6 +378,17 @@ function foeTurn(b, g) {
   else if (I.k === "heal") { const o = [...alive(b.foes)].sort((x, y) => x.hp / x.maxHp - y.hp / y.maxHp)[0]; if (o) heal(b, o, o.maxHp * (K.heal || 0.2)); }
 }
 
+// statuses that count down each round
+const TIMED = ["shield", "taunt", "thorns", "burn", "soak", "stun", "weak", "shocked", "glow", "stone", "regen", "kindle", "over", "haste"];
+// end of a round: Overgrowth heals, supers charge
+function endOfRound(b, units) {
+  for (const u of units) {
+    if (u.down) continue;
+    if ((u.st.regen || 0) > 0) heal(b, u, u.maxHp * 0.08);
+    if (u.sup && !u.sup.used) u.sup.charge = Math.min(100, u.sup.charge + SUPER_ROUND);
+  }
+}
+
 // Play one whole round: your team (in order), then the goop, then burns and timers.
 export function resolveRound(b) {
   if (b.phase !== "plan") return false;
@@ -310,8 +404,9 @@ export function resolveRound(b) {
   for (const g of alive(b.foes)) if (!g.fresh) foeTurn(b, g); else g.fresh = false;
   // burns, then timers count down
   for (const g of alive(b.foes)) if ((g.st.burn || 0) > 0) hurt(b, null, g, g.maxHp * 0.07, ["burn"]);
+  endOfRound(b, [...b.me, ...b.foes]);
   for (const u of [...b.me, ...b.foes]) {
-    for (const s of ["shield", "taunt", "thorns", "burn", "soak", "stun", "weak", "shocked", "glow"]) if (u.st[s] > 0) u.st[s]--;
+    for (const s of TIMED) if (u.st[s] > 0) u.st[s]--;
     if (u.moves) for (const m of u.moves) if (m.t > 0) m.t--;
     if (u.side === "foe") u.step++;
     u.manual = false;
@@ -399,8 +494,9 @@ export function duelRound(d) {
     if (u && !u.down && alive(d.A).length && alive(d.B).length) duelAct(d, u);
   }
   for (const u of [...d.A, ...d.B]) if (!u.down && (u.st.burn || 0) > 0) hurt(d, null, u, u.maxHp * 0.07, ["burn"]);
+  endOfRound(d, [...d.A, ...d.B]);
   for (const u of [...d.A, ...d.B]) {
-    for (const s2 of ["shield", "taunt", "thorns", "burn", "soak", "stun", "weak", "shocked", "glow"]) if (u.st[s2] > 0) u.st[s2]--;
+    for (const s2 of TIMED) if (u.st[s2] > 0) u.st[s2]--;
     for (const m of u.moves) if (m.t > 0) m.t--;
     u.manual = false;
   }

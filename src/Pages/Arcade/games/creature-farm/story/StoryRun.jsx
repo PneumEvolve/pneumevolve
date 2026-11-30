@@ -10,19 +10,22 @@ import TeamPicker from "../minis/TeamPicker";
 import { canManage } from "../ranch";
 import { favPick, favsOf } from "../favorites";
 import { bestFighters, roleOf } from "../expeditions/expeditionSim";
-import { movesFor } from "../wilds/wildsSim";
 import { drawCreature, drawFarmer } from "../drawFarm";
 import { drawGoop } from "../stampede/drawStampede";
 import { makeRoom, roomAct, roomTick, pickLimit, stepOf, canOrder, ACT_SECS, PICKS_SOLO, PICKS_COOP } from "./storyRoom";
-import { SMOVES, INTENT_TEXT, alive, unitById } from "./storySim";
+import { SMOVES, INTENT_TEXT, alive, unitById, loadoutOf, superReady } from "./storySim";
+import Loadout from "./Loadout";
 import { CAST, CHAPTERS, chapterOf, REPLAY_SHARE } from "./story";
 
 const TAU = Math.PI * 2;
-const VW = 760, VH = 380;                      // battle canvas, in its own units
+const VW = 760, VH = 330;                      // battle canvas, in its own units
+// the canvas fits the screen's height, so the buttons under it never need a scroll
+const FIT_W = `min(900px, calc((100vh - 200px) * ${VW / VH}))`;
 const GOOP_SIZE = 1.5;                         // goop drawn bigger than on the farm, to match the creatures
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const STATUS = { shield: ["Shield", "#9fd8ff"], taunt: ["Taunt", "#ffd65a"], thorns: ["Thorns", "#8ee69a"], burn: ["Burning", "#ff8a4a"], soak: ["Soaked", "#6fb8ff"],
-  stun: ["Stunned", "#ffe066"], weak: ["Weak", "#c9a7ff"], shocked: ["Shocked", "#fff36a"], glow: ["Glowing", "#ffe9a0"], charged: ["Winding up", "#ff6a6a"] };
+  stun: ["Stunned", "#ffe066"], weak: ["Weak", "#c9a7ff"], shocked: ["Shocked", "#fff36a"], glow: ["Glowing", "#ffe9a0"], charged: ["Winding up", "#ff6a6a"],
+  stone: ["Stone Skin", "#c9b8a0"], regen: ["Regrowing", "#8ee69a"], kindle: ["Kindled", "#ffa04a"], over: ["Overcharged", "#fff36a"], haste: ["Tailwind", "#bfe8ff"] };
 
 export default function StoryRun({ net, host = true, world, W, myId, partnerId, partnerHere = false, nameOf = (x) => x, onExit }) {
   const worldRef = useRef(world); worldRef.current = world;
@@ -62,7 +65,7 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
     .sort((a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1));
   const allPicks = room.players.flatMap(p => (p ? p.picks : []));
   const canGo = host && room.players.every(p => !p || p.picks.length);
-  const movesText = (c) => movesFor(c).slice(0, 2).filter(x => x.open && SMOVES[x.k]).map(x => SMOVES[x.k].name).join(" + ") || "just Attack";
+  const movesText = (c) => { const L = loadoutOf(c); return (L.picks.map(k => SMOVES[k].name).join(" + ") || "just Attack") + (L.sup ? ` + super ${SMOVES[L.sup].name}` : ""); };
   return (
     <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
       <Section>
@@ -82,7 +85,7 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
         {room.note === "team" && <div style={{ fontSize: 13, color: "#ffcf8a", fontWeight: 800 }}>Pick a team first.</div>}
         <div style={{ fontSize: 12, color: C.dim }}>
           How battles work: every creature already has a plan (over its head). Press <b style={{ color: C.text }}>Go</b>, or turn on <b style={{ color: C.text }}>Auto</b> and watch. Tap one of your creatures to change its plan or switch its moves' Auto on and off.
-          Each creature brings <b style={{ color: C.text }}>Attack + its first 2 moves</b> (the 2nd opens at Fight 3). Your team goes first, then the goop do what they said.
+          Each creature brings <b style={{ color: C.text }}>Attack + 2 moves you pick</b> (below your team), and at Fight 8 a <b style={{ color: C.text }}>super</b> that charges up and works once. Your team goes first, then the goop do what they said.
         </div>
       </Section>
       <Section title={room.players[1] ? `Your team (${PICKS_COOP} each, playing with ${pName})` : `Your team (${PICKS_SOLO})`}>
@@ -93,6 +96,7 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
             best={() => favPick(list.filter(c => !allPicks.includes(c.id) || me.picks.includes(c.id)), limit, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
             sub={(c) => `${roleOf(c)} · Fight ${c.skills?.fight || 1} · ${movesText(c)}`} />
         )}
+        <Loadout ids={me.picks} world={world} W={W} myId={myId} />
         {room.players[1] && (
           <div style={{ fontSize: 12, color: other?.picks.length ? C.good : C.dim, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {pName} {other?.picks.length ? "is bringing:" : "is picking…"}
@@ -162,7 +166,7 @@ function Portrait({ who, size = 100 }) {
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2, 0, TAU); ctx.fill();
       const s = size / 100;
       ctx.save(); ctx.scale(s, s);
-      if (who === "dot") { ctx.save(); ctx.translate(50, 78); ctx.scale(2.6, 2.6); drawFarmer(ctx, 0, 0, "#ffb36b", 1, t, false, null); ctx.restore(); }
+      if (who === "dot") { ctx.save(); ctx.translate(50, 94); ctx.scale(1.9, 1.9); drawFarmer(ctx, 0, 0, "#ffb36b", 1, t, false, null); ctx.restore(); }
       else if (who === "gooey") drawGoop(ctx, { kind: "mini", x: 50, y: 70, id: 3, scale: 2.6, body: "#9b6ad8" }, t);
       else if (who === "barnaby") drawGoop(ctx, { kind: "boss", x: 50, y: 82, id: 7, scale: 0.75 }, t);
       else if (who === "team") { drawCreature(ctx, 34, 72, "pebblet", { hue: 30, size: 1 }, { t, scale: 1.1 }); drawCreature(ctx, 68, 74, "puddlet", { hue: 200, size: 1 }, { t: t + 1, scale: 1.1 }); }
@@ -175,14 +179,20 @@ function Portrait({ who, size = 100 }) {
 }
 
 // ── Battle ───────────────────────────────────────────────────────────────────
-// a staggered line-up on each side, so nobody's labels sit on anybody else
+// each side stands in 2 rows of 2 (the back row a little further back), so labels never overlap
+const GRID = [[0, 0], [1, 0], [0, 1], [1, 1]];   // 2 rows of 2: [column, row]
+const cell = (k, n, front, back) => {
+  if (n <= 2) return { x: k ? back : front, y: 240 };                 // 1 or 2: one row in the middle
+  if (n > 4) return { x: [front, back, (front + back) / 2][k % 3], y: 165 + Math.floor(k / 3) * 70 };
+  const [c, r] = GRID[k];
+  return { x: (c ? back : front) + r * 30 * Math.sign(back - front), y: r ? 290 : 172 };
+};
 const posOf = (b, u) => {
-  if (u.side === "me") { const i = b.me.indexOf(u), n = b.me.length, top = 140 + (4 - n) * 35; return { x: 140 + (i % 2) * 125, y: top + i * 70 }; }
-  if (u.boss) return { x: 600, y: 330 };
-  const live = b.foes, bosses = live.filter(g => g.boss).length, others = live.filter(g => !g.boss), k = others.indexOf(u);
-  if (bosses) return { x: k % 2 ? 715 : 470, y: 175 + Math.floor(k / 2) * 95 };
-  const n = others.length, top = 140 + (4 - n) * 35;
-  return { x: 535 + (k % 2) * 125, y: top + k * 78 };
+  if (u.side === "me") return cell(b.me.indexOf(u), b.me.length, 250, 110);
+  if (u.boss) return { x: 600, y: 300 };
+  const others = b.foes.filter(g => !g.boss), k = others.indexOf(u);
+  if (b.foes.some(g => g.boss)) return { x: k % 2 ? 692 : 468, y: 160 + Math.floor(k / 2) * 120 };
+  return cell(k, others.length, VW - 250, VW - 110);
 };
 
 // opts (Skirmishes use this screen too): heading, tip, foeWord ("goop"), canOrder(u),
@@ -228,6 +238,7 @@ export function Battle({ room, world, mySlot, host, act, partnerHere, pName, opt
           if (e.k === "hit") { S.shown[e.id] = e.hp; S.flash[e.id] = 0.3; const tag = e.tags.includes("combo") ? " ZAP!" : e.tags.includes("weak") ? " weak!" : e.tags.includes("open") ? " open!" : ""; S.fx.push({ text: `-${e.n}${tag}`, color: e.tags.includes("burn") ? "#ff8a4a" : e.tags.includes("combo") || e.tags.includes("weak") ? "#ffe066" : "#ff5a6a", x: p.x + (Math.random() - 0.5) * 16, y: p.y - 40, age: 0, life: 1 }); }
           if (e.k === "heal") { S.shown[e.id] = e.hp; S.fx.push({ text: `+${e.n}`, color: "#7fdc8a", x: p.x, y: p.y - 40, age: 0, life: 1 }); }
           if (e.k === "down") S.gone[e.id] = 1;
+          if (e.k === "revive") { delete S.gone[e.id]; S.shown[e.id] = e.hp; S.fx.push({ text: "Back up!", color: "#7fdc8a", x: p.x, y: p.y - 70, age: 0, life: 1.3, big: true }); }
           if (e.k === "status" && STATUS[e.s]) S.fx.push({ text: STATUS[e.s][0], color: STATUS[e.s][1], x: p.x, y: p.y - 56, age: 0, life: 1 });
           if (e.k === "combo") S.fx.push({ text: e.text, color: "#ffe066", x: p.x, y: p.y - 84, age: 0, life: 1.4, big: true });
         }
@@ -267,30 +278,33 @@ export function Battle({ room, world, mySlot, host, act, partnerHere, pName, opt
   };
   const waitingFor = room.players[1] && room.players.some((p, s) => p && !p.ready && s !== mySlot) && me?.ready;
 
+  const hint = planning ? "Tap one of your creatures to change its plan, or just press Go." : room.auto ? "On Auto: tap a creature any time to change its next plan." : "";
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: 10, display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-      <div style={{ width: "100%", maxWidth: 900, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <b style={{ fontSize: 16 }}>{step?.name}</b>
-        <span style={{ fontSize: 12, color: C.dim }}>Round {b.round}</span>
-        <span style={{ flex: 1 }} />
-        {room.phase === "battle" && <>
-          <button data-speed onClick={() => act({ k: "speed", speed: room.speed === 2 ? 1 : 2 })} title="How fast the rounds play" style={btn(room.speed === 2, { fontSize: 12, padding: "6px 10px" })}>{room.speed === 2 ? "2×" : "1×"}</button>
-          <button data-auto onClick={() => act({ k: "auto", on: !room.auto })} style={btn(room.auto, { display: "inline-flex", alignItems: "center", gap: 6 })}>
-            <span style={{ width: 26, height: 14, borderRadius: 7, background: room.auto ? "rgba(26,19,0,0.35)" : "rgba(255,255,255,0.15)", position: "relative", display: "inline-block" }}>
-              <span style={{ position: "absolute", top: 2, left: room.auto ? 14 : 2, width: 10, height: 10, borderRadius: 5, background: room.auto ? "#1a1300" : "#fff", transition: "left 0.15s" }} />
-            </span>Auto
-          </button>
-          <button data-go disabled={!planning || room.auto || me?.ready} onClick={() => { setSel(null); setAimMove(null); act({ k: "go" }); }} style={bigBtn(planning && !room.auto && !me?.ready)}>
-            {room.auto ? "Auto…" : busy ? "…" : waitingFor ? `Waiting for ${pName}` : "Go!"}
-          </button>
-        </>}
+    <div style={{ flex: 1, overflowY: "auto", padding: "8px 10px", display: "flex", justifyContent: "center" }}>
+      <div style={{ width: "100%", maxWidth: FIT_W, display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0 }}>
+          <b style={{ fontSize: 15, whiteSpace: "nowrap" }}>{step?.name}</b>
+          <span style={{ fontSize: 12, color: C.dim, whiteSpace: "nowrap" }}>Round {b.round}</span>
+          {step?.tip && room.phase === "battle" && b.round <= 3 && <span title={step.tip} style={{ fontSize: 12, color: "#ffe9a0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{step.tip}</span>}
+        </div>
+        <canvas ref={canvasRef} data-story-canvas onClick={tap} style={{ width: "100%", aspectRatio: `${VW} / ${VH}`, borderRadius: 14, cursor: "pointer", touchAction: "manipulation" }} />
+        {room.phase === "battle" && (
+          <div data-battlebar style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ flex: 1, fontSize: 12, color: C.dim }}>{hint}</span>
+            <button data-speed onClick={() => act({ k: "speed", speed: room.speed === 2 ? 1 : 2 })} title="How fast the rounds play" style={btn(room.speed === 2, { fontSize: 12, padding: "6px 10px" })}>{room.speed === 2 ? "2×" : "1×"}</button>
+            <button data-auto onClick={() => act({ k: "auto", on: !room.auto })} style={btn(room.auto, { display: "inline-flex", alignItems: "center", gap: 6 })}>
+              <span style={{ width: 26, height: 14, borderRadius: 7, background: room.auto ? "rgba(26,19,0,0.35)" : "rgba(255,255,255,0.15)", position: "relative", display: "inline-block" }}>
+                <span style={{ position: "absolute", top: 2, left: room.auto ? 14 : 2, width: 10, height: 10, borderRadius: 5, background: room.auto ? "#1a1300" : "#fff", transition: "left 0.15s" }} />
+              </span>Auto
+            </button>
+            <button data-go disabled={!planning || room.auto || me?.ready} onClick={() => { setSel(null); setAimMove(null); act({ k: "go" }); }} style={{ ...bigBtn(planning && !room.auto && !me?.ready), minWidth: 120, padding: "10px 20px" }}>
+              {room.auto ? "Auto…" : busy ? "…" : waitingFor ? `Waiting for ${pName}` : "Go!"}
+            </button>
+          </div>
+        )}
+        {room.phase === "after" && (opts.after || <After room={room} step={step} act={act} host={host} pName={pName} />)}
+        {room.phase === "battle" && selU && <MovePanel u={selU} b={b} canOrder={mine(selU)} planning={planning} aimMove={aimMove} choose={choose} act={act} foeWord={foeWord} close={() => { setSel(null); setAimMove(null); }} />}
       </div>
-      {step?.tip && room.phase === "battle" && b.round <= 3 && <div style={{ width: "100%", maxWidth: 900, fontSize: 12, color: "#ffe9a0", background: "rgba(255,214,90,0.08)", borderRadius: 10, padding: "6px 10px" }}>{step.tip}</div>}
-      <canvas ref={canvasRef} data-story-canvas onClick={tap} style={{ width: "100%", maxWidth: 900, aspectRatio: `${VW} / ${VH}`, borderRadius: 16, cursor: "pointer", touchAction: "manipulation" }} />
-      {room.phase === "battle" && (selU
-        ? <MovePanel u={selU} b={b} canOrder={mine(selU)} planning={planning} aimMove={aimMove} choose={choose} act={act} foeWord={foeWord} close={() => { setSel(null); setAimMove(null); }} />
-        : <div style={{ fontSize: 12, color: C.dim }}>{planning ? "Tap one of your creatures to change its plan, or just press Go." : room.auto ? "On Auto: tap a creature any time to change its next plan." : ""}</div>)}
-      {room.phase === "after" && (opts.after || <After room={room} step={step} act={act} host={host} pName={pName} />)}
     </div>
   );
 }
@@ -328,6 +342,18 @@ function MovePanel({ u, b, canOrder: can, planning, aimMove, choose, act, close,
           );
         })}
       </div>
+      {u.sup && (() => {
+        const M = SMOVES[u.sup.k], readyNow = superReady(u), on = u.plan?.k === u.sup.k;
+        return (
+          <div data-super style={{ padding: 8, borderRadius: 12, background: on ? "rgba(255,214,90,0.18)" : "rgba(255,214,90,0.06)", border: `1px ${readyNow ? "solid" : "dashed"} #ffd65a`, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <b style={{ fontSize: 13, color: "#ffd65a" }}>Super: {M.name}</b>
+            <span style={{ fontSize: 11, color: C.dim, flex: 1, minWidth: 180 }}>{foeWord === "goop" ? M.desc : M.desc.replace(/goop's/g, "enemy's").replace(/goop/g, "enemy")}</span>
+            <span style={{ fontSize: 11, fontWeight: 800, color: u.sup.used ? C.faint : readyNow ? "#ffd65a" : "#c9a7ff" }}>{u.sup.used ? "used" : readyNow ? "ready!" : `charging ${Math.floor(u.sup.charge)}%`}</span>
+            {!u.sup.used && <button data-moveauto={u.sup.k} disabled={!can} onClick={() => act({ k: "autoMove", u: u.id, move: u.sup.k, on: !u.sup.auto })} title="Auto: it uses its super by itself once it's charged" style={btn(u.sup.auto, { fontSize: 10, padding: "2px 7px" })}>Auto {u.sup.auto ? "on" : "off"}</button>}
+            {!u.sup.used && <button data-usemove={u.sup.k} disabled={!can || !planning || !readyNow} onClick={() => choose(u.sup.k)} style={btn(on, { fontSize: 12, padding: "5px 8px", opacity: can && planning && readyNow ? 1 : 0.45 })}>{on ? "Planned" : M.target === "foe" ? "Use (then tap a target)" : "Use this round"}</button>}
+          </div>
+        );
+      })()}
       {!can && <span style={{ fontSize: 11, color: C.faint }}>That one's your partner's to command.</span>}
     </div>
   );
@@ -338,14 +364,16 @@ function After({ room, step, act, host, pName }) {
   const R = step?.reward || {};
   const share = o.first ? 1 : REPLAY_SHARE;
   return (
-    <div data-after style={{ width: "100%", maxWidth: 900, padding: 14, borderRadius: 16, background: o.won ? "rgba(126,224,129,0.1)" : "rgba(255,120,120,0.1)", border: `1px solid ${o.won ? "rgba(126,224,129,0.4)" : "rgba(255,120,120,0.4)"}`, display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ fontSize: 20, fontWeight: 900 }}>{o.won ? "You won!" : "The goop won this time."}</div>
-      <div style={{ fontSize: 13, color: C.dim }}>
+    <div data-after style={afterBox(o.won)}>
+      <div style={{ flex: 1, minWidth: 220 }}>
+      <div style={{ fontSize: 17, fontWeight: 900 }}>{o.won ? "You won!" : "The goop won this time."}</div>
+      <div style={{ fontSize: 12, color: C.dim }}>
         {o.won
           ? <>+{Math.round((R.coins || 0) * share)} coins{Object.entries(R.goods || {}).map(([k, n]) => `, ${Math.max(1, Math.round(n * share))} ${k}`).join("")}{o.first && R.egg ? `, and a ${R.egg} egg!` : ""} · Fight practice for the whole team.</>
           : <>Your team still got some Fight practice. Try changing a plan or two: stun the goop that's winding up, heal before it gets bad, or bring a different team.</>}
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         {host
           ? <>
               <button data-after-next onClick={() => act({ k: "next" })} style={bigBtn(true)}>{o.won ? (room.replay ? "Back to the Story" : "Continue") : "Try again"}</button>
@@ -356,6 +384,9 @@ function After({ room, step, act, host, pName }) {
     </div>
   );
 }
+
+// the result box sits where the Go button was, text on the left, buttons on the right
+export const afterBox = (won) => ({ padding: "8px 12px", borderRadius: 14, background: won ? "rgba(126,224,129,0.1)" : "rgba(255,120,120,0.1)", border: `1px solid ${won ? "rgba(126,224,129,0.4)" : "rgba(255,120,120,0.4)"}`, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" });
 
 // ── drawing the battle ───────────────────────────────────────────────────────
 let bg = null;
@@ -419,6 +450,11 @@ function drawBattle(cv, b, S, t, ui) {
     ctx.fillStyle = u.side === "me" ? "#7fdc8a" : "#ff6a7a"; ctx.beginPath(); ctx.roundRect(p.x - bw / 2, top, Math.max(0, bw * shown / u.maxHp), 7, 3); ctx.fill();
     ctx.font = "800 10px ui-rounded, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.textBaseline = "alphabetic";
     ctx.fillText(`${u.name} ${Math.round(shown)}`, p.x, top - 4);
+    if (u.sup && !u.sup.used) {                                         // the super's charge (gold and glowing when it's ready)
+      const full = u.sup.charge >= 100;
+      ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.beginPath(); ctx.roundRect(p.x - bw / 2, top + 9, bw, 4, 2); ctx.fill();
+      ctx.fillStyle = full ? `rgba(255,214,90,${0.75 + 0.25 * Math.sin(t * 8)})` : "#c9a7ff"; ctx.beginPath(); ctx.roundRect(p.x - bw / 2, top + 9, bw * u.sup.charge / 100, 4, 2); ctx.fill();
+    }
     // statuses
     const tags = Object.keys(STATUS).filter(k => (k === "charged" ? u.st.charged : u.st[k] > 0));
     {                                                                    // spaced by their real widths so they never run together

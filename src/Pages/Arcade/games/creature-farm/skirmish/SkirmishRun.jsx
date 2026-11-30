@@ -11,14 +11,14 @@ import TeamPicker from "../minis/TeamPicker";
 import { canManage } from "../ranch";
 import { favPick, favsOf } from "../favorites";
 import { bestFighters, roleOf } from "../expeditions/expeditionSim";
-import { movesFor } from "../wilds/wildsSim";
-import { SMOVES, duelBoost } from "../story/storySim";
-import { Battle } from "../story/StoryRun";
+import { SMOVES, duelBoost, loadoutOf } from "../story/storySim";
+import Loadout from "../story/Loadout";
+import { Battle, afterBox } from "../story/StoryRun";
 import { leagueOf, SESSION_SECS } from "../league/league";
 import { makeRoom, roomAct, roomTick, pickLimit, canOrder, cantStart, vsTeam, viewFor, sideOf, TEAM_SIZE } from "./skirmishRoom";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-const movesText = (c) => movesFor(c).slice(0, 2).filter(x => x.open && SMOVES[x.k]).map(x => SMOVES[x.k].name).join(" + ") || "just Attack";
+const movesText = (c) => { const L = loadoutOf(c); return (L.picks.map(k => SMOVES[k].name).join(" + ") || "just Attack") + (L.sup ? ` + super ${SMOVES[L.sup].name}` : ""); };
 
 export default function SkirmishRun({ net, host = true, world, W, myId, partnerId, partnerHere = false, nameOf = (x) => x, onExit }) {
   const worldRef = useRef(world); worldRef.current = world;
@@ -127,6 +127,7 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName, partnerHere }) 
             best={() => favPick(list.filter(c => !allPicks.includes(c.id) || me.picks.includes(c.id)), limit, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
             sub={(c) => `${roleOf(c)} · Fight ${c.skills?.fight || 1} · ${movesText(c)}`} />
         )}
+        <Loadout ids={me.picks} world={world} W={W} myId={myId} />
         {room.players[1] && (
           <div style={{ fontSize: 12, color: other?.picks.length ? C.good : C.dim, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {pName} {other?.picks.length ? (room.mode === "versus" ? "is fighting with:" : "is bringing:") : "is picking…"}
@@ -154,12 +155,14 @@ function After({ room, mySlot, act, host, pName, vsName }) {
     ? (mineWon ? "You won!" : `${pName} won this one.`)
     : (mineWon ? `You beat ${vsName || "them"}!` : `${vsName || "They"} won this time.`);
   return (
-    <div data-after style={{ width: "100%", maxWidth: 900, padding: 14, borderRadius: 16, background: mineWon ? "rgba(126,224,129,0.1)" : "rgba(255,120,120,0.1)", border: `1px solid ${mineWon ? "rgba(126,224,129,0.4)" : "rgba(255,120,120,0.4)"}`, display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ fontSize: 20, fontWeight: 900 }}>{head}{o.upset ? " What an upset!" : ""}</div>
-      <div style={{ fontSize: 13, color: C.dim }}>
-        {o.rounds} rounds. Winners get {o.upset ? "1.5 sessions" : "a session"} of Fight practice, losers half a session. Plus Medals and wild crystals.
+    <div data-after style={afterBox(mineWon)}>
+      <div style={{ flex: 1, minWidth: 220 }}>
+        <div style={{ fontSize: 17, fontWeight: 900 }}>{head}{o.upset ? " What an upset!" : ""}</div>
+        <div style={{ fontSize: 12, color: C.dim }}>
+          {o.rounds} rounds. Winners get {o.upset ? "1.5 sessions" : "a session"} of Fight practice, losers half a session. Plus Medals and wild crystals.
+        </div>
       </div>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         {host
           ? <>
               <button data-rematch onClick={() => act({ k: "rematch" })} style={bigBtn(true)}>Rematch</button>
