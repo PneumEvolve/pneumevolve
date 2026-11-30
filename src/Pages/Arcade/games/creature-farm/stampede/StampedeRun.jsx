@@ -639,7 +639,7 @@ export default function StampedeRun({ net, runHost, level = "easy", species, hue
                 {Object.entries(final.goods).map(([k, n]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><ItemIcon kind={k} size={18} />{n} {ITEMS[k]?.name.toLowerCase()}</span>)}
               </div>
               {final.egg && <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 900, color: RARITY_INFO[final.egg].color }}><EggIcon rarity={final.egg} size={26} /> {RARITY_INFO[final.egg].name} egg from the Goop King!</div>}
-              <div style={{ fontSize: 11, color: C.faint }}>Sent to the farm's storage (the stall sells what doesn't fit).</div>
+              <div style={{ fontSize: 11, color: C.faint }}>Sent to the farm's storage (anything over the storage limit waits for a Hauler to sell it).</div>
             </div>
           )}
           {hud.other && <div style={{ fontSize: 13, color: C.dim }}>partner: {hud.other.tamed} tamed · {hud.other.kills} flattened</div>}

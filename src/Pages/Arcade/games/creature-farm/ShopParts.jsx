@@ -7,8 +7,9 @@
 // Card / Portrait come in through `ui` so this file doesn't import RanchPanel.
 import React, { useEffect, useRef, useState } from "react";
 import { C } from "../../ui";
-import { PATTERNS, AURAS, LOOK_COST, lookChange, TOWN, TOWN_GROW, townLevel, townCost, townBonus, townLevels, trainerCost, trainedToday, TRAINER_SECS } from "./shop";
-import { DAY_LEN } from "./farmWorld";
+import { PATTERNS, AURAS, LOOK_COST, lookChange, TOWN, TOWN_GROW, townLevel, townCost, townBonus, townLevels, trainerCost, trainedToday, TRAIN_SKILLS, canTrainSkill, planTrainAll } from "./shop";
+import { DAY_LEN, trainSkillFor } from "./farmWorld";
+import { SKILL_NAMES } from "./ranch";
 
 function btn(active = false, extra = {}) {
   return {
@@ -81,26 +82,69 @@ export function LooksTab({ c, world, W, myId, ui }) {
 }
 
 // ── Trainer ───────────────────────────────────────────────────────────────────
+// One creature: an hour of practice in a skill (its job's skill is picked to start).
 export function TrainerRow({ c, world, W, can }) {
-  const cost = trainerCost(c), f = c.skills?.fight || 1;
+  const [pick, setPick] = useState(null);
   if (c.grow != null) return null;
-  const built = !!world.buildings?.dummy, done = trainedToday(world, c);
-  const ok = can && built && cost != null && !done && !c.away && (world.coins || 0) >= cost;
+  const skill = pick || trainSkillFor(c) || "fight";
+  const cost = trainerCost(c, skill), done = trainedToday(world, c), needsDummy = !canTrainSkill(world, skill);
+  const ok = can && cost != null && !done && !needsDummy && !c.away && (world.coins || 0) >= cost;
   const minsLeft = Math.ceil(Math.max(0, DAY_LEN - (world.dayTime || 0)) / 60);
   return (
-    <div data-trainer style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: 8, borderRadius: 10, background: "rgba(255,255,255,0.04)" }}>
-      <div style={{ flex: 1, minWidth: 200, fontSize: 12 }}>
-        <b>Hire a trainer</b> <span style={{ color: C.dim }}>· an hour of Fight practice, once a farm day. Pricier at higher Fight levels.</span>
-        <div style={{ fontSize: 11, color: C.faint }}>
-          {!built ? "Needs the Training Dummy (Buildings tab)." : cost == null ? "Fight 10: nothing left to teach." : done ? `Trained today. Again in about ${minsLeft} min (a new farm day).` : `Fight ${f} → about ${Math.round((TRAINER_SECS / 3600) * 100) / 100} h closer to Fight ${f + 1}.`}
-        </div>
+    <div data-trainer style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8, borderRadius: 10, background: "rgba(255,255,255,0.04)" }}>
+      <div style={{ fontSize: 12 }}><b>Hire a trainer</b> <span style={{ color: C.dim }}>· an hour of practice in one skill, once a farm day. Pricier at higher levels.</span></div>
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+        {TRAIN_SKILLS.map(k => {
+          const lv = c.skills?.[k] || 1, cc = trainerCost(c, k);
+          return (
+            <button key={k} data-train-skill={k} onClick={() => setPick(k)} disabled={cc == null} title={cc == null ? "Level 10: nothing left to teach" : `${SKILL_NAMES[k]} ${lv} → practice toward ${lv + 1}: ${cc} coins`}
+              style={btn(skill === k, { padding: "3px 8px", fontSize: 11, opacity: cc == null ? 0.4 : 1 })}>
+              {SKILL_NAMES[k]} {lv}{cc != null ? <span style={{ opacity: 0.7 }}> · {fmt(cc)}</span> : null}
+            </button>
+          );
+        })}
       </div>
-      {cost != null && built && (
-        <button data-hire-trainer disabled={!ok} onClick={() => W.dispatch({ type: "trainer", cid: c.id })} style={btn(ok, { opacity: ok ? 1 : 0.5 })}>
-          {done ? "Trained today" : `Train · ${fmt(cost)} coins`}
-        </button>
-      )}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 11, color: C.faint, flex: 1 }}>
+          {done ? `Trained today. Again in about ${minsLeft} min (a new farm day).` : needsDummy ? "Fight training needs the Training Dummy (Buildings tab)." : cost == null ? "That skill is maxed." : skill === trainSkillFor(c) && c.job ? "Picked: the skill its job uses." : ""}
+        </span>
+        {cost != null && (
+          <button data-hire-trainer disabled={!ok} onClick={() => W.dispatch({ type: "trainer", cid: c.id, skill })} style={btn(ok, { opacity: ok ? 1 : 0.5 })}>
+            {done ? "Trained today" : `Train ${SKILL_NAMES[skill]} · ${fmt(cost)} coins`}
+          </button>
+        )}
+      </div>
     </div>
+  );
+}
+
+// Everyone at once: each of your creatures trains the skill its job uses.
+export function TrainAllCard({ world, W, myId, ui }) {
+  const { Card } = ui;
+  const [order, setOrder] = useState("cheap");
+  const [share, setShare] = useState(0.5);
+  const coins = world.coins || 0, budget = Math.floor(coins * share);
+  const { plan, total, possible } = planTrainAll(world, myId, order, budget, trainSkillFor);
+  const ok = W.canAct && plan.length > 0;
+  return (
+    <Card title="Train everyone" data="train-all">
+      <div style={{ fontSize: 12, color: C.dim }}>Hires a trainer for each of your creatures: an hour of practice in the skill its job uses (once a farm day each).</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <button data-train-order="cheap" onClick={() => setOrder("cheap")} style={btn(order === "cheap", { fontSize: 11, padding: "5px 9px" })} title="Low levels first: rounds out your weaker creatures">Cheapest first</button>
+        <button data-train-order="pricey" onClick={() => setOrder("pricey")} style={btn(order === "pricey", { fontSize: 11, padding: "5px 9px" })} title="High levels first: makes your best creatures even better">Priciest first</button>
+        <span style={{ fontSize: 11, color: C.dim, marginLeft: 6 }}>Spend up to</span>
+        {[[0.25, "a quarter"], [0.5, "half"], [1, "all"]].map(([v, label]) => (
+          <button key={v} data-train-share={v} onClick={() => setShare(v)} style={btn(share === v, { fontSize: 11, padding: "5px 9px" })}>{label}</button>
+        ))}
+        <span style={{ fontSize: 11, color: C.faint }}>of your coins ({fmt(budget)})</span>
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <button data-train-all disabled={!ok} onClick={() => W.dispatch({ type: "train_all", order, budget })} style={btn(ok, { opacity: ok ? 1 : 0.5 })}>
+          {plan.length ? `Train ${plan.length} creature${plan.length === 1 ? "" : "s"} · ${fmt(total)} coins` : possible ? "Not enough coins for anyone" : "Everyone's trained today"}
+        </button>
+        {plan.length > 0 && plan.length < possible && <span style={{ fontSize: 11, color: C.dim }}>{possible - plan.length} more could train with a bigger budget.</span>}
+      </div>
+    </Card>
   );
 }
 

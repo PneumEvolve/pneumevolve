@@ -13,6 +13,7 @@ import { btn, Pic, FavStar, starFor } from "./MiniShell";
 import { favFirst } from "../favorites";
 import MoveFilter, { withMove } from "./MoveFilter";
 import { ABILITIES } from "../wilds/wildsSim";
+import { leagueOf } from "../league/league";
 
 // n: slots · picks: chosen ids · list: creatures you can choose (sorted best first)
 // taken: ids the other player has · onSet(ids): new picks · best(): the best ids
@@ -35,6 +36,10 @@ export default function TeamPicker({ n, picks, list: list0, taken = [], onSet, b
   };
   const clear = (slot) => { const next = slots.slice(); next[slot] = null; onSet(next.filter(Boolean)); setOpen(null); };
   const fill = () => { onSet(best().slice(0, n)); setOpen(null); };
+  // your Sparring League teams fit any 4-creature team: one tap picks the whole team
+  const teams = n === 4 && world && myId != null
+    ? leagueOf(world).teams.filter(t => t.by === String(myId) && t.cids.length === 4 && t.cids.every(id => list0.some(c => c.id === id) && !taken.includes(id)))
+    : [];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -42,6 +47,15 @@ export default function TeamPicker({ n, picks, list: list0, taken = [], onSet, b
         <button data-best disabled={busy || !list.length} onClick={fill} style={btn(true, { padding: "6px 12px", fontSize: 12 })}>Pick best team</button>
         <span style={{ fontSize: 11, color: C.dim }}>{favs.size ? "Picks from your favorites first. " : ""}Tap a spot to swap someone in. Tap a star to make a favorite.</span>
       </div>
+      {teams.length > 0 && (
+        <div data-use-teams style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 11, color: C.dim }}>Your sparring teams:</span>
+          {teams.map(t => {
+            const on = t.cids.every(id => picks.includes(id)) && picks.length === 4;
+            return <button key={t.id} data-use-team={t.id} disabled={busy} onClick={() => { onSet(t.cids.slice()); setOpen(null); }} style={btn(on, { padding: "4px 10px", fontSize: 11 })}>{t.name}</button>;
+          })}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {slots.map((id, i) => {
           const c = id && byId(id);

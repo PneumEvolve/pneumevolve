@@ -35,8 +35,9 @@ import {
   WORLD_W, VIEW_W, WORLD_H, MAP, REACH, DAY_LEN, PLOT_COUNT, FOLLOW_BOND, FEED_BELOW,
   initFarm, farmReducer, plotRect, growth, visitorPos, penPos, workerPos, worldWidth, plotCost, hutchSpots, worldHeight, sanctuaryPos, SANCTUARY_SHOWN,
 } from "./farmWorld";
-import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, ITEMS, missingInputs, penSlots, penCost, canManage, homeSpots, hotelGuests, canBuyPen, penPriceText } from "./ranch";
+import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, BUILDINGS, ITEMS, missingInputs, penSlots, penCost, canManage, homeSpots, hotelGuests, canBuyPen, penPriceText } from "./ranch";
 import RanchPanel, { alertsFor, MANAGER_PANEL_W, MedalIcon } from "./RanchPanel";
+import FarmMenu, { patchInfo } from "./FarmMenus";
 import {
   drawCreature, drawCreatureFast, drawFarmer, drawMap, drawBar,
   drawCropSprite, drawHeart, drawBowl, drawSun, drawPaw, drawQuestion, drawWorkIcon,
@@ -160,9 +161,11 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
   const [eggPick,   setEggPick]   = useState(null);    // hatchery id: the big "who makes an egg?" picker (walk mode)
   const [party,     setParty]     = useState(null);
   const [watchExp,  setWatchExp]  = useState(null);    // expedition being watched (full screen)
+  const [menu, setMenu] = useState(null);              // the on-farm menu that's open (FarmMenus.jsx)
+  const menuRef = useRef(null); menuRef.current = menu;
   const [farmerOpen, setFarmerOpen] = useState(false); // farmer level + perks    // a baby that just hatched: the big celebration
   const overlayOpen = useRef(false);
-  overlayOpen.current = !!(eggPick || party || book);              // the action key does nothing behind these
+  overlayOpen.current = !!(eggPick || party || book || menu);              // the action key does nothing behind these
   const [myRun,     setMyRun]     = useState(null);    // { kind, host } while I'm on a run
   const [partnerRun, setPartnerRun] = useState(null);  // { kind } — partner is out on a run I could join
 
@@ -295,6 +298,8 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
     const L = live.current, t = currentTarget.current;
     if (!t || !L.W.canAct || overlayOpen.current) return;
     if (t.kind === "sign") { setBoard(true); return; }
+    if (t.kind === "building" || t.kind === "patch" || t.kind === "storage") { setMenu(t); return; }
+    if (t.kind === "house") { setFarmerOpen(true); return; }
     if (t.kind === "trough") { L.W.dispatch({ type: "fill_trough" }); return; }
     if (t.kind === "workshop") { L.W.dispatch({ type: "hand_craft", key: t.id }); return; }
     if (t.kind === "hatchery") {
@@ -312,6 +317,15 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
     } else if (t.kind === "creature") {
       L.W.dispatch({ type: "feed", cid: t.id });
     }
+  }, []);
+  // F / MENU: the menu for whatever you're standing next to
+  const openMenu = useCallback(() => {
+    const t = currentTarget.current;
+    if (menuRef.current) { setMenu(null); return; }
+    if (!t) return;
+    if (t.kind === "house") { setFarmerOpen(true); return; }
+    if (t.kind === "sign") { setBoard(true); return; }
+    if (HAS_MENU.has(t.kind)) setMenu(t);
   }, []);
   const doPet = useCallback(() => {
     const L = live.current, t = currentTarget.current;
@@ -337,8 +351,9 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       if (k) { e.preventDefault(); keysRef.current[k] = true; return; }
       if (e.key === "e" || e.key === "E" || e.key === " ") { e.preventDefault(); if (!e.repeat) pressAction(); return; }
       if (e.key === "q" || e.key === "Q") { if (!e.repeat) doPet(); return; }
+      if (e.key === "f" || e.key === "F") { if (!e.repeat) openMenu(); return; }
       if (e.key === "r" || e.key === "R" || e.key === "Tab") { e.preventDefault(); setRanchTab("creatures"); setRoster(o => !o); return; }
-      if (e.key === "Escape") { setRoster(false); return; }
+      if (e.key === "Escape") { setRoster(false); setMenu(null); return; }
       const n = Number(e.key);
       if (n >= 1 && n <= SEEDS.length) setSeed(SEEDS[n - 1]);
     };
@@ -509,12 +524,29 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       if ((!best && dTrough < REACH + 14) || (dTrough < 42 && best?.kind !== "visitor")) best = { kind: "trough" };
       // the next pen spot for sale (a dashed hutch at the back of the pen)
       { const sp = hutchSpots(world)[penSlots(world)]; if (sp && Math.hypot(sp.x - me.x, sp.y - 10 - me.y) < 26 && best?.kind !== "visitor") best = { kind: "buypen" }; }
-      // workshops: standing at the door beats creatures (Crafters crowd around them)
-      for (const [key, st] of Object.entries(world.workshops || {})) {
-        const wp = MAP.workshops[key];
-        if (!st?.level || !wp) continue;
+      // workshops: standing at the door beats creatures (Crafters crowd around them). Unbuilt ones are empty spots to buy.
+      for (const key of Object.keys(MAP.workshops || {})) {
+        const wp = MAP.workshops[key], built = !!world.workshops?.[key]?.level;
+        if (!built && !patchInfo(world, `ws:${key}`)) continue;
         const dW = Math.hypot(wp.x - me.x, wp.y + 24 - me.y);
-        if ((!best && dW < REACH + 10) || (dW < 40 && best?.kind !== "visitor")) best = { kind: "workshop", id: key };
+        if ((!best && dW < REACH + 10) || (dW < 40 && best?.kind !== "visitor")) best = built ? { kind: "workshop", id: key } : { kind: "patch", id: `ws:${key}` };
+      }
+      // buildings with a menu (and empty spots for the ones you haven't built)
+      for (const key of MENU_BUILDINGS) {
+        const bp = MAP[key];
+        if (!bp) continue;
+        const built = !!world.buildings?.[key];
+        if (!built && !patchInfo(world, `b:${key}`)) continue;
+        const dB = Math.hypot(bp.x - me.x, bp.y + 10 - me.y);
+        if ((!best && dB < REACH + 10) || (dB < 36 && best?.kind !== "visitor")) best = built ? { kind: "building", id: key } : { kind: "patch", id: `b:${key}` };
+      }
+      { // the next Hatchery spot, the storage crate, the house door
+        const n = (world.hatcheries || []).length, hp = MAP.hatcheries[n];
+        if (hp && patchInfo(world, "hatchery")) { const dH = Math.hypot(hp.x - me.x, hp.y + 20 - me.y); if ((!best && dH < REACH + 10) || (dH < 36 && best?.kind !== "visitor")) best = { kind: "patch", id: "hatchery" }; }
+        const dS = Math.hypot(MAP.store.x - me.x, MAP.store.y + 6 - me.y);
+        if ((!best && dS < REACH + 6) || (dS < 30 && best?.kind !== "visitor")) best = { kind: "storage" };
+        const door = { x: MAP.house.x + MAP.house.w / 2, y: MAP.house.y + MAP.house.h };
+        if (!best && Math.hypot(door.x - me.x, door.y - me.y) < REACH + 6) best = { kind: "house" };
       }
       // hatcheries: standing at the coop beats the creatures nesting beside it
       (world.hatcheries || []).forEach((h, i) => {
@@ -602,6 +634,9 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       } else if (best?.kind === "sign") {
         ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(MAP.sign.x, MAP.sign.y, 24, 8, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (best?.kind === "building" || best?.kind === "patch" || best?.kind === "storage") {
+        const at = best.kind === "storage" ? MAP.store : best.kind === "building" ? MAP[best.id] : best.id === "hatchery" ? MAP.hatcheries[(world.hatcheries || []).length] : best.id.startsWith("ws:") ? MAP.workshops[best.id.slice(3)] : MAP[best.id.slice(2)];
+        if (at) { ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(at.x, at.y + (best.id?.startsWith?.("ws:") ? 22 : 12), 40, 9, 0, 0, Math.PI * 2); ctx.stroke(); }
       } else if (best?.kind === "workshop") {
         const wp = MAP.workshops[best.id];
         ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2;
@@ -754,13 +789,23 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
 
       {!isTouch() && (
         <div style={{ position: "absolute", bottom: 4, left: 0, right: 0, textAlign: "center", color: "rgba(255,255,255,0.45)", fontSize: 11, zIndex: 5, pointerEvents: "none" }}>
-          WASD move · E action (hold to befriend) · Q pet · R creatures · 1–4 seeds
+          WASD move · E action (hold to befriend) · F menu · Q pet · R creatures · 1–4 seeds
         </div>
+      )}
+      {/* the menu button: shows when what you're next to has a menu */}
+      {!manager && !menu && !isTouch() && target && (HAS_MENU.has(target.kind) || target.kind === "house") && (
+        <button data-menu-open onClick={openMenu} style={{ ...smallBtn, position: "absolute", bottom: portrait ? 236 : 96, left: "50%", transform: "translateX(-50%)", zIndex: 21, background: "rgba(15,12,30,0.85)", border: `2px solid ${C.accent}`, color: C.accent, fontWeight: 900 }}>
+          F · {menuLabel(target, world)}
+        </button>
+      )}
+      {menu && world && (
+        <FarmMenu target={menu} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} seed={seed} onClose={() => setMenu(null)}
+          openRanch={(tab) => { setMenu(null); openRanch(tab); }} openEggPick={(hid) => { setMenu(null); setEggPick(hid); }} openFarmer={() => { setMenu(null); setFarmerOpen(true); }} />
       )}
 
       {!manager && (
         <TouchControls stickRef={stickRef} onAction={pressAction} onActionEnd={releaseAction} onPet={doPet}
-          actionLabel={actionLabel} showPet={!!targetCreature} />
+          actionLabel={actionLabel} showPet={!!targetCreature} onMenu={openMenu} showMenu={!!target && (HAS_MENU.has(target.kind) || target.kind === "house") && !menu} />
       )}
 
       {/* "while you were away" nudge (Walk mode) */}
@@ -865,11 +910,26 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
 }
 
 // ── Labels ────────────────────────────────────────────────────────────────────
-const VISITOR_WARN = (v) => v.age > 120;
+const VISITOR_WARN = (v) => v.age > 120 && !(v.heldAt && Date.now() - v.heldAt < 4000);   // (not while you're befriending it)
 
+// things with an on-farm menu (F)
+const HAS_MENU = new Set(["creature", "workshop", "building", "patch", "trough", "storage", "hatchery", "plot"]);
+const MENU_BUILDINGS = ["dummy", "station", "stall", "hatmaker", "sanctuary"];
+function menuLabel(t, world) {
+  if (t.kind === "creature") return `${world.creatures[t.id]?.name || "creature"}'s menu`;
+  if (t.kind === "workshop") return `${WORKSHOPS[t.id].name} menu`;
+  if (t.kind === "building") return `${BUILDINGS[t.id].name} menu`;
+  if (t.kind === "patch") return `Build here`;
+  if (t.kind === "house") return "Your farmer";
+  return "Menu";
+}
 function promptFor(t, world, now, seed, offering) {
   if (!t) return null;
   if (t.kind === "sign") return "Go on a run";
+  if (t.kind === "patch") { const p = patchInfo(world, t.id); return p ? `Empty spot: ${p.name} · ${p.cost} coins` : null; }
+  if (t.kind === "building") return BUILDINGS[t.id].name;
+  if (t.kind === "storage") return "Storage";
+  if (t.kind === "house") return "Your house · farmer level & perks";
   if (t.kind === "trough") {
     const have = STORE_ITEMS.reduce((n, k) => n + (world.trough?.[k] || 0), 0), capN = troughCap(world);
     const stored = STORE_ITEMS.reduce((n, k) => n + Math.floor(world.food?.[k] || 0), 0);
@@ -926,6 +986,9 @@ function promptFor(t, world, now, seed, offering) {
 function buttonLabel(t, world, now, seed) {
   if (!t) return "";
   if (t.kind === "sign") return "RUNS";
+  if (t.kind === "patch") return "BUILD";
+  if (t.kind === "building" || t.kind === "storage") return "OPEN";
+  if (t.kind === "house") return "FARMER";
   if (t.kind === "trough") return "FILL";
   if (t.kind === "buypen") return canBuyPen(world) ? "BUILD" : "";
   if (t.kind === "buyplot") return (world.coins || 0) >= plotCost(world.plots.length + 1) ? "BUY" : "";
@@ -1206,7 +1269,7 @@ function Portrait({ species, traits, size = 64 }) {
 }
 
 // ── Touch controls ────────────────────────────────────────────────────────────
-function TouchControls({ stickRef, onAction, onActionEnd, onPet, actionLabel, showPet }) {
+function TouchControls({ stickRef, onAction, onActionEnd, onPet, actionLabel, showPet, onMenu, showMenu }) {
   const zoneRef = useRef(null);
   const [knob, setKnob] = useState({ x: 0, y: 0, on: false });
   const R = 56;
@@ -1244,6 +1307,12 @@ function TouchControls({ stickRef, onAction, onActionEnd, onPet, actionLabel, sh
         <div style={{ position: "absolute", left: "50%", top: "50%", width: 44, height: 44, borderRadius: "50%", background: knob.on ? "rgba(245,230,200,0.4)" : "rgba(245,230,200,0.22)", transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`, pointerEvents: "none" }} />
       </div>
       <div style={{ display: "flex", gap: 12, alignItems: "flex-end", pointerEvents: "auto" }}>
+        {showMenu && (
+          <div data-touch-menu style={btn(60, false)}
+            onPointerDown={(e) => { e.preventDefault(); onMenu(); }} onContextMenu={e => e.preventDefault()}>
+            MENU
+          </div>
+        )}
         {showPet && (
           <div style={btn(60, false)}
             onPointerDown={(e) => { e.preventDefault(); onPet(); }} onContextMenu={e => e.preventDefault()}>

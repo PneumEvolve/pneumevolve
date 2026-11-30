@@ -101,8 +101,18 @@ export function newStickerChance(w, a, b) {
 export const isNewSticker = (w, types) => !(w.stickers || {})[types.slice().sort().join("+")];
 // The best pair to try for a new sticker: one parent yours, both free, affordable.
 // Returns { a, b, chance } or null.
-export function suggestPair(w, userId) {
-  if (!roomForBaby(w)) return null;
+export function suggestPair(w0, userId) {
+  if (!roomForBaby(w0)) return null;
+  // eggs already in a Hatchery know which baby they'll hatch: count those stickers as on their way,
+  // so pressing it again doesn't suggest a second pair for the same new sticker
+  const coming = {};
+  for (const h of w0.hatcheries || []) {
+    const b = h.egg?.baby;
+    if (!b) continue;
+    const genes = Array.isArray(b.genes) && b.genes.length === 4 ? b.genes : [b.species, b.species, b.species, b.species];
+    coming[comboKey(genes)] = true;
+  }
+  const w = Object.keys(coming).length ? { ...w0, stickers: { ...(w0.stickers || {}), ...coming } } : w0;
   const free = Object.values(w.creatures || {}).filter(c => c.housed && !c.away && c.grow == null && !c.nest);
   const mine = free.map(c => canManage(c, userId));
   // every pair once (A+B is the same egg as B+A), one of them yours; odds come from breedOdds' cache

@@ -61,11 +61,11 @@ export const SKILLS = ["forage", "care", "farm", "craft", "haul", "fight"];
 export const SKILL_NAMES = { forage: "Forage", care: "Care", farm: "Farm", craft: "Craft", haul: "Haul", fight: "Fight" };
 export const JOBS = {
   forager:  { name: "Forager",  skill: "forage", desc: "Finds wild berries and carrots and brings them to storage." },
-  feeder:   { name: "Feeder",   skill: "care",   desc: "Keeps the feeding trough topped up from storage." },
+  feeder:   { name: "Feeder",   skill: "care",   desc: "Keeps the feeding trough topped up from storage. Uses the average of Haul and Care, and practises both." },
   groomer:  { name: "Groomer",  skill: "care",   desc: "Cheers up the saddest creatures on the farm." },
   farmhand: { name: "Farmhand", skill: "farm",   desc: "Plants empty plots, harvests ripe food crops and replants them. 1 plot per Farm level." },
   crafter:  { name: "Crafter",  skill: "craft",  desc: "Works a workshop, turning goods into better goods.", needs: "workshop" },
-  hauler:   { name: "Hauler",   skill: "haul",   desc: "Takes goods to the Market Stall: fills contracts, then sells what's above your keep amounts.", needs: "stall" },
+  hauler:   { name: "Hauler",   skill: "haul",   desc: "Carries things around the farm: materials to the workshops first, then (with the Market Stall) contracts, then anything over your storage limit to sell, then anything above your keep amounts." },
   defender: { name: "Defender", skill: "fight",  desc: "Practices on the Training Dummy to level up Fight. Every Defender also comes along when you Defend the Farm (on top of your picks).", needs: "dummy" },
   maker:    { name: "Maker",    skill: "craft",  desc: "Works at the Crafting Station making its own goods: twice as fast as usual, and faster still with more Craft (about 4.7× at Craft 10).", needs: "station" },
   carer:    { name: "Carer",    skill: "care",   desc: "Looks after the egg in a Hatchery until it hatches. Higher Care hatches it faster and makes a skill bonus more likely.", needs: "hatchery", hidden: true },
@@ -75,6 +75,9 @@ const FEED_RATE = 2 / 60;                   // food moved to the trough per seco
 const GROOM_RATE = 100 / (90 * 60);         // happiness per second given at skill 1
 const HAUL_RATE = 6 / 60;                   // items carried to market per second at skill 1
 export const skillFactor = (lvl) => 1 + 0.15 * (lvl - 1);
+// The skill a job uses (a Feeder uses the average of Haul and Care) and the skills it practises.
+export const jobSkills = (job) => (job === "feeder" ? ["haul", "care"] : JOBS[job] ? [JOBS[job].skill] : []);
+export const jobSkill = (c, job) => { const ks = jobSkills(job); return ks.length ? ks.reduce((n, k) => n + (c.skills?.[k] || 1), 0) / ks.length : 1; };
 export const xpForNext = (lvl) => lvl * lvl * H;  // seconds of work to reach the next level
 
 // Starting skills by species (then personality + a little luck).
@@ -171,7 +174,7 @@ export const BUILDINGS = {
                goods: { 2: { blanket: 3 }, 3: { blanket: 8 } } },
   dummy:     { name: "Training Dummy", desc: "Defenders practice fighting here. Each level: more Defender spots and faster training.", max: 3,
                cost: (lvl) => [150, 600, 2000][lvl], goods: { 2: { brick: 4 }, 3: { brick: 12, blanket: 4 } } },
-  stall:     { name: "Market Stall", desc: "Auto-sells anything that won't fit in storage, at full price. Haulers sell here too.", max: 1,
+  stall:     { name: "Market Stall", desc: "Haulers sell your extra goods here: everything over the storage limit, then anything above your keep amounts.", max: 1,
                cost: () => 100 },
   station:   { name: "Crafting Station", desc: "Makers work here making their own goods twice as fast (more with Craft). Each level: more Maker spots.", max: 3,
                cost: (lvl) => [200, 600, 1500][lvl], goods: { 2: { brick: 4 }, 3: { brick: 10, blanket: 2 } } },
@@ -387,19 +390,21 @@ export function ranchDefaults() {
 
 const add = (obj, k, n) => { obj[k] = (obj[k] || 0) + n; };
 
-// Put items into storage, respecting the cap. Overflow is auto-sold at full price (stall) or wasted.
+// Storage holds up to OVERFLOW × its limit. Anything over the limit is an
+// overflow pile waiting for a Hauler to sell it at the stall; past OVERFLOW × the
+// limit there's no room at all and it's lost (the Ranch warns long before that).
+export const OVERFLOW = 2;
+export const holdFor = (w, k) => capFor(w, k) * OVERFLOW;
+export const overflowOf = (w, k) => Math.max(0, Math.floor((w.food?.[k] || 0) - capFor(w, k)));
 export function store(w, kind, n, rep, src) {
   if (rep && src) { rep.src = rep.src || {}; const b = (rep.src[src] = rep.src[src] || {}); b[kind] = (b[kind] || 0) + n; }
-  const cap = capFor(w, kind);
+  const room = holdFor(w, kind);
   const have = w.food[kind] || 0;
-  const fits = Math.max(0, Math.min(n, cap - have));
+  const fits = Math.max(0, Math.min(n, room - have));
   w.food[kind] = have + fits;
   if (rep) { add(rep.gained, kind, fits); add(rep.produced, kind, n); }
   const extra = n - fits;
-  if (extra > 0) {
-    if (w.buildings.stall) { const c = sellNow(w, kind, Math.round(extra)); if (rep) { rep.autoSold += c; add(rep.sold, kind, Math.round(extra)); } }
-    else if (rep) add(rep.wasted, kind, extra);
-  }
+  if (extra > 0) { if (rep) add(rep.wasted, kind, extra); else w._lost = { ...(w._lost || {}), [kind]: ((w._lost || {})[kind] || 0) + extra }; }
 }
 
 // Workshops never use the last FOOD_RESERVE berries/carrots: creatures eat first.
@@ -407,18 +412,43 @@ export const FOOD_RESERVE = 10;
 export const usable = (w, k) => Math.max(0, Math.floor(w.food?.[k] || 0) - (ITEMS[k]?.group === "food" ? FOOD_RESERVE : 0));
 export const missingInputs = (w, needs) => Object.entries(needs).filter(([k, n]) => usable(w, k) < n);
 const hasInputs = (w, needs) => missingInputs(w, needs).length === 0;
+// Each workshop crafts from its own little store of materials, which Haulers keep
+// filled from storage (up to STOCK_CRAFTS crafts' worth of each).
+export const STOCK_CRAFTS = 3;
+export const stockOf = (st) => st?.stock || {};
+export const hasStock = (st, needs) => Object.entries(needs).every(([k, n]) => (stockOf(st)[k] || 0) >= n);
+export const stockMissing = (st, needs) => Object.entries(needs).filter(([k, n]) => (stockOf(st)[k] || 0) < n).map(([k]) => k);
 
-// Finish as many items as the workshop has progress + inputs for.
+// Why a workshop is waiting, in a few words (null = it's fine):
+//   { why: "off" | "crafter" | "storage" | "hauler", items: [names] }
+//   storage: not enough of something in storage · hauler: storage has it, but nobody's carrying it over
+export function workshopWait(w, key) {
+  const st = w.workshops?.[key], ws = WORKSHOPS[key];
+  if (!st?.level) return null;
+  if (st.on === false) return { why: "off", items: [] };
+  const crew = Object.values(w.creatures || {}).some(c => c.job === "crafter" && c.station === key);
+  if (!crew) return { why: "crafter", items: [] };
+  const missing = stockMissing(st, ws.needs);
+  if (!missing.length) return null;
+  const short = missing.filter(k => usable(w, k) < ws.needs[k] - (stockOf(st)[k] || 0));
+  if (short.length) return { why: "storage", items: short.map(k => ITEMS[k].name.toLowerCase()) };
+  return { why: "hauler", items: missing.map(k => ITEMS[k].name.toLowerCase()) };
+}
+export const waitText = (ww, name) => (!ww ? "" : ww.why === "off" ? "paused" : ww.why === "crafter" ? `Nobody works at the ${name}`
+  : ww.why === "storage" ? `waiting for ${ww.items.join(" and ")} (none in storage)` : `waiting for a Hauler to bring ${ww.items.join(" and ")}`);
+
+// Finish as many items as the workshop has progress + materials for.
 export function finishCrafts(w, key, rep) {
   const st = w.workshops[key], ws = WORKSHOPS[key];
   while (st.progress >= 1) {
-    if (!hasInputs(w, ws.needs)) { st.progress = 1; st.stalled = true; return; }
-    for (const [k, n] of Object.entries(ws.needs)) { w.food[k] -= n; if (rep) add(rep.used, k, n); }
+    if (!hasStock(st, ws.needs)) { st.progress = 1; st.stalled = true; return; }
+    st.stock = { ...stockOf(st) };
+    for (const [k, n] of Object.entries(ws.needs)) { st.stock[k] -= n; if (rep) add(rep.used, k, n); }
     st.progress -= 1;
     store(w, ws.makes, 1, rep, "craft");
     if (rep) add(rep.made, ws.makes, 1);
   }
-  st.stalled = !hasInputs(w, ws.needs);
+  st.stalled = !hasStock(st, ws.needs);
 }
 
 // ── The simulation (one step of dt seconds at world time tMs) ─────────────────
@@ -473,14 +503,12 @@ export function stepRanch(w, dt, tMs, rep) {
   const list = Object.values(w.creatures);
   const byId = w.creatures;
   const tcap = troughCap(w);
-  // Storage limits are hard: nothing sits above the cap (hand harvests, old
-  // saves). With the Market Stall the extra gets sold; without it, it's lost.
+  // Nothing sits above OVERFLOW × the limit (hand harvests, old saves): past that it's lost.
   for (const k of ITEM_KEYS) {
-    const extra = Math.floor((w.food[k] || 0) - capFor(w, k));
+    const extra = Math.floor((w.food[k] || 0) - holdFor(w, k));
     if (extra <= 0) continue;
     w.food[k] -= extra;
-    if (w.buildings.stall) { const c = sellNow(w, k, extra); if (rep) { rep.autoSold += c; add(rep.sold, k, extra); } }
-    else if (rep) add(rep.wasted, k, extra);
+    if (rep) add(rep.wasted, k, extra);
   }
   stepSanctuary(w, dt, calm, rep);
   const crafting = {};                                    // workshop → total crafting speed this step
@@ -571,7 +599,7 @@ export function stepRanch(w, dt, tMs, rep) {
     // ── working
     if (working) {
       const job = JOBS[c.job];
-      const lvl = c.skills[job.skill] || 1;
+      const lvl = jobSkill(c, c.job);
       const f = skillFactor(lvl) * speed * (1 + talentBoost(c, job.skill)) * calm;   // type talents (eggs.js TALENTS)
       let learning = true;                                  // XP only while actually getting something done
       let xpMul = 1;
@@ -595,7 +623,7 @@ export function stepRanch(w, dt, tMs, rep) {
       } else if (c.job === "crafter") {
         const ws = c.station && w.workshops[c.station];
         if (ws?.level) crewed[c.station] = true;
-        if (ws?.level && ws.on !== false && hasInputs(w, WORKSHOPS[c.station].needs)) crafting[c.station] = (crafting[c.station] || 0) + f;
+        if (ws?.level && ws.on !== false && hasStock(ws, WORKSHOPS[c.station].needs)) crafting[c.station] = (crafting[c.station] || 0) + f;
         else learning = false;
       } else if (c.job === "maker") {
         if (!atStation.has(c.id) || !PRODUCT_OF[c.species] || !makesGoods(c)) learning = false;    // no spot at the station: nothing to practise
@@ -606,22 +634,18 @@ export function stepRanch(w, dt, tMs, rep) {
         if (!onDummy.has(c.id)) learning = false;           // no dummy, or no free spot on it
         else xpMul = dummySpeed(w) * (1 + talentBoost(c, "fight"));
       } else if (c.job === "hauler") {
-        if (!w.buildings.stall) learning = false;
-        else {
-          c.work += HAUL_RATE * f * dt;
-          const carried = haul(w, Math.floor(c.work), tMs, rep, hasPerk(w, c.owner, "haggler") ? 1.1 : 1);   // Good Haggler works for your Haulers too
-          c.work = carried < Math.floor(c.work) ? Math.min(c.work - carried, 1) : c.work - carried;
-          if (!carried) learning = false;
-        }
+        c.work += HAUL_RATE * f * dt;
+        const carried = haul(w, Math.floor(c.work), tMs, rep, hasPerk(w, c.owner, "haggler") ? 1.1 : 1);   // Good Haggler works for your Haulers too
+        c.work = carried < Math.floor(c.work) ? Math.min(c.work - carried, 1) : c.work - carried;
+        if (!carried) learning = false;
       }
       // XP → skill levels
-      if (learning) {
-        const s = job.skill;
+      if (learning) for (const s of jobSkills(c.job)) {        // (a Feeder practises Haul and Care)
         c.xp = { ...(c.xp || {}) };
         c.xp[s] = (c.xp[s] || 0) + dt * xpMul * (hasPerk(w, c.owner, "coach") ? 1.15 : 1) * library;   // Coach perk, the Town's Library
-        if (c.skills[s] < 10 && c.xp[s] >= xpForNext(c.skills[s])) {
-          c.xp[s] -= xpForNext(c.skills[s]);
-          c.skills = { ...c.skills, [s]: c.skills[s] + 1 };
+        if ((c.skills[s] || 1) < 10 && c.xp[s] >= xpForNext(c.skills[s] || 1)) {
+          c.xp[s] -= xpForNext(c.skills[s] || 1);
+          c.skills = { ...c.skills, [s]: (c.skills[s] || 1) + 1 };
           if (rep) rep.levelUps.push(`${c.name}: ${SKILL_NAMES[s]} ${c.skills[s]}`);
           else w._levelUps = [...(w._levelUps || []), `${c.name}'s ${SKILL_NAMES[s]} went up to ${c.skills[s]}!`];
         }
@@ -683,12 +707,67 @@ export function plantChoice(w, c) {
 // A Hauler carries up to n items to the stall, only ever from the extra above
 // each keep amount: contracts first, then selling, best value first.
 // Returns how many it carried.
+// ── How much carrying the farm needs (for the Jobs board) ─────────────────────
+// Rough per-hour numbers. Hauling: what your Haulers can carry, what the busy
+// workshops eat, and what's piled up over the storage limit right now.
+// Feeding: what your Feeders can move to the trough vs what everyone eats.
+export function haulNeeds(w) {
+  const cs = Object.values(w.creatures || {});
+  const haulers = cs.filter(c => c.job === "hauler");
+  const canCarry = haulers.reduce((n, c) => n + HAUL_RATE * 3600 * skillFactor(c.skills?.haul || 1) * (1 + talentBoost(c, "haul")), 0);
+  let workshops = 0;
+  for (const [key, st] of Object.entries(w.workshops || {})) {
+    if (!st?.level || st.on === false) continue;
+    const crew = cs.filter(c => c.job === "crafter" && c.station === key);
+    if (!crew.length) continue;
+    const speed = crew.reduce((n, c) => n + skillFactor(c.skills?.craft || 1), 0) * wsSpeed(st.level);
+    workshops += (3600 * speed / WORKSHOPS[key].secs) * Object.values(WORKSHOPS[key].needs).reduce((a, b) => a + b, 0);
+  }
+  const overflow = ITEM_KEYS.reduce((n, k) => n + overflowOf(w, k), 0);
+  const losing = ITEM_KEYS.filter(k => (w.food?.[k] || 0) >= holdFor(w, k) - 0.5);
+  return { haulers: haulers.length, canCarry: Math.round(canCarry), workshops: Math.round(workshops), overflow, losing, stall: !!w.buildings?.stall };
+}
+export function feedNeeds(w) {
+  const cs = Object.values(w.creatures || {});
+  const feeders = cs.filter(c => c.job === "feeder");
+  const canMove = feeders.reduce((n, c) => n + FEED_RATE * 3600 * skillFactor(jobSkill(c, "feeder")), 0);
+  const eaters = cs.filter(c => c.housed && !c.away).length;
+  const eat = eaters * (HUNGER_DRAIN * 3600) / MEAL;
+  return { feeders: feeders.length, canMove: Math.round(canMove), eat: Math.round(eat), eaters };
+}
+
+// One Hauler's carrying this step: n items. In order:
+//   1. materials from storage to the workshops (each kept up to STOCK_CRAFTS crafts' worth)
+//   2. with the Market Stall: contracts, then anything over the storage limit (the
+//      overflow pile), then anything above your keep amounts, best price first
+// Returns how many items it carried.
 function haul(w, n, tMs, rep, factor = 1) {
   let carried = 0;
-  const allowed = (k) => w.keep?.[k] != null;
-  const spare = (k) => Math.floor(w.food[k] || 0) - (w.keep?.[k] ?? Infinity);
+  // 1. workshops (only ones that are switched on and have someone crafting there)
+  const crewed = new Set(Object.values(w.creatures || {}).filter(c => c.job === "crafter" && c.station).map(c => c.station));
+  for (const [key, st] of Object.entries(w.workshops || {})) {
+    if (carried >= n) break;
+    if (!st?.level || st.on === false || !crewed.has(key)) continue;
+    const ws = WORKSHOPS[key];
+    for (const [k, per] of Object.entries(ws.needs)) {
+      const want = per * STOCK_CRAFTS - (stockOf(st)[k] || 0);
+      const take = Math.min(n - carried, Math.max(0, want), usable(w, k));
+      if (take <= 0) continue;
+      w.food[k] -= take;
+      st.stock = { ...stockOf(st), [k]: (stockOf(st)[k] || 0) + take };
+      carried += take;
+      if (rep) add(rep.supplied = rep.supplied || {}, k, take);
+    }
+  }
+  if (!w.buildings?.stall) return carried;
+  // 2. the stall: contracts, overflow, then above your keep amounts
+  const spare = (k) => {
+    const have = Math.floor(w.food[k] || 0), over = overflowOf(w, k);
+    const keep = w.keep?.[k];
+    return Math.max(over, keep != null ? have - keep : 0);
+  };
   while (carried < n) {
-    const ct = w.contracts.find(c => c.got < c.n && c.until > tMs && allowed(c.item) && spare(c.item) >= 1);
+    const ct = w.contracts.find(c => c.got < c.n && c.until > tMs && w.keep?.[c.item] != null && spare(c.item) >= 1);
     if (ct) {
       const { given, done } = giveToContract(w, ct, Math.min(n - carried, spare(ct.item)));
       carried += given;
@@ -699,8 +778,9 @@ function haul(w, n, tMs, rep, factor = 1) {
       }
       continue;
     }
-    let best = null, bestV = 0;
-    for (const k of ITEM_KEYS) if (allowed(k) && spare(k) >= 1) { const v = priceOf(w, k); if (v > bestV) { bestV = v; best = k; } }
+    // the overflow first (it's at risk), then the best price
+    let best = null, bestV = -1;
+    for (const k of ITEM_KEYS) { const sp = spare(k); if (sp < 1) continue; const v = (overflowOf(w, k) > 0 ? 1e6 : 0) + priceOf(w, k); if (v > bestV) { bestV = v; best = k; } }
     if (!best) break;
     const take = Math.min(n - carried, spare(best));
     w.food[best] -= take;
@@ -741,7 +821,7 @@ export function applyRules(w) {
   const take = (skill) => { idle.sort((a, b) => (b.skills?.[skill] || 1) - (a.skills?.[skill] || 1)); return idle.shift(); };
   const give = (c, job, station = null) => { c.job = job; c.station = station; c.work = 0; c.follow = null; };
   const inTrough = STORE_ITEMS.reduce((n, k) => n + (w.trough[k] || 0), 0);
-  if (idle.length && inTrough < troughCap(w) * 0.3 && !has("feeder")) give(take("care"), "feeder");
+  if (idle.length && inTrough < troughCap(w) * 0.3 && !has("feeder")) { idle.sort((a, b) => jobSkill(b, "feeder") - jobSkill(a, "feeder")); give(idle.shift(), "feeder"); }
   const avgHappy = active.length ? active.reduce((n, c) => n + c.happy, 0) / active.length : 100;
   if (idle.length && avgHappy < 60 && !has("groomer")) give(take("care"), "groomer");
   const foodPlots = (w.plots || []).filter(p => !p || CROPS[p.kind]?.type === "food").length;
@@ -751,7 +831,9 @@ export function applyRules(w) {
     if (!idle.length) break;
     if (st?.level && st.on !== false && !has("crafter", key)) give(take("craft"), "crafter", key);
   }
-  if (idle.length && w.buildings.stall && !has("hauler")) give(take("haul"), "hauler");
+  // Haulers: one as soon as there's a workshop or the stall, another whenever a workshop's waiting on one or storage overflows
+  const needHaul = Object.keys(w.workshops || {}).some(k => workshopWait(w, k)?.why === "hauler") || ITEM_KEYS.some(k => overflowOf(w, k) > capFor(w, k) * 0.5);
+  if (idle.length && (w.buildings.stall || Object.values(w.workshops || {}).some(st => st?.level)) && (!has("hauler") || needHaul)) give(take("haul"), "hauler");
   while (idle.length) give(take("forage"), "forager");
 }
 
@@ -809,6 +891,7 @@ export function stepHatcheries(w, dt, tMs, rep) {
       const ok = startEgg(w, h, A, B, seededRng(`${h.id}:${w.nextId}`), h.repeat.by, true, h.repeat.lead || null);
       if (!ok && !rep) w._news = [...(w._news || []), `Hatchery ${String(h.id).replace(/\D/g, "")} couldn't start the next egg (parents busy, or not enough food or coins)`];
     }
+    w._hatched = (w._hatched || 0) + 1;                      // farmWorld gives every farmer XP for it
     if (rep) rep.hatched = [...(rep.hatched || []), baby.name];
     else w._news = [...(w._news || []), `${baby.name} hatched! A ${b.traits.rare ? "golden " : ""}baby ${SPECIES[b.species].name}${baby.housed ? "" : " (no pen spot free, it's waiting in the meadow)"}.`];
   }

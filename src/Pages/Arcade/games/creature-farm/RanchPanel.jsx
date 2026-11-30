@@ -39,7 +39,7 @@ import {
   DUMMY_SPOTS, STATION_SPOTS, DUMMY_SPEED, jobCap, jobCount, CAPPED_JOBS, JOBS, SKILLS, SKILL_NAMES, BUILDINGS, STORE_ITEMS, stateOf, STATE_TEXT, canManage, chemistry,
   nextUpgrade, troughCap, storageCap, warehouseCap, capFor, xpForNext, plotsPerFarmhand,
   ITEMS, ITEM_KEYS, ITEM_GROUPS, PRODUCT_OF, WORKSHOPS, nextWorkshop, wsSpeed, skillFactor, hasGoods,
-  priceOf, buyPriceOf, canBuy, fmtCoins, makesGoods, PRODUCE_SECS, CONTRACT_MAX, missingInputs, usable, FOOD_RESERVE,
+  priceOf, buyPriceOf, canBuy, fmtCoins, makesGoods, PRODUCE_SECS, CONTRACT_MAX, missingInputs, workshopWait, waitText, overflowOf, holdFor, stockOf, STOCK_CRAFTS, jobSkill, usable, FOOD_RESERVE,
   forecast, jobRate, farmhandShare, PRODUCE_HAPPY, STOP_HAPPY, STOP_HUNGER,
   inMeadow, housedCount, penSlots, penCost, penPrice, canBuyPen, penPriceText, rehomePrice, homeSpots, hotelRooms,
 } from "./ranch";
@@ -122,17 +122,20 @@ export function alertsFor(w, now = Date.now()) {
   if (starving.length) out.push({ level: "bad", text: `${names(starving)} ${starving.length > 1 ? "are" : "is"} too hungry to work`, tab: "storage" });
   if (sad.length) out.push({ level: "bad", text: `${names(sad)} ${sad.length > 1 ? "are" : "is"} too sad to work — a Groomer or some petting would help`, tab: "creatures" });
   if (inTrough === 0 && cs.length) out.push({ level: feeders ? "warn" : "bad", text: feeders ? "The trough is empty — your Feeder needs food in storage" : "The trough is empty — fill it or make someone a Feeder", tab: "storage" });
-  if (!w.buildings?.stall && cs.some(c => c.job === "hauler")) out.push({ level: "bad", text: "Your Hauler has nowhere to sell — build the Market Stall", tab: "buildings" });
+
   for (const [key, st] of Object.entries(w.workshops || {})) {
     if (!st?.level || st.on === false) continue;
     const ws = WORKSHOPS[key];
     const crafters = cs.filter(c => c.job === "crafter" && c.station === key);
-    const miss = missingInputs(w, ws.needs).map(([k]) => ITEMS[k].name.toLowerCase());
-    if (crafters.length && miss.length) out.push({ level: "warn", text: `The ${ws.name} is waiting for ${miss.join(" and ")}`, tab: "workshops" });
+    const ww = workshopWait(w, key);
+    if (crafters.length && ww) out.push({ level: ww.why === "hauler" ? "bad" : "warn", text: `The ${ws.name} is ${waitText(ww, ws.name)}`, tab: ww.why === "hauler" ? "jobs" : "workshops" });
     else if (!crafters.length) out.push({ level: "info", text: `Nobody works at the ${ws.name}`, tab: "workshops" });
   }
-  const full = ITEM_KEYS.filter(k => (w.food?.[k] || 0) >= capFor(w, k));
-  if (full.length) out.push({ level: "warn", text: `${full.map(k => ITEMS[k].name).slice(0, 3).join(", ")}${full.length > 3 ? ` and ${full.length - 3} more` : ""} ${full.length > 1 ? "are" : "is"} full${w.buildings?.stall ? " (the stall sells the extra)" : " — extra gets wasted"}`, tab: "storage" });
+  // storage: anything over the limit waits for a Hauler (to the stall); past 2× it's lost
+  const over = ITEM_KEYS.filter(k => overflowOf(w, k) > 0), losing = over.filter(k => (w.food?.[k] || 0) >= holdFor(w, k) - 0.5);
+  const list = (ks) => `${ks.map(k => ITEMS[k].name).slice(0, 3).join(", ")}${ks.length > 3 ? ` and ${ks.length - 3} more` : ""}`;
+  if (losing.length) out.push({ level: "bad", text: `Losing ${list(losing).toLowerCase()}: storage is overflowing. ${!w.buildings?.stall ? "Build the Market Stall so Haulers can sell the extra" : "Add a Hauler (or a better one) to sell the extra"}`, tab: !w.buildings?.stall ? "buildings" : "jobs" });
+  else if (over.length) out.push({ level: "warn", text: `${list(over)} ${over.length > 1 ? "are" : "is"} over the storage limit, waiting for a Hauler to sell ${over.length > 1 ? "them" : "it"}${!w.buildings?.stall ? " (needs the Market Stall)" : ""}. Past 2× it gets lost`, tab: !w.buildings?.stall ? "buildings" : "jobs" });
   for (const ct of w.contracts || []) if (ct.until - now < 2 * 3600e3) out.push({ level: "warn", text: `Contract for ${ct.n} ${ITEMS[ct.item].name.toLowerCase()} ends in ${timeLeft(ct.until - now)} (${ct.got}/${ct.n})`, tab: "market" });
   const meadow = by("meadow"), hungryOut = meadow.filter(c => c.hunger < 30);
   const freeSpots = homeSpots(w) - housedCount(w);
@@ -216,10 +219,10 @@ function Tips({ world }) {
   else if ((world.plots?.length || 1) < 4) tip = "You start with a single plot. More land is cheap at first: buy plots in the Buildings tab, or walk to the FOR SALE plot next to your field.";
   else if (!jobs.size) tip = "Give a creature a job in the Creatures tab. A Farmhand harvests and replants food crops for you.";
   else if (!jobs.has("feeder")) tip = "Make someone a Feeder so the trough fills itself from storage.";
-  else if (!world.buildings?.stall) tip = `Save up ${BUILDINGS.stall.cost(0)} coins for the Market Stall: it sells whatever won't fit in storage, and Haulers sell there.`;
+  else if (!world.buildings?.stall) tip = `Save up ${BUILDINGS.stall.cost(0)} coins for the Market Stall: your Haulers sell everything over the storage limit there.`;
   else if (!built.length) tip = "Build a workshop (Workshops tab): the Jam Kitchen turns 4 berries into jam, the Juice Press turns 4 carrots into juice. Both sell for much more.";
   else if (!jobs.has("crafter")) tip = "Make someone a Crafter at your workshop. Creatures with high Craft work faster.";
-  else if (!jobs.has("hauler")) tip = "A Hauler takes goods to the stall for you: it fills contracts, then sells anything above your keep amounts (Market tab).";
+  else if (!jobs.has("hauler")) tip = "A Hauler carries materials to your workshops, then takes extra goods to the stall to sell (anything over the storage limit, then above your keep amounts).";
   else if (!world.workshops?.kiln?.level) tip = "Happy creatures make goods: Pebblets make pebbles, Emberpups make embers. The Kiln turns them into bricks, and bricks unlock bigger upgrades.";
   else if (!jobs.has("groomer")) tip = "Only happy creatures (50+) make goods. A Groomer keeps everyone's spirits up.";
   else tip = "Workshop goods are worth far more than what goes into them: a brick sells for 20, a lantern for 40. Contracts pay about double.";
@@ -768,9 +771,9 @@ function CraftingCard({ c, world }) {
   const key = c.station, ws = WORKSHOPS[key], st = world.workshops[key];
   const cs = Object.values(world.creatures).filter(o => o.job === "crafter" && o.station === key && stateOf(o) === "working");
   const speed = cs.reduce((n, o) => n + skillFactor(o.skills.craft || 1) * (1 + friendBonus(o, cs.map(x => x.id))), 0) * wsSpeed(st.level);
-  const miss = missingInputs(world, ws.needs).map(([k]) => ITEMS[k].name.toLowerCase());
+  const ww = workshopWait(world, key), miss = ww && ww.why !== "off" ? ww.items : [];
   const frac = Math.max(0, Math.min(1, st.progress || 0));
-  const status = st.on === false ? "workshop paused" : miss.length ? `waiting for ${miss.join(" and ")}` : stateOf(c) !== "working" ? STATE_TEXT[stateOf(c)] : speed > 0 ? `next one in ${clock(((1 - frac) * ws.secs) / speed)}` : "";
+  const status = st.on === false ? "workshop paused" : miss.length ? waitText(ww, ws.name) : stateOf(c) !== "working" ? STATE_TEXT[stateOf(c)] : speed > 0 ? `next one in ${clock(((1 - frac) * ws.secs) / speed)}` : "";
   const ok = st.on !== false && !miss.length && stateOf(c) === "working";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 10, background: "rgba(255,255,255,0.04)" }}>
@@ -998,7 +1001,7 @@ function Hatchery({ world, W, myId, now }) {
   // "Suggest a pair" looks at every pair on the farm, so work it out once for all the
   // hatcheries, and only again when something it depends on changes (not every frame).
   const sugKey = hs.some(h => !h.egg)
-    ? `${cs.map(c => `${c.id}${c.housed ? 1 : 0}${c.nest ? 1 : 0}${c.grow != null ? 1 : 0}${c.away ? 1 : 0}${c.owner}`).join()}|${Object.keys(world.stickers || {}).length}|${Math.floor((world.coins || 0) / 25)}|${Math.floor(now / 15000)}`
+    ? `${cs.map(c => `${c.id}${c.housed ? 1 : 0}${c.nest ? 1 : 0}${c.grow != null ? 1 : 0}${c.away ? 1 : 0}${c.owner}`).join()}|${hs.map(h => h.egg?.id || "").join()}|${Object.keys(world.stickers || {}).length}|${Math.floor((world.coins || 0) / 25)}|${Math.floor(now / 15000)}`
     : "";
   const sug = useMemo(() => (sugKey ? suggestPair(world, myId) : null), [sugKey, myId]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -1213,7 +1216,7 @@ function Workshops({ world, W, myId }) {
         const working = crafters.filter(c => stateOf(c) === "working");
         const speed = working.reduce((n, c) => n + skillFactor(c.skills.craft || 1) * (1 + friendBonus(c, working.map(x => x.id))), 0) * wsSpeed(lvl);
         const perItem = speed > 0 ? ws.secs / speed : null;
-        const miss = missingInputs(world, ws.needs);
+        const ww = workshopWait(world, key), miss = ww && (ww.why === "storage" || ww.why === "hauler") ? ww.items : [];
         const affordable = up && coins >= up.cost && hasGoods(world, up.goods);
         const candidates = cs.filter(c => canManage(c, myId) && !(c.job === "crafter" && c.station === key));
         return (
@@ -1235,9 +1238,17 @@ function Workshops({ world, W, myId }) {
                 <Bar value={(st.progress || 0) * 100} max={100} color={st.stalled ? "#ff9a5d" : "#8ee06a"} compact noWarn />
                 <div style={{ fontSize: 12, color: st.on === false ? C.dim : miss.length ? "#ffcf8a" : C.dim }}>
                   {st.on === false ? "Paused." :
-                    miss.length ? `Waiting for ${miss.map(([k]) => ITEMS[k].name.toLowerCase()).join(" and ")}.` :
+                    miss.length ? `${waitText(ww, ws.name).replace(/^w/, "W")}.` :
                     perItem ? `One ${ITEMS[ws.makes].name.toLowerCase().replace(/s$/, "")} every ${perItem >= 60 ? `${Math.round(perItem / 60)} min` : `${Math.round(perItem)}s`}${up ? ` · level ${up.level} makes it ${Math.round((wsSpeed(up.level) / wsSpeed(lvl) - 1) * 100)}% faster` : ""}.` :
                     crafters.length ? "Your Crafter is taking a break." : "No Crafter — nothing gets made unless you help by hand."}
+                </div>
+                <div data-ws-stock style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 11, color: C.dim }}>
+                  <span>Materials here (Haulers bring them, up to {STOCK_CRAFTS} crafts' worth):</span>
+                  {Object.entries(ws.needs).map(([k, n]) => (
+                    <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3, fontWeight: 800, color: (stockOf(st)[k] || 0) >= n ? C.text : "#ffcf8a" }}>
+                      <ItemIcon kind={k} size={13} />{Math.floor(stockOf(st)[k] || 0)}/{n * STOCK_CRAFTS}
+                    </span>
+                  ))}
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 12 }}>
                   <span style={{ color: C.dim }}>Crafters:</span>
@@ -1496,7 +1507,7 @@ function Storage({ world, W, setTab }) {
         return (
           <Card key={g} title={`${label} · ${g === "made" ? "Warehouse" : "Storage Shed"} holds ${cap} of each`}>
             {keys.length === 0 && <div style={{ fontSize: 12, color: C.faint }}>{g === "goods" ? "Happy creatures make these over time." : "Workshops make these."}</div>}
-            {keys.map(k => <Bar key={k} label={ITEMS[k].name} value={Math.floor(world.food?.[k] || 0)} max={cap} color={ITEMS[k].color} icon={<ItemIcon kind={k} />} />)}
+            {keys.map(k => <StoreBar key={k} k={k} world={world} cap={cap} />)}
           </Card>
         );
       })}
@@ -1526,6 +1537,24 @@ function Bar({ label, value, max, color, icon, compact, noWarn }) {
         <span style={{ display: "block", height: "100%", width: `${pct}%`, background: pct >= 100 && !noWarn && !compact ? "#ff9a5d" : color }} />
       </span>
       {!compact && <span style={{ color: C.dim, minWidth: 56, textAlign: "right" }}>{Math.floor(value)}/{max}</span>}
+    </div>
+  );
+}
+// A storage bar with its overflow: over the limit (orange) waits for a Hauler to sell it; at 2× it's full and the rest is lost (red).
+function StoreBar({ k, world, cap }) {
+  const v = Math.floor(world.food?.[k] || 0), over = Math.max(0, v - cap), lost = v >= cap * 2 - 0.5;
+  return (
+    <div data-store={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+      <ItemIcon kind={k} /><span style={{ width: 86 }}>{ITEMS[k].name}</span>
+      <span style={{ flex: 1, height: 9, borderRadius: 5, background: "rgba(255,255,255,0.08)", overflow: "hidden", display: "flex" }}>
+        <span style={{ height: "100%", width: `${Math.min(100, (Math.min(v, cap) / cap) * 100)}%`, background: ITEMS[k].color }} />
+      </span>
+      {over > 0 && (
+        <span title="Over the storage limit: waiting for a Hauler to sell it at the stall. At 2× there's no room left and the rest is lost." style={{ width: 54, height: 9, borderRadius: 5, background: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+          <span style={{ display: "block", height: "100%", width: `${Math.min(100, (over / cap) * 100)}%`, background: lost ? C.bad : "#ff9a5d" }} />
+        </span>
+      )}
+      <span style={{ color: lost ? C.bad : over ? "#ffb35c" : C.dim, minWidth: 86, textAlign: "right", fontWeight: over ? 800 : 400 }}>{v}/{cap}{over ? (lost ? " · losing!" : ` · +${over} over`) : ""}</span>
     </div>
   );
 }

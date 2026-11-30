@@ -11,7 +11,8 @@ import { SPECIES, CROPS } from "./species";
 import { drawHat } from "./hats";
 import { drawProjectArt, drawHatMakerArt, drawStationArt, drawSanctuaryArt } from "./buildingsArt";
 import { MAP, WORLD_W, WORLD_H, PLOT_COUNT, plotRect, growth, worldWidth, plotCost, hutchSpots, worldHeight, penRect } from "./farmWorld";
-import { WORKSHOPS, ITEMS, STORE_ITEMS, troughCap, missingInputs, housedCount, penSlots, penCost } from "./ranch";
+import { WORKSHOPS, BUILDINGS, ITEMS, STORE_ITEMS, troughCap, missingInputs, workshopWait, housedCount, penSlots, penCost, nextWorkshop, nextUpgrade } from "./ranch";
+import { hatcheryCost, HATCHERY_MAX } from "./eggs";
 import { sceneryCanvas } from "./drawScenery";
 
 const TAU = Math.PI * 2;
@@ -225,7 +226,11 @@ export function drawCreature(ctx, x, y, species, traits, opts = {}) {
     ctx.beginPath(); ctx.moveTo(eyeX - 8, eyeY - 6); ctx.lineTo(eyeX - 3, eyeY - 4); ctx.moveTo(eyeX + 6, eyeY - 6); ctx.lineTo(eyeX + 1, eyeY - 4); ctx.stroke();
   }
   // its hat (hats.js), on top of the head
-  if (traits.hat) drawHat(ctx, traits.hat, -bh + 1.5, 1);
+  // (long bodies, like Emberpups, have their head out front: the hat goes there, not on its back)
+  if (traits.hat) {
+    if (sp.body === "long") { ctx.save(); ctx.translate(bw * 0.6, 0); drawHat(ctx, traits.hat, -bh * 1.3 + 1.5, 0.85); ctx.restore(); }
+    else drawHat(ctx, traits.hat, -bh + 1.5, 1);
+  }
 
   ctx.restore();
 
@@ -494,12 +499,14 @@ export function drawMap(ctx, world, now, t, view = null) {
   const pen = penRect(world);
   // the still layer: scenery, hutches, plot boxes (redrawn only when one of these changes)
   const plotsKey = world.plots.map(p => (p ? 1 : 0)).join("");
-  stillLayer(ctx, `${WW}|${WH}|${pen.x},${pen.y},${pen.w},${pen.h}|${penSlots(world)}|${housedCount(world)}|${plotsKey}`, WW, WH, (c2) => {
+  const spots = emptySpots(world);
+  stillLayer(ctx, `${WW}|${WH}|${pen.x},${pen.y},${pen.w},${pen.h}|${penSlots(world)}|${housedCount(world)}|${plotsKey}|${spots.map(p => p.id + p.cost).join(",")}`, WW, WH, (c2) => {
     const bg = sceneryCanvas(WW, WH, pen);           // the painted scenery (made once, kept)
     if (bg) c2.drawImage(bg, 0, 0, WW, WH);
     else { c2.fillStyle = "#5c9e4c"; c2.fillRect(0, 0, WW, WH); }
     drawHutches(c2, world, 0);
     for (let i = 0; i < world.plots.length; i++) drawPlotBox(c2, plotRect(i), world.plots[i]);
+    for (const p of spots) drawPatch(c2, p);                // empty spots you can walk up to and buy
   });
   drawHutchForSale(ctx, world, t);
 
@@ -528,6 +535,40 @@ export function drawMap(ctx, world, now, t, view = null) {
 
   drawSignpost(ctx, MAP.sign.x, MAP.sign.y, t);
   drawButterflies(ctx, WW, t);
+}
+// Empty spots for workshops and buildings you haven't built yet (walk up to buy them).
+const PATCH_BUILDINGS = ["dummy", "station", "stall", "hatmaker", "sanctuary"];
+export function emptySpots(world) {
+  const out = [];
+  for (const [k, pos] of Object.entries(MAP.workshops || {})) {
+    if (world.workshops?.[k]?.level) continue;
+    const up = nextWorkshop(world, k);
+    if (up) out.push({ id: `ws:${k}`, x: pos.x, y: pos.y, w: 92, h: 62, name: WORKSHOPS[k].name, cost: up.cost });
+  }
+  for (const k of PATCH_BUILDINGS) {
+    const pos = MAP[k];
+    if (!pos || world.buildings?.[k]) continue;
+    const up = nextUpgrade(world, k);
+    if (up) out.push({ id: `b:${k}`, x: pos.x, y: pos.y - 6, w: 74, h: 50, name: BUILDINGS[k].name, cost: up.cost });
+  }
+  const n = (world.hatcheries || []).length, hp = MAP.hatcheries?.[n];
+  if (hp && n < HATCHERY_MAX) out.push({ id: "hatchery", x: hp.x, y: hp.y, w: 70, h: 48, name: `Hatchery ${n + 1}`, cost: hatcheryCost(n).coins });
+  return out;
+}
+function drawPatch(ctx, p) {
+  const { x, y, w, h } = p;
+  ctx.save();
+  ctx.fillStyle = "rgba(120,86,50,0.28)"; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 10); ctx.fill();
+  ctx.setLineDash([6, 5]); ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+  // a little sign on a stake
+  ctx.fillStyle = "#8a5a34"; ctx.fillRect(x - 1.5, y - 4, 3, 16);
+  ctx.font = "800 9px system-ui, sans-serif"; ctx.textAlign = "center";
+  const label = p.name.length > 16 ? p.name.replace(" Workshop", "") : p.name, tw = Math.max(ctx.measureText(label).width, 44) + 12;
+  ctx.fillStyle = "#f4e3c0"; ctx.beginPath(); ctx.roundRect(x - tw / 2, y - 22, tw, 24, 5); ctx.fill();
+  ctx.strokeStyle = "#8a5a34"; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = "#4a3018"; ctx.fillText(label, x, y - 12);
+  ctx.fillStyle = "#a8701e"; ctx.fillText(`${p.cost} coins`, x, y - 2.5);
+  ctx.restore();
 }
 // boxes (relative to a building's spot) big enough for any building, its roof, smoke and label
 const BOX_BUILDING = [-110, -150, 220, 200];
@@ -1143,8 +1184,8 @@ export function drawWorkshop(ctx, key, x, y, st, world, t) {
   let note = null;
   if (st.on === false) note = "PAUSED";
   else if (st.stalled) {
-    const miss = missingInputs(world, ws.needs)[0];
-    note = miss ? `NEEDS ${ITEMS[miss[0]].name.toUpperCase()}` : null;
+    const ww = workshopWait(world, key);
+    note = ww?.why === "hauler" ? "NEEDS A HAULER" : ww?.why === "storage" ? `NEEDS ${ww.items[0].toUpperCase()}` : null;
   }
   if (note) {
     ctx.font = "bold 9px system-ui, sans-serif"; ctx.textAlign = "center";

@@ -59,6 +59,28 @@ export const townLevels = (w) => Object.keys(TOWN).reduce((n, k) => n + townLeve
 export const cropHeadStart = (w) => { const b = townBonus(w, "clock"); return b > 0 ? 1 - 1 / (1 + b) : 0; };
 
 // ── Trainer (not the Coach perk) ──────────────────────────────────────────────
-export const TRAINER_SECS = 3600;                       // an hour of Fight practice
-export const trainerCost = (c) => { const f = c?.skills?.fight || 1; return f >= 10 ? null : 30 * f * f; };
+// An hour of practice in one skill. Price grows with that skill's level. Each
+// creature can be trained once per farm day. Fight needs the Training Dummy.
+export const TRAINER_SECS = 3600;
+export const TRAIN_SKILLS = ["forage", "care", "farm", "craft", "haul", "fight"];
+export const trainerCost = (c, skill = "fight") => { const f = c?.skills?.[skill] || 1; return f >= 10 ? null : 30 * f * f; };
 export const trainedToday = (w, c) => c?.trainedDay != null && c.trainedDay === w?.day;
+export const canTrainSkill = (w, skill) => skill !== "fight" || !!w?.buildings?.dummy;
+// "Train everyone": each of your creatures trains in skillFor(c) (its job's skill),
+// cheapest first or priciest first, until the budget runs out.
+// Returns [{ cid, skill, cost }] and the total.
+export function planTrainAll(w, by, order, budget, skillFor) {
+  const list = [];
+  for (const c of Object.values(w?.creatures || {})) {
+    if (c.owner !== String(by) || c.away || c.grow != null || trainedToday(w, c)) continue;
+    const skill = skillFor(c);
+    if (!skill || !canTrainSkill(w, skill)) continue;
+    const cost = trainerCost(c, skill);
+    if (cost != null) list.push({ cid: c.id, skill, cost });
+  }
+  list.sort((a, b) => (order === "pricey" ? b.cost - a.cost : a.cost - b.cost) || (a.cid < b.cid ? -1 : 1));
+  const out = [];
+  let total = 0;
+  for (const p of list) { if (total + p.cost > budget) continue; out.push(p); total += p.cost; }
+  return { plan: out, total, possible: list.length };
+}

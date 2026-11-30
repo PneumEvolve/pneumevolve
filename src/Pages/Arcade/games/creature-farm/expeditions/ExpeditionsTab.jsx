@@ -14,6 +14,7 @@ import { RARITY_INFO } from "../eggs";
 import { favsOf, favFirst } from "../favorites";
 import FavStar from "../FavStar";
 import MoveFilter, { withMove } from "../minis/MoveFilter";
+import { leagueOf } from "../league/league";
 import {
   ZONES, ZONE_KEYS, FIGHTERS, FOODS, PACK_MAX, zoneFight, fightPower, roleOf, bestTeam, bestFighters, rankFor, plan, healthTrend,
 } from "./expeditionSim";
@@ -310,6 +311,13 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <b style={{ fontSize: 13 }}>Team</b>
           <button data-best onClick={fillBest} disabled={!free.length} style={btn(true, { padding: "6px 12px", fontSize: 12 })}>Pick best team</button>
+          {leagueOf(world).teams.filter(t => t.by === me && t.cids.length === FIGHTERS && t.cids.every(id => free.some(c => c.id === id))).map(t => (
+            <button key={t.id} data-use-team={t.id} onClick={() => {
+              const left = free.filter(c => !t.cids.includes(c.id));
+              const hauler = [...left].sort((x, y) => (y.skills?.haul || 1) - (x.skills?.haul || 1))[0]?.id || null;   // the best free hauler comes along
+              setSlots([...t.cids, hauler]); setSwap(null);
+            }} title="Use this Sparring team as the fighters" style={btn(false, { padding: "5px 10px", fontSize: 11 })}>{t.name}</button>
+          ))}
           <span style={{ fontSize: 11, color: C.dim }}>Tap anyone to swap them out.</span>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "stretch" }}>

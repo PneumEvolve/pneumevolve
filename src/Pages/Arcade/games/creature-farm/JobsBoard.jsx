@@ -9,8 +9,9 @@
 // import RanchPanel back.
 import React, { useState } from "react";
 import { C } from "../../ui";
-import { JOBS, WORKSHOPS, SKILL_NAMES, canManage, stateOf, jobCap, jobCount, CAPPED_JOBS, plotsPerFarmhand } from "./ranch";
+import { JOBS, WORKSHOPS, SKILL_NAMES, canManage, stateOf, jobCap, jobCount, CAPPED_JOBS, plotsPerFarmhand, haulNeeds, feedNeeds, jobSkill, ITEMS } from "./ranch";
 import { CROPS } from "./species";
+import { TrainAllCard } from "./ShopParts";
 
 // Field vs Farmhands: plots that need looking after (lure crops are left alone)
 // and how many your Farmhands can handle (1 plot per Farm level, more for Mosslings).
@@ -29,7 +30,7 @@ const btn = (on, extra = {}) => ({
 });
 const ORDER = ["farmhand", "forager", "feeder", "groomer", "hauler", "crafter", "maker", "defender"];
 const STATE_WORD = { resting: "resting", hungry: "hungry", sad: "too sad to work", meadow: "no pen spot", idle: "idle" };
-const skillOf = (c, job) => c.skills?.[JOBS[job].skill] || 1;
+const skillOf = (c, job) => Math.round(jobSkill(c, job) * 10) / 10;   // (a Feeder: the average of Haul and Care)
 
 // who can be put to work: yours (or trusts you), grown, at home, not nesting
 const workable = (c, myId) => canManage(c, myId) && c.grow == null && !c.nest && !c.away && c.housed;
@@ -77,10 +78,36 @@ export default function JobsBoard({ world, W, myId, ui }) {
           {free.length} free to work
         </span>
       </div>
+      <TrainAllCard world={world} W={W} myId={myId} ui={{ Card }} />
       {rows.map(r => <JobRow key={r.key} r={r} world={world} W={W} myId={myId} free={free} set={set} addBest={addBest} Card={Card} Portrait={Portrait} ItemIcon={ItemIcon} />)}
       <FreeRow free={free} cs={cs} myId={myId} Card={Card} Portrait={Portrait} />
     </>
   );
+}
+
+const note = (bad, text) => (
+  <div data-job-note style={{ fontSize: 12, fontWeight: 700, padding: "6px 10px", borderRadius: 10, background: bad ? "rgba(255,180,90,0.1)" : "rgba(126,224,129,0.08)", color: bad ? "#ffcf8a" : "#8ee69a" }}>{text}</div>
+);
+// Haulers: can they keep up with the workshops and the overflow?
+export function HaulNote({ world }) {
+  const h = haulNeeds(world);
+  if (!h.workshops && !h.overflow && !h.haulers) return null;
+  const left = h.canCarry - h.workshops;
+  const lines = [];
+  if (!h.haulers) lines.push(h.workshops ? `Your workshops need about ${h.workshops} items an hour carried to them, and nobody's hauling. Add a Hauler.` : "Nobody's hauling.");
+  else lines.push(`Your Haulers can carry about ${h.canCarry} items an hour. The workshops need about ${h.workshops}${left > 0 ? `, which leaves about ${left} for taking things to the stall.` : ": that's more than they can carry, so add another Hauler."}`);
+  if (h.losing.length) lines.push(`Losing ${h.losing.map(k => ITEMS[k].name.toLowerCase()).join(", ")}: storage is full past 2× its limit.${h.stall ? "" : " Build the Market Stall so they can sell it."}`);
+  else if (h.overflow) lines.push(`${h.overflow} item${h.overflow === 1 ? " is" : "s are"} over the storage limit, waiting to be ${h.stall ? "sold" : "sold (build the Market Stall)"}.`);
+  return note(!h.haulers && h.workshops > 0 || left <= 0 || h.losing.length > 0, lines.join(" "));
+}
+// Feeders: can they keep the trough topped up for everyone?
+export function FeedNote({ world }) {
+  const f = feedNeeds(world);
+  if (!f.eaters) return null;
+  const short = f.canMove < f.eat;
+  return note(short, f.feeders
+    ? `Your Feeders can move about ${f.canMove} meals an hour; your ${f.eaters} creatures eat about ${f.eat}.${short ? " Add a Feeder, or one with more Haul and Care." : ""} (A Feeder uses the average of Haul and Care.)`
+    : `Your ${f.eaters} creatures eat about ${f.eat} meals an hour, and nobody's filling the trough. Add a Feeder, or fill it by hand.`);
 }
 
 function FieldNote({ world }) {
@@ -117,7 +144,7 @@ function JobRow({ r, world, W, myId, free, set, addBest, Card, Portrait, ItemIco
           color: cap == null ? C.dim : full ? "#ff9a9a" : "#8ee69a" }}>
           {cap == null ? `${r.members.length}` : full ? `${used}/${cap} full` : `${used}/${cap} · ${cap - used} free`}
         </span>
-        <span style={{ fontSize: 11, color: C.faint }}>uses {SKILL_NAMES[J.skill]}</span>
+        <span style={{ fontSize: 11, color: C.faint }}>uses {r.job === "feeder" ? "Haul + Care" : SKILL_NAMES[J.skill]}</span>
         <span style={{ flex: 1 }} />
         {r.blocked
           ? <span style={{ fontSize: 12, color: C.faint }}>{r.blocked}</span>
@@ -128,6 +155,8 @@ function JobRow({ r, world, W, myId, free, set, addBest, Card, Portrait, ItemIco
             </button>}
       </div>
       {r.job === "farmhand" && <FieldNote world={world} />}
+      {r.job === "hauler" && <HaulNote world={world} />}
+      {r.job === "feeder" && <FeedNote world={world} />}
       {open && !r.blocked && (
         members.length
           ? <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>

@@ -24,12 +24,12 @@ import { HATS, hatOf, hatsMade, planHatAll } from "./hats";
 import { toggleFav } from "./favorites";
 import { runMinutes, addRunLoot } from "./runLoot";
 import { movesFor } from "./wilds/wildsSim";
-import { townBonus, cropHeadStart, townCost, townLevel, TOWN, lookChange, trainerCost, trainedToday, TRAINER_SECS } from "./shop";
+import { townBonus, cropHeadStart, townCost, townLevel, TOWN, lookChange, trainerCost, trainedToday, TRAINER_SECS, TRAIN_SKILLS, canTrainSkill, planTrainAll } from "./shop";
 import { tickLeague, playMatch, pickMatch, leagueOf, resultText, setFocusFlags, energyOf, FULL_ENERGY, TEAM_SIZE, MAX_TEAMS, START_RATING, SESSION_SECS } from "./league/league";
 import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
-  ranchDefaults, ranchify, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
+  ranchDefaults, ranchify, jobSkills, SKILL_NAMES, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
   ITEMS, SKILLS, WORKSHOPS, BUILDINGS, nextWorkshop, hasGoods, capFor, priceOf, buyPriceOf, canBuy, sellNow, finishCrafts,
   makeContract, giveToContract, CONTRACT_MAX, CONTRACT_GAP, HAND_CRAFT, fmtCoins, missingInputs,
   housedCount, penSlots, homeSpots, jobCap, jobCount, penCost, penPrice, penPriceText, rehomePrice, PEN_START, addSkillXp, store,
@@ -456,6 +456,21 @@ export function farmReducer(w0, a) {
   }
   return rewardFarmer(w, out, a);
 }
+// The skill a trainer works on by default: the job's skill (a Feeder: whichever of
+// Haul and Care is lower), or with no job, its lowest skill.
+export function trainSkillFor(c) {
+  if (!c) return null;
+  const ks = c.job ? jobSkills(c.job) : TRAIN_SKILLS;
+  const open = ks.filter(k => (c.skills?.[k] || 1) < 10);
+  return open.sort((a, b) => (c.skills?.[a] || 1) - (c.skills?.[b] || 1))[0] || null;
+}
+// An egg hatched: every farmer on the farm gets XP (it's a shared moment).
+export const HATCH_XP = 40;
+function hatchXp(w, n, a) {
+  if (!n) return w;
+  for (const uid of Object.keys(w.starters || {})) w = farmerXp(w, uid, HATCH_XP * n, a);
+  return w;
+}
 function farmerXp(w, uid, n, a) {
   const r = addXp(w, uid, n, a.r);
   let log = r.w.log;
@@ -589,13 +604,14 @@ function farmRules(w0, a) {
         // came back after a while: no visitors pile up, just the farm's work
         const mins = Math.round(dt / 60);
         if (mins >= 1) log = addLog(log, a, mins >= 120 ? `The farm kept going for ${Math.round(mins / 60)} hours` : `The farm kept going for ${mins} minute${mins > 1 ? "s" : ""}`, "day");
-        return { ...w, ...ranchOut, day, dayTime: r2(dayTime), creatures, plots: sim.plots, visitors: [], log };
+        return hatchXp({ ...w, ...ranchOut, day, dayTime: r2(dayTime), creatures, plots: sim.plots, visitors: [], log }, sim._hatched, a);
       }
 
       const visitors = [];
       for (const v of w.visitors) {
         const age = r2(v.age + dt);
-        if (age > VISIT_MAX) { log = addLog(log, a, `${v.name} the ${SPECIES[v.species].name} wandered off`, "flee"); continue; }
+        // it only wanders off if nobody's in the middle of befriending it (in the last few seconds)
+        if (age > VISIT_MAX && !(v.heldAt && a.t - v.heldAt < 4000)) { log = addLog(log, a, `${v.name} the ${SPECIES[v.species].name} wandered off`, "flee"); continue; }
         visitors.push({ ...v, age });
       }
 
@@ -627,7 +643,7 @@ function farmRules(w0, a) {
         log = addLog(log, a, `A wild ${SPECIES[v.species].name} wandered in!`, "visit");
       }
 
-      return { ...w, ...ranchOut, day, dayTime: r2(dayTime), nextId, creatures, visitors, plots, log };
+      return hatchXp({ ...w, ...ranchOut, day, dayTime: r2(dayTime), nextId, creatures, visitors, plots, log }, sim._hatched, a);
     }
 
     case "choose_starter": {
@@ -677,7 +693,7 @@ function farmRules(w0, a) {
 
       if (trust < 100) {
         const visitors = w.visitors.slice();
-        visitors[idx] = { ...v, trust, helpers };
+        visitors[idx] = { ...v, trust, helpers, heldAt: a.t };       // being befriended right now: it won't wander off
         return { ...w, visitors };
       }
 
@@ -1194,6 +1210,12 @@ function farmRules(w0, a) {
       if (!by || !st?.level || st.progress >= 1) return w;
       if (missingInputs(w, WORKSHOPS[a.key].needs).length) return w;   // missing inputs (or only the creatures' food reserve left)
       const x = { ...w, food: { ...w.food }, coins: w.coins, market: { ...w.market }, workshops: { ...w.workshops, [a.key]: { ...st, progress: (st.progress || 0) + HAND_CRAFT } } };
+      // crafting by hand: you carry the materials over yourself (no Hauler needed)
+      if (x.workshops[a.key].progress >= 1) {
+        const wst = x.workshops[a.key], stock = { ...(wst.stock || {}) };
+        for (const [k, n] of Object.entries(WORKSHOPS[a.key].needs)) { const take = Math.max(0, n - (stock[k] || 0)); x.food[k] -= take; stock[k] = (stock[k] || 0) + take; }
+        x.workshops[a.key] = { ...wst, stock };
+      }
       const before = x.food[WORKSHOPS[a.key].makes] || 0;
       finishCrafts(x, a.key, null);
       const made = (x.food[WORKSHOPS[a.key].makes] || 0) > before;
@@ -1550,16 +1572,32 @@ function farmRules(w0, a) {
       return { ...w, coins: Math.round((w.coins - ch.cost) * 100) / 100, creatures: { ...w.creatures, [c.id]: { ...c, traits } },
         log: addLog(w.log, a, `gave ${c.name} ${ch.parts.join(", ")}${ch.cost ? ` (${ch.cost} coins)` : ""}`, "info") };
     }
-    // Hire a trainer: an hour of Fight practice, once per creature per farm day
+    // Hire a trainer: an hour of practice in one skill (its job's skill unless you pick), once per creature per farm day
     case "trainer": {
       const c = w.creatures[a.cid];
-      const cost = trainerCost(c);
-      if (!by || !c || !canManage(c, by) || !w.buildings?.dummy || cost == null || trainedToday(w, c) || c.away || c.grow != null || (w.coins || 0) < cost) return w;
+      const skill = TRAIN_SKILLS.includes(a.skill) ? a.skill : trainSkillFor(c);
+      const cost = c && skill ? trainerCost(c, skill) : null;
+      if (!by || !c || !canManage(c, by) || !skill || !canTrainSkill(w, skill) || cost == null || trainedToday(w, c) || c.away || c.grow != null || (w.coins || 0) < cost) return w;
       const nc = { ...c, trainedDay: w.day };
       let log = w.log;
-      for (const line of addSkillXp(nc, "fight", TRAINER_SECS)) log = addLog(log, { ...a, by: null }, line, "catch");
+      for (const line of addSkillXp(nc, skill, TRAINER_SECS)) log = addLog(log, { ...a, by: null }, line, "catch");
       return { ...w, coins: Math.round((w.coins - cost) * 100) / 100, creatures: { ...w.creatures, [c.id]: nc },
-        log: addLog(log, a, `hired a trainer for ${c.name}: an hour of Fight practice (${cost} coins)`, "info") };
+        log: addLog(log, a, `hired a trainer for ${c.name}: an hour of ${SKILL_NAMES[skill]} practice (${cost} coins)`, "info") };
+    }
+    // Train everyone (your creatures, in their job's skill), cheapest or priciest first, up to a budget
+    case "train_all": {
+      if (!by) return w;
+      const budget = Math.max(0, Math.min(w.coins || 0, Number(a.budget) || 0));
+      const { plan, total } = planTrainAll(w, by, a.order === "pricey" ? "pricey" : "cheap", budget, trainSkillFor);
+      if (!plan.length) return w;
+      const creatures = { ...w.creatures };
+      let log = w.log;
+      for (const p of plan) {
+        const nc = { ...creatures[p.cid], trainedDay: w.day };
+        for (const line of addSkillXp(nc, p.skill, TRAINER_SECS)) log = addLog(log, { ...a, by: null }, line, "catch");
+        creatures[p.cid] = nc;
+      }
+      return { ...w, coins: Math.round((w.coins - total) * 100) / 100, creatures, log: addLog(log, a, `hired trainers for ${plan.length} creature${plan.length === 1 ? "" : "s"} (${total} coins)`, "info") };
     }
     // the 2 moves a creature brings to battles (Story, Skirmish, Sparring), from its first 3
     case "set_loadout": {
