@@ -337,17 +337,55 @@ export const typeName = (s) => SPECIES[s]?.name || s;
 // (A's first creature, B's first, A's second …). Single-target moves respect the
 // other side's Shell Up / Ice Shell / Thorn Coat (taunt). Seeded, so it can be
 // replayed exactly.
-export function newDuel(teamA, teamB, seed = 1) {
+// opts.boost: { A: 1.2 } gives that side 20% more health and attack (help for the weaker team)
+export function newDuel(teamA, teamB, seed = 1, opts = {}) {
   const a = teamA.map((c, i) => storyUnit(c, 0, i)), b = teamB.map((c, i) => ({ ...storyUnit(c, 1, i), id: `v${i}` }));
   for (const u of b) u.side = "foe";
-  return { seed: seed >>> 0 || 1, round: 1, phase: "plan", result: null, events: [], A: a, B: b, me: a, foes: b, nextFoe: 0, mult: 1 };
+  for (const [side, L] of [["A", a], ["B", b]]) {
+    const k = opts.boost?.[side];
+    if (k && k !== 1) for (const u of L) { u.maxHp = u.hp = Math.round(u.hp * k); u.atk = Math.round(u.atk * k); }
+  }
+  const d = { seed: seed >>> 0 || 1, round: 1, phase: "plan", result: null, events: [], A: a, B: b, me: a, foes: b, nextFoe: 0, mult: 1, duel: true, boost: opts.boost || null };
+  duelPlans(d);
+  return d;
+}
+// How strong a team looks (for the weaker-team boost): average Fight level.
+export const teamPower = (team) => team.reduce((s, c) => s + (c.skills?.fight || 1), 0) / Math.max(1, team.length);
+// The boost for the weaker side. Battles are lopsided (one Fight level more
+// usually wins every time), so the help makes up most of the gap in health and
+// attack, plus a bit for creatures whose 2nd move isn't open yet (Fight 3).
+// The stronger team still wins most of the time (about 70% in sims of random teams).
+export function duelBoost(teamA, teamB) {
+  if (Math.abs(teamPower(teamA) - teamPower(teamB)) < 0.5) return null;
+  const lvl = (t) => t.reduce((s2, c) => s2 + 1 + TUNE.lvl * ((c.skills?.fight || 1) - 1), 0) / Math.max(1, t.length);
+  const two = (t) => t.filter(c => (c.skills?.fight || 1) >= 3).length / Math.max(1, t.length);
+  const aStrong = lvl(teamA) >= lvl(teamB), hi = aStrong ? teamA : teamB, lo = aStrong ? teamB : teamA;
+  const k = Math.round(Math.min(1.8, 0.9 * (lvl(hi) / lvl(lo)) + 0.2 * Math.max(0, two(hi) - two(lo))) * 100) / 100;
+  if (k <= 1.02) return null;
+  return aStrong ? { B: k } : { A: k };
+}
+// which side a unit is on, and that side's team/other team
+const sides = (d, side) => (side === "A" ? [d.A, d.B] : [d.B, d.A]);
+const asSide = (d, side, fn) => { const [m, f] = sides(d, side); d.me = m; d.foes = f; try { return fn(); } finally { d.me = d.A; d.foes = d.B; } };
+// Fill in the auto plans (shown over heads) for everyone without a player's plan.
+export function duelPlans(d) {
+  for (const side of ["A", "B"]) asSide(d, side, () => { for (const u of alive(d.me)) if (!u.manual) u.plan = autoPlan(d, u); });
+}
+// A player changes one of their creatures' plans (k = null: back to auto).
+export function duelSetPlan(d, side, uid, k, target) {
+  if (d.phase !== "plan") return false;
+  return asSide(d, side, () => setPlan(d, uid, k, target));
+}
+export function duelSetAuto(d, side, uid, k, on) {
+  if (d.phase !== "plan") return false;
+  return asSide(d, side, () => setAuto(d, uid, k, on));
 }
 // act for one unit, with its own team as "me" and the other as "foes"
 function duelAct(d, u) {
   const mine = d.A.includes(u) ? d.A : d.B, theirs = mine === d.A ? d.B : d.A;
   d.me = mine; d.foes = theirs;
   if ((u.st.stun || 0) > 0) { d.events.push({ k: "act", id: u.id, move: "stunned" }); return; }
-  u.plan = autoPlan(d, u);
+  if (!u.manual || !u.plan || !ready(u, u.plan.k)) u.plan = autoPlan(d, u);          // a player's plan stands; otherwise think again now
   const t = alive(theirs).find(x => (x.st.taunt || 0) > 0);
   if (t && u.plan && SMOVES[u.plan.k]?.target === "foe") u.plan.target = t.id;
   useMove(d, u);
@@ -364,6 +402,7 @@ export function duelRound(d) {
   for (const u of [...d.A, ...d.B]) {
     for (const s2 of ["shield", "taunt", "thorns", "burn", "soak", "stun", "weak", "shocked", "glow"]) if (u.st[s2] > 0) u.st[s2]--;
     for (const m of u.moves) if (m.t > 0) m.t--;
+    u.manual = false;
   }
   d.me = d.A; d.foes = d.B;
   const aUp = alive(d.A).length, bUp = alive(d.B).length;
@@ -374,6 +413,7 @@ export function duelRound(d) {
     d.result = { aWins, rounds: d.round }; d.phase = "end"; return true;
   }
   d.round++;
+  duelPlans(d);
   return true;
 }
 export function autoDuel(d) { let n = 0; while (d.phase === "plan" && n++ < MAX_ROUNDS + 2) duelRound(d); return d.result; }

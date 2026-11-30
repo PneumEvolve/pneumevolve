@@ -185,8 +185,11 @@ const posOf = (b, u) => {
   return { x: 535 + (k % 2) * 125, y: top + k * 78 };
 };
 
-function Battle({ room, world, mySlot, host, act, partnerHere, pName }) {
+// opts (Skirmishes use this screen too): heading, tip, foeWord ("goop"), canOrder(u),
+// after (element shown when it's over), showGoTeam (label for waiting)
+export function Battle({ room, world, mySlot, host, act, partnerHere, pName, opts = {} }) {
   const b = room.battle;
+  const foeWord = opts.foeWord || "goop";
   const canvasRef = useRef(null);
   const [sel, setSel] = useState(null);           // my creature being looked at
   const [aimMove, setAimMove] = useState(null);   // a move waiting for a goop to be tapped
@@ -240,10 +243,10 @@ function Battle({ room, world, mySlot, host, act, partnerHere, pName }) {
   }, [sel, mySlot, aimMove]);
 
   if (!b) return null;
-  const step = stepOf(room)?.battle;
+  const step = opts.heading ? { name: opts.heading, tip: opts.tip } : stepOf(room)?.battle;
   const me = room.players[mySlot];
   const selU = sel && b.me.find(u => u.id === sel && !u.down);
-  const mine = (u) => canOrder(room, mySlot, u, partnerHere || !host);
+  const mine = (u) => (opts.canOrder ? opts.canOrder(u) : canOrder(room, mySlot, u, partnerHere || !host));
   const planning = b.phase === "plan" && room.phase === "battle" && !busy;
 
   const tap = (e) => {
@@ -252,7 +255,7 @@ function Battle({ room, world, mySlot, host, act, partnerHere, pName }) {
     const hit = [...alive(b.me), ...alive(b.foes)].find(u => { const p = posOf(b, u), rad = u.boss ? 70 : 34; return Math.hypot(p.x - sx, p.y - 20 - sy) < rad; });
     if (!hit) { setSel(null); setAimMove(null); return; }
     if (hit.side === "me") { setSel(hit.id === sel ? null : hit.id); setAimMove(null); return; }
-    if (selU && mine(selU) && planning) {                           // tapped a goop: aim at it
+    if (selU && mine(selU) && planning) {                           // tapped a goop (or the other team): aim at it
       const k = aimMove || (selU.plan && SMOVES[selU.plan.k]?.target === "foe" ? selU.plan.k : "attack");
       act({ k: "plan", u: selU.id, move: k, target: hit.id }); setAimMove(null);
     }
@@ -285,14 +288,14 @@ function Battle({ room, world, mySlot, host, act, partnerHere, pName }) {
       {step?.tip && room.phase === "battle" && b.round <= 3 && <div style={{ width: "100%", maxWidth: 900, fontSize: 12, color: "#ffe9a0", background: "rgba(255,214,90,0.08)", borderRadius: 10, padding: "6px 10px" }}>{step.tip}</div>}
       <canvas ref={canvasRef} data-story-canvas onClick={tap} style={{ width: "100%", maxWidth: 900, aspectRatio: `${VW} / ${VH}`, borderRadius: 16, cursor: "pointer", touchAction: "manipulation" }} />
       {room.phase === "battle" && (selU
-        ? <MovePanel u={selU} b={b} canOrder={mine(selU)} planning={planning} aimMove={aimMove} choose={choose} act={act} close={() => { setSel(null); setAimMove(null); }} />
+        ? <MovePanel u={selU} b={b} canOrder={mine(selU)} planning={planning} aimMove={aimMove} choose={choose} act={act} foeWord={foeWord} close={() => { setSel(null); setAimMove(null); }} />
         : <div style={{ fontSize: 12, color: C.dim }}>{planning ? "Tap one of your creatures to change its plan, or just press Go." : room.auto ? "On Auto: tap a creature any time to change its next plan." : ""}</div>)}
-      {room.phase === "after" && <After room={room} step={step} act={act} host={host} pName={pName} />}
+      {room.phase === "after" && (opts.after || <After room={room} step={step} act={act} host={host} pName={pName} />)}
     </div>
   );
 }
 
-function MovePanel({ u, b, canOrder: can, planning, aimMove, choose, act, close }) {
+function MovePanel({ u, b, canOrder: can, planning, aimMove, choose, act, close, foeWord = "goop" }) {
   const tgt = u.plan?.target && unitById(b, u.plan.target);
   return (
     <div data-movepanel style={{ width: "100%", maxWidth: 900, padding: 10, borderRadius: 14, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", display: "flex", flexDirection: "column", gap: 8 }}>
@@ -302,7 +305,7 @@ function MovePanel({ u, b, canOrder: can, planning, aimMove, choose, act, close 
         {u.manual && can && planning && <button onClick={() => act({ k: "plan", u: u.id, move: null })} style={btn(false, { fontSize: 11, padding: "4px 8px" })}>Back to auto</button>}
         <button onClick={close} style={btn(false, { fontSize: 11, padding: "4px 8px" })}>Close</button>
       </div>
-      {aimMove && <div style={{ fontSize: 12, color: "#ffe066", fontWeight: 800 }}>Tap a goop to aim {SMOVES[aimMove].name} at it.</div>}
+      {aimMove && <div style={{ fontSize: 12, color: "#ffe066", fontWeight: 800 }}>Tap {foeWord === "goop" ? "a goop" : "one of theirs"} to aim {SMOVES[aimMove].name} at it.</div>}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
         {u.moves.map(mv => {
           const M = SMOVES[mv.k], readyNow = mv.t <= 0, on = u.plan?.k === mv.k;
@@ -317,9 +320,9 @@ function MovePanel({ u, b, canOrder: can, planning, aimMove, choose, act, close 
                     style={btn(mv.auto, { fontSize: 10, padding: "2px 7px" })}>Auto {mv.auto ? "on" : "off"}</button>
                 )}
               </div>
-              <span style={{ fontSize: 11, color: C.dim }}>{M.desc}</span>
+              <span style={{ fontSize: 11, color: C.dim }}>{foeWord === "goop" ? M.desc : M.desc.replace(/goop's/g, "enemy's").replace(/goop/g, "enemy")}</span>
               <button data-usemove={mv.k} disabled={!can || !planning || !readyNow} onClick={() => choose(mv.k)} style={btn(on, { fontSize: 12, padding: "5px 8px", alignSelf: "flex-start", opacity: can && planning && readyNow ? 1 : 0.45 })}>
-                {on ? "Planned" : M.target === "foe" ? "Use (then tap a goop)" : "Use this round"}
+                {on ? "Planned" : M.target === "foe" ? `Use (then tap ${foeWord === "goop" ? "a goop" : "a target"})` : "Use this round"}
               </button>
             </div>
           );
@@ -398,9 +401,13 @@ function drawBattle(cv, b, S, t, ui) {
       else if (u.slot !== ui.mySlot) { ctx.strokeStyle = P_COLORS[u.slot] + "88"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(p.x, p.y + 4, 26, 8, 0, 0, TAU); ctx.stroke(); }
       if (u.st.shield > 0) { ctx.fillStyle = "rgba(159,216,255,0.25)"; ctx.beginPath(); ctx.arc(p.x + lx, p.y - 18, 34, 0, TAU); ctx.fill(); }
       drawCreature(ctx, p.x + lx, p.y, u.species, u.traits, { t, face: 1, scale: 1.35 });
+      if (u.st.stun > 0) { ctx.fillStyle = "#ffe066"; for (let k = 0; k < 3; k++) { const a = t * 4 + k * TAU / 3; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * 16, p.y - 44 + Math.sin(a) * 4, 3, 0, TAU); ctx.fill(); } }
     } else {
       if (u.st.charged) { ctx.fillStyle = `rgba(255,80,80,${0.25 + 0.15 * Math.sin(t * 10)})`; ctx.beginPath(); ctx.arc(p.x, p.y - 16, u.boss ? 80 : 40, 0, TAU); ctx.fill(); }
-      drawGoop(ctx, { kind: u.look, x: p.x + lx, y: p.y, id: Number(u.id.slice(1)) || 1, body: u.body, scale: (u.scale || 1) * (u.boss ? 1.25 : GOOP_SIZE) }, t);
+      if (!u.look) {                                                  // a creature on the other team (Skirmishes)
+        if (u.st.shield > 0) { ctx.fillStyle = "rgba(159,216,255,0.25)"; ctx.beginPath(); ctx.arc(p.x + lx, p.y - 18, 34, 0, TAU); ctx.fill(); }
+        drawCreature(ctx, p.x + lx, p.y, u.species, u.traits, { t, face: -1, scale: 1.35 });
+      } else drawGoop(ctx, { kind: u.look, x: p.x + lx, y: p.y, id: Number(u.id.slice(1)) || 1, body: u.body, scale: (u.scale || 1) * (u.boss ? 1.25 : GOOP_SIZE) }, t);
       if (u.st.stun > 0) { ctx.fillStyle = "#ffe066"; for (let k = 0; k < 3; k++) { const a = t * 4 + k * TAU / 3; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * 16, p.y - (u.boss ? 110 : 44) + Math.sin(a) * 4, 3, 0, TAU); ctx.fill(); } }
     }
     if ((S.flash[u.id] || 0) > 0) { ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.beginPath(); ctx.arc(p.x + lx, p.y - 18, u.boss ? 60 : 26, 0, TAU); ctx.fill(); }
@@ -414,7 +421,13 @@ function drawBattle(cv, b, S, t, ui) {
     ctx.fillText(`${u.name} ${Math.round(shown)}`, p.x, top - 4);
     // statuses
     const tags = Object.keys(STATUS).filter(k => (k === "charged" ? u.st.charged : u.st[k] > 0));
-    tags.slice(0, 3).forEach((k, i) => { ctx.font = "800 9px ui-rounded, system-ui, sans-serif"; ctx.fillStyle = STATUS[k][1]; ctx.fillText(STATUS[k][0], p.x - 30 + i * 30, p.y + 22); });
+    {                                                                    // spaced by their real widths so they never run together
+      ctx.font = "800 9px ui-rounded, system-ui, sans-serif"; ctx.textAlign = "left";
+      const shown = tags.slice(0, 3), ws = shown.map(k => ctx.measureText(STATUS[k][0]).width), total = ws.reduce((a, c) => a + c, 0) + 6 * Math.max(0, shown.length - 1);
+      let x = p.x - total / 2;
+      shown.forEach((k, i) => { ctx.fillStyle = STATUS[k][1]; ctx.fillText(STATUS[k][0], x, p.y + 22); x += ws[i] + 6; });
+      ctx.textAlign = "center";
+    }
     // plan / intent
     if (b.phase === "plan" && !S.q.length && !S.cur) {
       if (u.side === "me" && u.plan) {

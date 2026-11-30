@@ -57,6 +57,7 @@ import CritterRaces from "./minis/CritterRaces";
 import HillClimb from "./hillclimb/HillClimb";
 import Gauntlet from "./gauntlet/Gauntlet";
 import StoryRun from "./story/StoryRun";
+import SkirmishRun from "./skirmish/SkirmishRun";
 import { LEVELS, LEVEL_ORDER, CREW_MAX } from "./stampede/stampedeSim";
 
 // Critter Stampede levels unlock in order (shared by both players on this farm).
@@ -70,6 +71,10 @@ const RUNS = [
     pitch: "A long, silly adventure: talk to the neighbours, then fast turn-based battles that get harder and harder.",
     loot: ["Coins and goods for every battle you win (replays pay 30%)", "A rare egg for beating each chapter's boss", "Fight practice for your team, win or lose", "The story of why the goop keep coming (it involves a duck)"],
     how: "Every creature brings Attack + its first 2 moves and already has a smart plan. Press Go each round, or turn on Auto and watch; tap a creature to change its plan or switch a move's Auto off. Your team goes first, then the goop do what they said. Stun a goop that's winding up, soak goop with a Puddlet then zap them with a Zapling, and hit goop where they're weak." },
+  { id: "skirmish", name: "Skirmish", ready: true, mini: true, group: "Story", time: "about 2 min a fight", who: "Solo or co-op", play: "Open Skirmish",
+    pitch: "Your creatures against other creatures: challenge a Sparring League team, or fight each other.",
+    loot: ["Fight practice: a session for the winners (1.5× for an upset), half for the losers", "Bragging rights"],
+    how: "The same battles as The Story, but creature against creature. Challenge one of the farm's Sparring League teams (it plays on auto), on your own or 2 + 2 together, or play Versus with 4 creatures each, where you can't see each other's plans. Turns take it in order: your first creature, theirs, your second… 'Help the weaker team' gives the side with the lower average Fight level extra health and attack. The stronger team still wins most fights, but not every one." },
   // ── farm games: short, hands-on, not about fighting ──
   { id: "market", name: "Market Rush", ready: true, mini: true, group: "Farm games", time: "2 min", who: "Solo or co-op", play: "Open the stall",
     pitch: "Serve customers from your storage before they run out of patience.",
@@ -820,6 +825,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       {myRun?.kind === "fair" && (
         <CreatureFair net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
+      {myRun?.kind === "skirmish" && <SkirmishRun net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "story" && <StoryRun net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "gauntlet" && <Gauntlet net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "hill" && (
@@ -971,12 +977,12 @@ function CrewPicker({ world, myId, dispatch, canAct, leader }) {
 }
 
 // what the shared loot (runLoot.js) comes to for a run, in words
-const RUN_MIN = { market: 2, fair: 2, races: 1.5, hill: 1.5, story: 1.5, gauntlet: 10, wilds: 12, defend: 5, stampede: 7 };
+const RUN_MIN = { market: 2, fair: 2, races: 1.5, hill: 1.5, story: 1.5, skirmish: 2, gauntlet: 10, wilds: 12, defend: 5, stampede: 7 };
 const runShare = (r) => {
   const m = RUN_MIN[r.id] || 5;
   if (m >= 10) return `${Math.round(m / 10)} Medal and ${Math.round(m / 5)} crystals a run`;
   if (m >= 5) return `a Medal every ${Math.round(10 / m)} runs, ${Math.round(m / 5)} crystal a run`;
-  return `a Medal every ${Math.round(10 / m)} ${r.id === "story" ? "battles" : "games"}, a crystal every ${Math.round(5 / m)}`;
+  return `a Medal every ${Math.round(10 / m)} ${r.id === "story" || r.id === "skirmish" ? "battles" : "games"}, a crystal every ${Math.round(5 / m)}`;
 };
 
 function RunCard({ r, world, canAct, onStart, onExpeditions, onStampede }) {

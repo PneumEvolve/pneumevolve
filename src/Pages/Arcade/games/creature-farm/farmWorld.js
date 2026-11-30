@@ -23,7 +23,7 @@ import { addXp, pickPerk, hasPerk, XP_FOR, GAMES, BEFRIEND_XP, PERK_EVERY, PERKS
 import { HATS, hatOf, hatsMade, planHatAll } from "./hats";
 import { toggleFav } from "./favorites";
 import { runMinutes, addRunLoot } from "./runLoot";
-import { tickLeague, playMatch, pickMatch, leagueOf, resultText, TEAM_SIZE, MAX_TEAMS, START_RATING } from "./league/league";
+import { tickLeague, playMatch, pickMatch, leagueOf, resultText, TEAM_SIZE, MAX_TEAMS, START_RATING, SESSION_SECS } from "./league/league";
 import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
@@ -1483,6 +1483,25 @@ function farmRules(w0, a) {
       const L = leagueOf(w), t = L.teams.find(x => x.id === a.id);
       if (!by || !t || t.by !== by) return w;
       return { ...w, league: { ...L, teams: L.teams.filter(x => x.id !== t.id) }, log: addLog(w.log, a, `broke up the sparring team ${t.name}`, "info") };
+    }
+    // a Skirmish you played yourselves (skirmish/skirmishRoom.js): Fight practice for both teams
+    case "skirmish_done": {
+      if (!by) return w;
+      const win = [...new Set((a.cidsWin || []).map(String))].slice(0, 8), lose = [...new Set((a.cidsLose || []).map(String))].filter(id => !win.includes(id)).slice(0, 8);
+      if (!win.length || !lose.length) return w;
+      const creatures = { ...w.creatures };
+      let log = w.log;
+      const pay = (id, secs) => {
+        if (!creatures[id]) return;
+        const c = { ...creatures[id] };
+        for (const msg of addSkillXp(c, "fight", secs)) log = addLog(log, { ...a, by: null }, msg, "catch");
+        creatures[id] = c;
+      };
+      for (const id of win) pay(id, Math.round(SESSION_SECS * (a.upset ? 1.5 : 1)));
+      for (const id of lose) pay(id, Math.round(SESSION_SECS * 0.5));
+      const who = (ids) => { const c = creatures[ids[0]]; return c ? `${c.name}'s team` : "a team"; };
+      const text = a.mode === "challenge" ? (a.won ? `beat the sparring team ${a.vsName || ""} in a Skirmish` : `lost a Skirmish to the sparring team ${a.vsName || ""}`) : `Skirmish: ${who(win)} beat ${who(lose)}`;
+      return { ...w, creatures, log: addLog(log, a, `${text}${a.upset ? " (upset!)" : ""}`.replace(/ {2,}/g, " "), "catch") };
     }
     case "league_now": {                                    // don't wait: play the next match right away
       const m = pickMatch(w);
