@@ -23,6 +23,7 @@
 
 import { newTrip, makeUnit, startFight, stepTrip, friendUp, ROLES, RATIONS, TIERS, movesFor } from "../wilds/wildsSim";
 import { skillFactor } from "../ranch";
+import { EXP_FIGHTS_PER_MEDAL } from "../runLoot";
 
 export const FIGHTERS = 4;
 export const FIGHT_GAP = 150;              // seconds of walking between fights
@@ -254,6 +255,9 @@ function deliver(exp, ctx, load) {
   if (!load) return;
   const D = ctx.deliver;
   D.coins += load.coins || 0; exp.home.coins += load.coins || 0;
+  // Medals: 1 for every EXP_FIGHTS_PER_MEDAL fights won, handed over with each load (runLoot.js)
+  const due = Math.floor((exp.wins || 0) / EXP_FIGHTS_PER_MEDAL) - (exp.medalsPaid || 0);
+  if (due > 0) { D.medals = (D.medals || 0) + due; exp.medalsPaid = (exp.medalsPaid || 0) + due; exp.home.medals = (exp.home.medals || 0) + due; }
   addGoods(D.goods, load.goods); addGoods(exp.home.goods, load.goods);
   for (const e of load.eggs || []) { D.eggs.push({ rarity: e, by: exp.by }); exp.home.eggs.push(e); }
   if (load.food) ctx.food[exp.food] = (ctx.food[exp.food] || 0) + load.food;

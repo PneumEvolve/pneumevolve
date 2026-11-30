@@ -1,10 +1,11 @@
 // Shared look for the small signpost games: full-screen frame, buttons, creature picker.
-import React from "react";
+import React, { useState } from "react";
 import { C } from "../../../ui";
 import { Portrait } from "../RanchPanel";
 import { typeLabel } from "../eggs";
 import { favsOf, favFirst } from "../favorites";
 import FavStar from "../FavStar";
+import MoveFilter, { withMove } from "./MoveFilter";
 export { FavStar };
 
 // Star props for a creature, from the farm world (null if you can't star right now).
@@ -57,6 +58,7 @@ export function CreaturePick({ world, W, userId, picked, taken = [], onPick, sub
   if (rank) list = list.map(c => [c, rank(c)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
   const { favs, star } = starFor(world, W, userId);
   list = favFirst(list, favs);                                   // your favorites first, best first within them
+  const [move, setMove] = useState(null);                        // "Find by move"
   if (!list.length) return <div style={{ fontSize: 12, color: C.dim }}>No creatures free right now.</div>;
   const top = rank ? list.find(c => !taken.includes(c.id)) : null;
   return (
@@ -65,7 +67,8 @@ export function CreaturePick({ world, W, userId, picked, taken = [], onPick, sub
         <button data-best disabled={picked === top.id} onClick={() => onPick(top.id)} style={btn(true, { padding: "6px 12px", fontSize: 12, opacity: picked === top.id ? 0.5 : 1 })}>Pick my best</button>
         <span style={{ fontSize: 11, color: C.dim }}>{favs.size ? "Favorites first, then best. " : "Best first. "}Tap any of them to swap. Tap a star to make a favorite.</span>
       </div>}
-      {list.map(c => {
+      <div style={{ flexBasis: "100%" }}><MoveFilter list={list} move={move} onChange={setMove} /></div>
+      {withMove(list, move).map(c => {
         const on = picked === c.id, gone = taken.includes(c.id);
         return (
           <button key={c.id} disabled={gone} onClick={() => onPick(c.id)} style={btn(on, { padding: 8, width: 190, display: "flex", alignItems: "center", gap: 8, textAlign: "left", opacity: gone ? 0.35 : 1 })}>

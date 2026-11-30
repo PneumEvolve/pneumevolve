@@ -13,6 +13,7 @@ import { canManage, ITEMS, healBoostOf, stateOf } from "../ranch";
 import { RARITY_INFO } from "../eggs";
 import { favsOf, favFirst } from "../favorites";
 import FavStar from "../FavStar";
+import MoveFilter, { withMove } from "../minis/MoveFilter";
 import {
   ZONES, ZONE_KEYS, FIGHTERS, FOODS, PACK_MAX, zoneFight, fightPower, roleOf, bestTeam, bestFighters, rankFor, plan,
 } from "./expeditionSim";
@@ -178,6 +179,7 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
   const [zone, setZone] = useState("woods");
   const [slots, setSlots] = useState(null);          // [f1, f2, f3, f4, hauler] creature ids (null = empty)
   const [swap, setSwap] = useState(null);            // which slot is open for swapping
+  const [move, setMove] = useState(null);            // "Find by move" in the swap list
   const stock = (k) => Math.floor(world.food?.[k] || 0);
   const [food, setFood] = useState(() => [...FOODS].sort((a, b) => stock(b) - stock(a))[0]);
   const [packed, setPacked] = useState(null);
@@ -272,11 +274,12 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
           <div style={{ width: 1, background: "rgba(255,255,255,0.12)", margin: "0 2px" }} />
           <SlotCard c={hauler} label="hauler" hauler on={swap === FIGHTERS} ui={ui} onClick={() => setSwap(swap === FIGHTERS ? null : FIGHTERS)} />
         </div>
+        <MoveFilter list={free} move={move} onChange={(k) => { setMove(k); if (k && swap == null) setSwap(Math.max(0, (slots || []).slice(0, FIGHTERS).indexOf(null))); }} />
         {swap != null && (
           <div data-swaplist style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ fontSize: 12, fontWeight: 800 }}>{swap === FIGHTERS ? "Who hauls?" : "Who fights here?"} ({favs.size ? "favorites first, then " : ""}{swap === FIGHTERS ? "best Haul" : "strongest"} first)</div>
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap", maxHeight: 220, overflowY: "auto" }}>
-              {favFirst(rankFor(swap === FIGHTERS ? "hauler" : "fighter", free), favs).map(c => {
+              {withMove(favFirst(rankFor(swap === FIGHTERS ? "hauler" : "fighter", free), favs), move).map(c => {
                 const inTeam = (slots || []).includes(c.id), here = slots?.[swap] === c.id;
                 return (
                   <button key={c.id} data-swap={c.id} onClick={() => put(swap, c.id)} style={btn(here, { padding: "4px 8px", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 5, opacity: inTeam && !here ? 0.6 : 1 })}>

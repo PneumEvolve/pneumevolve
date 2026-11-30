@@ -58,8 +58,9 @@ const GOOP_LOOK = {
   boss:     { s: 3.2,  body: "#4a1670" },
 };
 export function drawGoop(ctx, b, t) {
-  const look = GOOP_LOOK[b.kind] || GOOP_LOOK.goop;
-  const s = look.s;
+  const look0 = GOOP_LOOK[b.kind] || GOOP_LOOK.goop;
+  const look = b.body ? { ...look0, body: b.body } : look0;        // (the Story tints some goop: moss goop, ember goop)
+  const s = look.s * (b.scale || 1);
   const wob = Math.sin(t * (b.kind === "boss" ? 4 : 9) + b.id) * 0.08;
   ctx.save();
   ctx.translate(b.x, b.y);

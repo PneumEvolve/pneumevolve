@@ -22,6 +22,9 @@ import { openSpecies } from "./species";
 import { addXp, pickPerk, hasPerk, XP_FOR, GAMES, BEFRIEND_XP, PERK_EVERY, PERKS, expeditionXp } from "./farmer";
 import { HATS, hatOf, hatsMade, planHatAll } from "./hats";
 import { toggleFav } from "./favorites";
+import { runMinutes, addRunLoot } from "./runLoot";
+import { tickLeague, playMatch, pickMatch, leagueOf, resultText, TEAM_SIZE, MAX_TEAMS, START_RATING } from "./league/league";
+import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
   ranchDefaults, ranchify, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
@@ -368,7 +371,7 @@ function teamUp(w, ids, secs, a) {
 // in storage; finished expeditions bring the team home and leave a postcard.
 const POSTCARDS_MAX = 12;
 const cloneExp = (e) => JSON.parse(JSON.stringify(e));
-const newExpCtx = (w) => ({ world: w, creatures: w.creatures, food: { ...w.food }, deliver: { coins: 0, goods: {}, eggs: [] }, budget: { fights: FIGHTS_PER_TICK } });
+const newExpCtx = (w) => ({ world: w, creatures: w.creatures, food: { ...w.food }, deliver: { coins: 0, goods: {}, eggs: [], medals: 0 }, budget: { fights: FIGHTS_PER_TICK } });
 function expDue(e, t) {
   return (e.haul && e.haul.where !== "team" && e.haul.at <= t) || (!(e.watch && e.watch.until > t) && e.nextAt <= t);
 }
@@ -409,7 +412,7 @@ function mergeExp(w, a, ctx, list) {
     const why = e.ended.why === "beaten" ? "after a tough fight" : e.ended.why === "food" ? "when the food ran out" : "early";
     log = addLog(log, { ...a, by: e.by }, `welcomed the expedition home from ${ZONES[e.zone].name} ${why}: ${e.wins} fight${e.wins === 1 ? "" : "s"} won${e.home.eggs.length ? `, ${e.home.eggs.length} egg${e.home.eggs.length > 1 ? "s" : ""}` : ""}`, "catch");
   }
-  let out = { ...w, food, creatures, coins: Math.round(((w.coins || 0) + D.coins) * 100) / 100, eggs, nextId, log, postcards, expeditions: keep };
+  let out = { ...w, food, creatures, coins: Math.round(((w.coins || 0) + D.coins) * 100) / 100, eggs, nextId, log, postcards, expeditions: keep, ...(D.medals ? { medals: (w.medals || 0) + D.medals } : {}) };
   for (const e of list) if (e.ended && e.fights) out = teamUp(out, e.fighters, TEAM_SECS.expedition * e.fights, a);
   for (const e of list) if (e.ended) out = farmerXp(out, e.by, expeditionXp(e.wins), a);   // the owner's farmer XP
   return out;
@@ -440,8 +443,15 @@ function withExp(w, a, fn) {
 // player who did it, if it actually happened (farmer.js).
 export function farmReducer(w0, a) {
   const w = fixHotel(ensureRanch(w0, a));
-  const out = farmRules(w, a);
+  let out = farmRules(w, a);
   if (out === w || a.by == null || a.type === "tick") return out;
+  // every run ends with the same shared loot on top of its own (runLoot.js)
+  const run = runMinutes(w, a);
+  if (run && run.min > 0) {
+    const r = addRunLoot(out, run.min, run.won);
+    out = r.w;
+    if (r.medals || r.crystals) out = { ...out, log: addLog(out.log, a, `also got ${[r.medals ? `${r.medals} Medal${r.medals === 1 ? "" : "s"}` : "", r.crystals ? `${r.crystals} wild crystal${r.crystals === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}`, "catch") };
+  }
   return rewardFarmer(w, out, a);
 }
 function farmerXp(w, uid, n, a) {
@@ -491,6 +501,16 @@ function farmRules(w0, a) {
       w = migrateBuddies(w);                                   // old saves: buddy pairs become Best friends
       { const p = currentProject(w); if (p && projectReady(w, p)) w = finishProject(w, p, { ...a, by: null }); }
       if ((w.expeditions || []).length) w = tickExpeditions(w, a);
+      if (w.league?.on) {                                      // the Sparring League plays in the background
+        const lg = tickLeague(w, a.t);
+        w = lg.w;
+        if (lg.played.length) {
+          let log = w.log;
+          for (const e of lg.played.slice(-3)) log = addLog(log, { ...a, by: null }, `Sparring: ${resultText(e)}`, "catch");
+          for (const msg of lg.ups) log = addLog(log, { ...a, by: null }, msg, "catch");
+          w = { ...w, log };
+        }
+      }
       if (w.stampede && a.t - w.stampede.at > 15 * 60 * 1000) {    // a Stampede crew that never got sent home (closed tab)
         const creatures = { ...w.creatures };
         for (const id of w.stampede.cids) if (creatures[id]?.away === "stampede") creatures[id] = { ...creatures[id], away: false };
@@ -871,6 +891,52 @@ function farmRules(w0, a) {
       }
       return teamUp({ ...x, nextId, log }, w.gauntlet.cids, TEAM_SECS.gauntlet * Math.max(1, played), a);
     }
+    // ── The Story (story/) ──
+    // How far the farm has got in the current chapter (only ever goes forward).
+    case "story_at": {
+      if (!by) return w;
+      const ch = Math.max(1, Math.floor(Number(a.ch) || 1)), at = Math.max(0, Math.floor(Number(a.at) || 0));
+      const cur = w.story || { ch: 1, at: 0, cleared: {} };
+      if (ch < (cur.ch || 1) || (ch === (cur.ch || 1) && at <= (cur.at || 0))) return w;
+      const steps = chapterOf(ch).steps.length;
+      return { ...w, story: { ...cur, ch, at: Math.min(at, steps) } };
+    }
+    // A Story battle ended: Fight practice for the team; the first win pays its reward
+    // (coins, goods, maybe an egg) and moves the story on; replays pay 30%.
+    case "story_done": {
+      if (!by) return w;
+      const f = findBattle(a.bid);
+      if (!f) return w;
+      const cur = w.story || { ch: 1, at: 0, cleared: {} };
+      const won = !!a.won, first = won && !cur.cleared?.[a.bid];
+      const share = first ? 1 : REPLAY_SHARE;
+      const creatures = { ...w.creatures };
+      let log = w.log, nextId = w.nextId;
+      for (const id of [...new Set(a.cids || [])].slice(0, 4)) {
+        const c0 = creatures[id];
+        if (!c0) continue;
+        const c = { ...c0, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };
+        for (const line of addSkillXp(c, "fight", FIGHT_XP_SECS * (won ? 1 : 0.4))) log = addLog(log, a, line, "catch");
+        creatures[id] = c;
+      }
+      const x = { ...w, creatures };
+      if (won) {
+        const R = f.b.reward || {};
+        x.coins = Math.round((w.coins + Math.round((R.coins || 0) * share)) * 100) / 100;
+        x.food = { ...w.food };
+        for (const [k, n] of Object.entries(R.goods || {})) store(x, k, Math.max(1, Math.round(n * share)), null, "story");
+        if (first && R.egg) {
+          const rng = rngFrom(((Number(a.r) || 0.5) * 3.7 + nextId * 0.19) % 1);
+          x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(R.egg, rng, openSpecies(w)), by, name: freshName(rng, w) }];
+        }
+        const idx = f.ch.steps.findIndex(s => s.battle?.id === a.bid);
+        const at = f.ch.n === (cur.ch || 1) ? Math.max(cur.at || 0, idx + 1) : cur.at || 0;
+        x.story = { ...cur, at, cleared: { ...(cur.cleared || {}), [a.bid]: true } };
+        log = addLog(log, a, `${first ? "won" : "replayed"} "${f.b.name}" in the Story: +${Math.round((R.coins || 0) * share)} coins${first && R.egg ? ` and a ${RARITY_INFO[R.egg].name.toLowerCase()} egg` : ""}`, "catch");
+      }
+      return { ...x, nextId, log };
+    }
+
     // Medal Shop.
     case "medal_buy": {
       const item = MEDAL_SHOP[a.item];
@@ -1393,6 +1459,39 @@ function farmRules(w0, a) {
     }
     // Star / unstar a favorite (each farmer has their own).
     case "fav": return toggleFav(w, by, a.cid, a.on);
+
+    // ── The Sparring League (league/league.js) ──
+    case "league_on": {
+      if (!by) return w;
+      const L = leagueOf(w), on = !!a.on;
+      return { ...w, league: { ...L, on, nextAt: on ? a.t + 60000 : 0 }, log: addLog(w.log, a, on ? "started the Sparring League" : "paused the Sparring League", "info") };
+    }
+    case "league_save": {                                   // new team (no id) or change one you made
+      const L = leagueOf(w);
+      const cids = [...new Set((a.cids || []).map(String))].filter(id => w.creatures[id]?.owner === by).slice(0, TEAM_SIZE);
+      const name = String(a.name || "").trim().slice(0, 24);
+      const old = a.id != null ? L.teams.find(t => t.id === a.id) : null;
+      if (!by || cids.length !== TEAM_SIZE || (a.id != null && (!old || old.by !== by)) || (!old && L.teams.length >= MAX_TEAMS)) return w;
+      // a creature can only be on one team
+      if (L.teams.some(t => t.id !== old?.id && t.cids.some(id => cids.includes(id)))) return w;
+      const nextId = L.nextId || 1;
+      const team = old ? { ...old, cids, name: name || old.name } : { id: nextId, by, name: name || `Team ${nextId}`, cids, rating: START_RATING, w: 0, l: 0 };
+      const teams = old ? L.teams.map(t => (t.id === old.id ? team : t)) : [...L.teams, team];
+      return { ...w, league: { ...L, teams, nextId: old ? nextId : nextId + 1 }, log: addLog(w.log, a, `${old ? "changed" : "made"} the sparring team ${team.name}`, "info") };
+    }
+    case "league_del": {
+      const L = leagueOf(w), t = L.teams.find(x => x.id === a.id);
+      if (!by || !t || t.by !== by) return w;
+      return { ...w, league: { ...L, teams: L.teams.filter(x => x.id !== t.id) }, log: addLog(w.log, a, `broke up the sparring team ${t.name}`, "info") };
+    }
+    case "league_now": {                                    // don't wait: play the next match right away
+      const m = pickMatch(w);
+      if (!by || !m) return w;
+      const out = playMatch(w, m[0], m[1], a.t, `now${a.r}`);
+      let log = addLog(out.w.log, { ...a, by: null }, `Sparring: ${resultText(out.entry)}`, "catch");
+      for (const msg of out.ups) log = addLog(log, { ...a, by: null }, msg, "catch");
+      return { ...out.w, log };
+    }
     // Name a creature (owner only, any time).
     case "rename": {
       const c = w.creatures[a.cid];

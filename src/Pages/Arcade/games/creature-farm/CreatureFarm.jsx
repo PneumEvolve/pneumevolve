@@ -36,7 +36,7 @@ import {
   initFarm, farmReducer, plotRect, growth, visitorPos, penPos, workerPos, worldWidth, plotCost, hutchSpots, worldHeight, sanctuaryPos, SANCTUARY_SHOWN,
 } from "./farmWorld";
 import { stateOf, troughCap, STORE_ITEMS, WORKSHOPS, ITEMS, missingInputs, penSlots, penCost, canManage, homeSpots, hotelGuests, canBuyPen, penPriceText } from "./ranch";
-import RanchPanel, { alertsFor, MANAGER_PANEL_W } from "./RanchPanel";
+import RanchPanel, { alertsFor, MANAGER_PANEL_W, MedalIcon } from "./RanchPanel";
 import {
   drawCreature, drawCreatureFast, drawFarmer, drawMap, drawBar,
   drawCropSprite, drawHeart, drawBowl, drawSun, drawPaw, drawQuestion, drawWorkIcon,
@@ -56,6 +56,7 @@ import CreatureFair from "./minis/CreatureFair";
 import CritterRaces from "./minis/CritterRaces";
 import HillClimb from "./hillclimb/HillClimb";
 import Gauntlet from "./gauntlet/Gauntlet";
+import StoryRun from "./story/StoryRun";
 import { LEVELS, LEVEL_ORDER, CREW_MAX } from "./stampede/stampedeSim";
 
 // Critter Stampede levels unlock in order (shared by both players on this farm).
@@ -64,6 +65,11 @@ const levelUnlocked = (world, id) => id === "easy" || !!world?.runsBeaten?.[LEVE
 // Runs you can pick at the signpost. Add more here as they're built.
 // pitch: one line on the card · loot: everything it can pay out · how: the full rules (behind "How it works")
 const RUNS = [
+  // ── the Story: the long adventure ──
+  { id: "story", name: "The Story: Goop Happens", ready: true, mini: true, group: "Story", time: "chapters, stop any time", who: "Solo or co-op", play: "Open the Story",
+    pitch: "A long, silly adventure: talk to the neighbours, then fast turn-based battles that get harder and harder.",
+    loot: ["Coins and goods for every battle you win (replays pay 30%)", "A rare egg for beating each chapter's boss", "Fight practice for your team, win or lose", "The story of why the goop keep coming (it involves a duck)"],
+    how: "Every creature brings Attack + its first 2 moves and already has a smart plan. Press Go each round, or turn on Auto and watch; tap a creature to change its plan or switch a move's Auto off. Your team goes first, then the goop do what they said. Stun a goop that's winding up, soak goop with a Puddlet then zap them with a Zapling, and hit goop where they're weak." },
   // ── farm games: short, hands-on, not about fighting ──
   { id: "market", name: "Market Rush", ready: true, mini: true, group: "Farm games", time: "2 min", who: "Solo or co-op", play: "Open the stall",
     pitch: "Serve customers from your storage before they run out of patience.",
@@ -680,6 +686,8 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         <Chip><Icon draw={drawSun} /> Day {world.day} · {Math.floor(dayLeft / 60)}:{String(Math.floor(dayLeft % 60)).padStart(2, "0")} left</Chip>
         <FarmerBadge world={world} myId={myId} onOpen={() => setFarmerOpen(true)} />
         <Chip color="#ffd65a"><CoinDot /> {Math.floor(world.coins || 0)}</Chip>
+        <Chip color="#ffe9a0"><MedalIcon size={14} /> {world.medals || 0}</Chip>
+        <Chip color="#7ff0e0"><CrystalDot /> {Math.floor(world.food?.crystal || 0)}</Chip>
         <Chip>{STORE_ITEMS.map(k => (
           <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3, marginRight: 8 }}><CropIcon kind={k} /> {Math.floor(world.food[k] || 0)}</span>
         ))}</Chip>
@@ -812,6 +820,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       {myRun?.kind === "fair" && (
         <CreatureFair net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
+      {myRun?.kind === "story" && <StoryRun net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "gauntlet" && <Gauntlet net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "hill" && (
         <HillClimb net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
@@ -961,13 +970,23 @@ function CrewPicker({ world, myId, dispatch, canAct, leader }) {
   );
 }
 
+// what the shared loot (runLoot.js) comes to for a run, in words
+const RUN_MIN = { market: 2, fair: 2, races: 1.5, hill: 1.5, story: 1.5, gauntlet: 10, wilds: 12, defend: 5, stampede: 7 };
+const runShare = (r) => {
+  const m = RUN_MIN[r.id] || 5;
+  if (m >= 10) return `${Math.round(m / 10)} Medal and ${Math.round(m / 5)} crystals a run`;
+  if (m >= 5) return `a Medal every ${Math.round(10 / m)} runs, ${Math.round(m / 5)} crystal a run`;
+  return `a Medal every ${Math.round(10 / m)} ${r.id === "story" ? "battles" : "games"}, a crystal every ${Math.round(5 / m)}`;
+};
+
 function RunCard({ r, world, canAct, onStart, onExpeditions, onStampede }) {
   const [open, setOpen] = useState(false);
   const out = !!world?.wilds && (r.id === "wilds" || r.id === "defend");
   const action = r.id === "expeditions" ? onExpeditions : r.id === "stampede" ? onStampede : () => onStart(r.id, "easy");
   const label = r.id === "expeditions" ? "Send a team" : out ? "Squad is out" : r.play;
   const status = r.id === "expeditions" ? ((world?.expeditions || []).length ? `${world.expeditions.length} team${world.expeditions.length === 1 ? " is" : "s are"} out now` : "Nobody's out right now")
-    : r.id === "stampede" ? `${LEVEL_ORDER.filter(id => world?.runsBeaten?.[id]).length}/${LEVEL_ORDER.length} levels beaten` : null;
+    : r.id === "stampede" ? `${LEVEL_ORDER.filter(id => world?.runsBeaten?.[id]).length}/${LEVEL_ORDER.length} levels beaten`
+    : r.id === "story" ? `Chapter ${world?.story?.ch || 1}: ${Object.keys(world?.story?.cleared || {}).length} battles won` : null;
   return (
     <div data-run={r.id} style={{ padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", display: "flex", flexDirection: "column", gap: 7 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -978,6 +997,9 @@ function RunCard({ r, world, canAct, onStart, onExpeditions, onStampede }) {
       <span style={{ fontSize: 13 }}>{r.pitch}</span>
       <div style={{ display: "flex", flexDirection: "column", gap: 3, padding: "8px 10px", borderRadius: 10, background: "rgba(0,0,0,0.22)" }}>
         <span style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.08em", color: "#ffd65a" }}>LOOT</span>
+        <span style={{ fontSize: 12, color: "#ffe9a0", display: "flex", gap: 7, alignItems: "center", fontWeight: 800 }}>
+          <MedalIcon size={13} /> Medals and wild crystals, like every run{r.id === "expeditions" ? " (1 Medal per 8 fights won)" : ` (about ${runShare(r)})`}
+        </span>
         {r.loot.map((l, i) => (
           <span key={i} style={{ fontSize: 12, color: C.text, display: "flex", gap: 7, alignItems: "baseline" }}>
             <span style={{ width: 5, height: 5, borderRadius: 3, background: "#ffd65a", flex: "none", transform: "translateY(-2px)" }} />{l}
@@ -1244,6 +1266,9 @@ function Icon({ draw, size = 18, deps = [] }) {
 }
 function CropIcon({ kind, size = 18 }) {
   return <Icon draw={(ctx, s) => drawCropSprite(ctx, kind, s / 2, s / 2, s, 1)} size={size} deps={[kind]} />;
+}
+function CrystalDot() {
+  return <svg width="12" height="14" viewBox="0 0 12 14" style={{ flex: "none" }}><path d="M6 0l5 4-5 10L1 4z" fill="#7ff0e0" stroke="#2f9c8f" strokeWidth="1" /><path d="M6 0l2 4H4z" fill="#d8fff9" /></svg>;
 }
 function CoinDot() {
   return <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: "50%", background: "#ffd65a", boxShadow: "inset 0 0 0 2px #e0a82e" }} />;

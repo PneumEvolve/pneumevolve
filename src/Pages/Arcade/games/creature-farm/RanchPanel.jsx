@@ -15,6 +15,7 @@
 
 import FavStar from "./FavStar";
 import JobsBoard from "./JobsBoard";
+import { MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { favsOf, favFirst } from "./favorites";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../ui";
@@ -28,6 +29,7 @@ import { goodsRates, talentBoost, TALENTS } from "./eggs";
 import { RARITY_INFO, HATCHERY_MAX, hatcheryCost, eggPreview, typeLabel, typeDetail, typeCounts, typesOf, GROW_SECS, growRate, canAfford, hatcherySpeed, hatcheryUpgrade, roomForBaby } from "./eggs";
 import { plotCost, PLOT_COUNT } from "./farmWorld";
 import ExpeditionsTab from "./expeditions/ExpeditionsTab";
+import LeagueTab from "./league/LeagueTab";
 import HatsTab, { HatRow } from "./HatsTab";
 import ProjectsTab from "./ProjectsTab";
 import { LEVELS, friendsOf, growing, friendBonus, bestFriendOf } from "./friends";
@@ -46,7 +48,7 @@ export const MANAGER_PANEL_W = "min(100%, max(58%, 560px))";
 
 // 10 tabs (Forecast lives at the bottom of Overview, Storage at the top of Market,
 // and the Sticker Book has its own button on the farm screen).
-const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["jobs", "Jobs"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
+const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["jobs", "Jobs"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["league", "Sparring"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
 const TAB_MOVED = { forecast: "overview", storage: "market" };
 
 export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition, onOpenBook }) {
@@ -93,9 +95,11 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         {tab === "hats" && <HatsTab world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "jobs" && <JobsBoard world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} onWatch={onWatchExpedition} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
+        {tab === "league" && <LeagueTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} ui={{ Card, Portrait }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}
         {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} />}
         {tab === "market" && <>
+          <MedalShop world={world} W={W} />
           <Storage world={world} W={W} />
           <Market world={world} W={W} now={now} />
         </>}
@@ -346,6 +350,34 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
       })}
       <SanctuaryList world={world} W={W} myId={myId} nameOf={nameOf} />
     </>
+  );
+}
+
+// The Medal Shop (Medals come from every run: about 1 per 10 minutes of play).
+function MedalShop({ world, W }) {
+  const medals = world.medals || 0;
+  return (
+    <Card title={`Medal Shop · ${medals} Medal${medals === 1 ? "" : "s"}`}>
+      <div style={{ fontSize: 12, color: C.dim }}>Every run gives Medals (about 1 for every 10 minutes you play) and wild crystals. The Gauntlet gives extra Medals for its bonus goals. Shared by the farm.</div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {Object.entries(MEDAL_SHOP).map(([k, it]) => (
+          <button key={k} data-shop={k} disabled={!W.canAct || medals < it.cost} onClick={() => W.dispatch({ type: "medal_buy", item: k, r: Math.random() })}
+            style={btn(false, { width: 170, padding: 10, textAlign: "left", opacity: medals >= it.cost ? 1 : 0.45 })}>
+            <div style={{ fontWeight: 900, display: "flex", alignItems: "center", gap: 6 }}>{it.name}<span style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 3, color: "#ffd65a" }}><MedalIcon size={13} />{it.cost}</span></div>
+            <div style={{ fontSize: 11, fontWeight: 600, opacity: 0.8 }}>{it.desc}</div>
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+export function MedalIcon({ size = 14 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" style={{ flex: "none" }}>
+      <path d="M7 2h4l1 6H8zM13 2h4l-1 6h-4z" fill="#6fa8ff" />
+      <circle cx="12" cy="15" r="7" fill="#ffd65a" stroke="#c8962a" strokeWidth="1.6" />
+      <path d="M12 11l1.2 2.5 2.7.3-2 1.8.6 2.7L12 17l-2.5 1.3.6-2.7-2-1.8 2.7-.3z" fill="#fff3c4" />
+    </svg>
   );
 }
 

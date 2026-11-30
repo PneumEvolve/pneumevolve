@@ -11,6 +11,8 @@ import React, { useState } from "react";
 import { C } from "../../../ui";
 import { btn, Pic, FavStar, starFor } from "./MiniShell";
 import { favFirst } from "../favorites";
+import MoveFilter, { withMove } from "./MoveFilter";
+import { ABILITIES } from "../wilds/wildsSim";
 
 // n: slots · picks: chosen ids · list: creatures you can choose (sorted best first)
 // taken: ids the other player has · onSet(ids): new picks · best(): the best ids
@@ -18,6 +20,7 @@ import { favFirst } from "../favorites";
 // world / W / myId (optional): show favorite stars and put favorites first.
 export default function TeamPicker({ n, picks, list: list0, taken = [], onSet, best, sub = () => "", busy = false, label = "Team", world, W, myId }) {
   const [open, setOpen] = useState(null);
+  const [move, setMove] = useState(null);             // "Find by move": only creatures with this move
   const { favs, star } = starFor(world, W, myId);
   const list = favFirst(list0, favs);
   const slots = Array.from({ length: n }, (_, i) => picks[i] || null);
@@ -54,11 +57,15 @@ export default function TeamPicker({ n, picks, list: list0, taken = [], onSet, b
           );
         })}
       </div>
+      <MoveFilter list={list} move={move} onChange={(k) => {
+        setMove(k);
+        if (k && open == null) { const empty = slots.indexOf(null); setOpen(empty >= 0 ? empty : 0); }   // picking a move opens a spot to fill
+      }} />
       {open != null && (
         <div data-swaplist style={{ background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: 12, fontWeight: 800 }}>Who goes here? ({favs.size ? "favorites first, then best" : "best first"})</div>
+          <div style={{ fontSize: 12, fontWeight: 800 }}>Who goes here? ({favs.size ? "favorites first, then best" : "best first"}){move ? <span style={{ color: "#c9a7ff" }}> · only ones with {ABILITIES[move].name}</span> : null}</div>
           <div style={{ display: "flex", gap: 5, flexWrap: "wrap", maxHeight: 240, overflowY: "auto" }}>
-            {list.map(c => {
+            {withMove(list, move).map(c => {
               const here = slots[open] === c.id, inTeam = slots.includes(c.id), theirs = taken.includes(c.id);
               return (
                 <button key={c.id} data-swap={c.id} disabled={theirs} onClick={() => put(open, c.id)}
