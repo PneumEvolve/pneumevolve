@@ -61,6 +61,7 @@ import StoryRun from "./story/StoryRun";
 import SkirmishRun from "./skirmish/SkirmishRun";
 import { yardScene, drawYardTop, yardHeadline } from "./yard/drawYard";
 import LevelUp from "./LevelUp";
+import QuestBook, { QuestPill } from "./QuestBook";
 import { LEVELS, LEVEL_ORDER, CREW_MAX } from "./stampede/stampedeSim";
 
 // Critter Stampede levels unlock in order (shared by both players on this farm).
@@ -234,6 +235,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
   // ── Level up! A creature's Fight went up from a run or a Sparring Yard fight ─
   const fightSeen = useRef(null), runEndAt = useRef(0);
   const [levelUps, setLevelUps] = useState([]);
+  const [questsOpen, setQuestsOpen] = useState(false);
   useEffect(() => {
     const w = W.world;
     if (!w) return;
@@ -820,15 +822,21 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         ))}
       </div>
 
-      {/* the Sparring Yard: a rival's coming / fighting now */}
-      {(() => {
-        const h = yardHeadline(world, W.now());
-        if (!h) return null;
-        return (
-          <div data-yard-headline style={{ position: "absolute", top: 84, left: 10, zIndex: 22, maxWidth: "min(340px, 45vw)", padding: "7px 12px", borderRadius: 12, fontSize: 12, fontWeight: 900, pointerEvents: "none",
-            background: h.hot ? "rgba(255,107,107,0.92)" : "rgba(15,12,30,0.85)", color: h.hot ? "#2a0a0a" : C.text, boxShadow: "0 4px 14px rgba(0,0,0,0.3)" }}>{h.text}</div>
-        );
-      })()}
+      {/* top-left: your next quest, and the Sparring Yard when a rival's coming / fighting */}
+      {!myRun && (
+        <div style={{ position: "absolute", top: 84, left: 10, zIndex: 22, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+          <QuestPill world={world} myId={myId} onOpen={() => setQuestsOpen(true)} />
+          {(() => {
+            const h = yardHeadline(world, W.now());
+            if (!h) return null;
+            return (
+              <div data-yard-headline style={{ maxWidth: "min(340px, 45vw)", padding: "7px 12px", borderRadius: 12, fontSize: 12, fontWeight: 900, pointerEvents: "none",
+                background: h.hot ? "rgba(255,107,107,0.92)" : "rgba(15,12,30,0.85)", color: h.hot ? "#2a0a0a" : C.text, boxShadow: "0 4px 14px rgba(0,0,0,0.3)" }}>{h.text}</div>
+            );
+          })()}
+        </div>
+      )}
+      {questsOpen && world && <QuestBook world={world} W={W} myId={myId} onClose={() => setQuestsOpen(false)} />}
 
       {/* Seed bar (Walk mode) */}
       {!manager && (

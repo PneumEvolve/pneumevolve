@@ -91,4 +91,18 @@ export const battleSteps = (ch) => ch.steps.map((s, i) => [s, i]).filter(([s]) =
 export const findBattle = (id) => { for (const ch of CHAPTERS) for (const s of ch.steps) if (s.battle?.id === id) return { ch, b: s.battle }; return null; };
 // How far the farm has got: { ch, at } (step index in that chapter). Finished chapters: at === steps.length.
 export const progressOf = (w) => ({ ch: w?.story?.ch || 1, at: w?.story?.at || 0, cleared: w?.story?.cleared || {} });
-export const REPLAY_SHARE = 0.3;     // replaying a beaten battle pays 30% of its coins and goods (no egg)
+// Replays keep up with your team: the goop get as much tougher as your team's
+// average Fight has grown past what the battle is for (TOUGH: how tough a goop
+// team a Fight-N team beats about 3 times in 4, from the balance sims in the
+// tests), and pay half the coins and goods, more for the tougher goop (up to
+// 1.5×). No egg.
+export const REPLAY_SHARE = 0.5;
+export const TOUGH = [1, 1, 1.4, 1.75, 1.9, 2.05, 2.55, 3.1, 3.7, 4.25, 4.8];   // by Fight level (index 1–10)
+export function replayScale(team, battle) {
+  const cs = (team || []).filter(Boolean);
+  if (!cs.length) return 1;
+  const avg = Math.floor(cs.reduce((n, c) => n + (c.skills?.fight || 1), 0) / cs.length);
+  const t = TOUGH[Math.max(1, Math.min(10, avg))] / TOUGH[Math.max(1, Math.min(10, battle?.fight || 1))];
+  return Math.round(Math.max(1, t) * 100) / 100;
+}
+export const replayPay = (scale = 1) => REPLAY_SHARE * Math.min(3, Math.max(1, scale));

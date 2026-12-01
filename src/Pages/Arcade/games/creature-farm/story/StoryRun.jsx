@@ -17,7 +17,7 @@ import { drawGoop } from "../stampede/drawStampede";
 import { makeRoom, roomAct, roomTick, pickLimit, stepOf, canOrder, ACT_SECS, PICKS_SOLO, PICKS_COOP } from "./storyRoom";
 import { SMOVES, INTENT_TEXT, alive, unitById, loadoutOf, superReady } from "./storySim";
 import Loadout from "./Loadout";
-import { CAST, CHAPTERS, chapterOf, REPLAY_SHARE } from "./story";
+import { CAST, CHAPTERS, chapterOf, replayScale, replayPay } from "./story";
 
 const TAU = Math.PI * 2;
 const VW = 760, VH = 330;                      // battle canvas, in its own units
@@ -120,9 +120,12 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
       </div>
       {beaten.length > 0 && (
         <Section title="Replay a battle">
-          <div style={{ fontSize: 12, color: C.dim }}>Good for Fight practice. Replays pay {Math.round(REPLAY_SHARE * 100)}% of the coins and goods (no egg).</div>
+          <div style={{ fontSize: 12, color: C.dim }}>Good for Fight practice. Replays keep up with your team: the goop get tougher as your team gets stronger, and pay half the coins and goods, more for tougher goop (no egg).</div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {beaten.map(b => <button key={b.id} data-replay={b.id} disabled={!canGo} onClick={() => act({ k: "replay", bid: b.id })} style={btn(false, { fontSize: 12 })}>{b.name}</button>)}
+            {beaten.map(b => { const sc = replayScale(allPicks.map(id => world.creatures?.[id]), b); return (
+              <button key={b.id} data-replay={b.id} disabled={!canGo} onClick={() => act({ k: "replay", bid: b.id })} style={btn(false, { fontSize: 12, textAlign: "left" })}>
+                {b.name}{sc > 1 && <span style={{ display: "block", fontSize: 10, fontWeight: 700, opacity: 0.8 }}>goop ×{sc} tougher · pays {Math.round(replayPay(sc) * 100)}%</span>}
+              </button>); })}
           </div>
         </Section>
       )}
@@ -370,7 +373,7 @@ function MovePanel({ u, b, canOrder: can, planning, aimMove, choose, act, close,
 function After({ room, step, act, host, pName }) {
   const o = room.outcome || {};
   const R = step?.reward || {};
-  const share = o.first ? 1 : REPLAY_SHARE;
+  const share = o.first ? 1 : replayPay(o.scale);
   return (
     <div data-after style={afterBox(o.won)}>
       <div style={{ flex: 1, minWidth: 220 }}>

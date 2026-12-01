@@ -25,8 +25,9 @@ import { toggleFav } from "./favorites";
 import { runMinutes, addRunLoot } from "./runLoot";
 import { movePool } from "./wilds/wildsSim";
 import { townBonus, cropHeadStart, townCost, townLevel, TOWN, lookChange, trainerCost, trainedToday, TRAINER_SECS, TRAIN_SKILLS, canTrainSkill, planTrainAll } from "./shop";
+import { QUESTS, CHAPTERS as QCHAPTERS, questById, questState, countQuests, rewardText } from "./quests";
 import { tickYard, settle as settleYard, yardOf, rivalFor, rivalName, whyNot as yardWhyNot, okForTeam, YARD_TEAM, CALL_SECS, SESSION_SECS, RIVALS, bestTeam } from "./yard/yard";
-import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
+import { chapterOf, findBattle, replayScale, replayPay } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
   ranchDefaults, ranchify, jobSkills, SKILL_NAMES, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
@@ -467,6 +468,7 @@ export function farmReducer(w0, a) {
     out = r.w;
     if (r.medals || r.crystals) out = { ...out, log: addLog(out.log, a, `also got ${[r.medals ? `${r.medals} Medal${r.medals === 1 ? "" : "s"}` : "", r.crystals ? `${r.crystals} wild crystal${r.crystals === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}`, "catch") };
   }
+  out = countQuests(w, out, a);                                  // the questline's "you did it yourself" counters
   return rewardFarmer(w, out, a);
 }
 // The skill a trainer works on by default: the job's skill (a Feeder: whichever of
@@ -938,7 +940,7 @@ function farmRules(w0, a) {
       if (!f) return w;
       const cur = w.story || { ch: 1, at: 0, cleared: {} };
       const won = !!a.won, first = won && !cur.cleared?.[a.bid];
-      const share = first ? 1 : REPLAY_SHARE;
+      const share = first ? 1 : replayPay(replayScale([...new Set(a.cids || [])].slice(0, 4).map(id => w.creatures[id]), f.b));   // replays: half, more for tougher goop
       const creatures = { ...w.creatures };
       let log = w.log, nextId = w.nextId;
       for (const id of [...new Set(a.cids || [])].slice(0, 4)) {
@@ -1495,6 +1497,28 @@ function farmRules(w0, a) {
     }
     // Star / unstar a favorite (each farmer has their own).
     case "fav": return toggleFav(w, by, a.cid, a.on);
+
+    // ── The questline (quests.js): claim a finished quest's reward (each player their own) ──
+    case "quest_claim": {
+      const Q = questById(a.id);
+      if (!by || !Q) return w;
+      const st = questState(w, by), row = st.list.find(r => r.quest.id === Q.id);
+      if (!row || !row.done || row.claimed) return w;                // only quests in your current chapter
+      const R = Q.reward || {};
+      const x = { ...w, quests: { ...(w.quests || {}), [by]: { ...(w.quests?.[by] || {}), [Q.id]: a.t } } };
+      if (R.coins) x.coins = Math.round(((w.coins || 0) + R.coins) * 100) / 100;
+      if (R.medals) x.medals = (w.medals || 0) + R.medals;
+      if (R.goods) { x.food = { ...w.food }; for (const [k, n] of Object.entries(R.goods)) store(x, k, n, null); }
+      let nextId = w.nextId;
+      if (R.egg) {
+        const rng = rngFrom(((Number(a.r) || 0.5) * 5.3 + nextId * 0.13) % 1);
+        x.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg(R.egg, rng, openSpecies(w)), by, name: freshName(rng, w) }];
+      }
+      const done = QUESTS.filter(q => q.ch === Q.ch).every(q => q.id === Q.id || x.quests[by][q.id]);
+      let log = addLog(w.log, a, `finished the quest "${Q.title}": ${rewardText(R)}`, "catch");
+      if (done) log = addLog(log, a, `finished quest chapter ${Q.ch}: ${QCHAPTERS.find(c => c.n === Q.ch)?.title}!${Q.ch < QCHAPTERS.length ? " A new chapter is open." : " That's every quest!"}`, "catch");
+      return { ...x, nextId, log };
+    }
 
     // ── The Sparring Yard (yard/yard.js) ──
     case "yard_team": {                                     // the 4 creatures that fight the visiting rivals

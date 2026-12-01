@@ -10,7 +10,7 @@
 // through farm actions: story_at and story_done (farmWorld.js).
 import { canManage } from "../ranch";
 import { newBattle, resolveRound, setPlan, setAuto, alive } from "./storySim";
-import { chapterOf, findBattle } from "./story";
+import { chapterOf, findBattle, replayScale } from "./story";
 
 export const PICKS_SOLO = 4, PICKS_COOP = 2;
 export const AUTO_GAP = 0.6;            // seconds of pause after a round's events have played, on Auto
@@ -132,14 +132,15 @@ function startBattle(st, ctx) {
   st.players.forEach((p, slot) => { if (p) for (const id of p.picks) { const c = ctx.world.creatures?.[id]; if (c) team.push({ c, slot }); } });
   if (!team.length) { st.phase = "lobby"; st.note = "team"; return true; }
   st.seed = (st.seed * 1103515245 + 12345) >>> 0;
-  st.battle = newBattle(team, s.battle.foes, { seed: st.seed, mult: s.battle.mult || 1, world: ctx.world });
+  st.scale = st.replay ? replayScale(team.map(m => m.c), s.battle) : 1;   // a replay keeps up with your team
+  st.battle = newBattle(team, s.battle.foes, { seed: st.seed, mult: (s.battle.mult || 1) * st.scale, world: ctx.world });
   st.bid = s.battle.id; st.phase = "battle"; st.outcome = null; st.wait = 0.5;
   clearReady(st);
   return true;
 }
 function finishBattle(st, ctx, won) {
   const b = st.battle;
-  st.outcome = { won, rounds: b?.result?.rounds || b?.round || 0, first: won && !st.replay && !ctx.world.story?.cleared?.[st.bid] };
+  st.outcome = { won, rounds: b?.result?.rounds || b?.round || 0, first: won && !st.replay && !ctx.world.story?.cleared?.[st.bid], scale: st.scale || 1 };
   st.phase = "after"; st.auto = false;
   ctx.save?.({ type: "story_done", bid: st.bid, won, replay: st.replay, cids: (b?.me || []).map(u => u.cid), r: Math.random() });
 }

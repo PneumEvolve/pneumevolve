@@ -33,7 +33,7 @@ export const xpForLevel = (lvl) => 100 * lvl;          // XP to go from lvl to l
 export const XP_FOR = {
   plant: 1, harvest: 3, feed: 1, pet: 1, fill_trough: 1, sell: 2, buy: 1, adopt: 10, deliver: 15,
   ws_build: 20, hand_craft: 2, upgrade: 20, buy_plot: 10, buy_pen: 15, build_hatchery: 25, make_egg: 15, upgrade_hatchery: 20,
-  claim_sticker: 20, hat_make: 15, warm_egg: 1, project_give: 5, exp_go: 10, gauntlet_go: 5, wilds_go: 5, stampede_go: 5,
+  claim_sticker: 20, quest_claim: 10, hat_make: 15, warm_egg: 1, project_give: 5, exp_go: 10, gauntlet_go: 5, wilds_go: 5, stampede_go: 5,
   run_won: 30, market_end: 30, fair_end: 30, race_end: 30, hill_end: 30, wilds_end: 50, gauntlet_end: 30,
 };
 export const GAMES = ["run_won", "run_loot", "market_end", "fair_end", "race_end", "hill_end", "wilds_end", "gauntlet_end"];
