@@ -668,13 +668,12 @@ export function stepRanch(w, dt, tMs, rep) {
   //    When a plot is empty or just harvested they plant their chosen crop
   //    (c.plant: "berry", "carrot", or auto = whichever food you have less of).
   const hands = list.filter(c => c.job === "farmhand" && stateOf(c) === "working");
-  if (rep) {                                                // the Forecast: how many plots go untended, and why
+  if (rep) {                                                // the Forecast: are there enough Farmhands for the field?
     const foodPlots = (w.plots || []).filter(p => !p || CROPS[p.kind]?.type === "food").length;
-    const working = hands.reduce((n, c) => n + plotsPerFarmhand(c), 0);
+    // every Farmhand counts, resting or not: this is "do I have enough Farmhands?"
     const all = list.filter(c => c.job === "farmhand" && !c.away).reduce((n, c) => n + plotsPerFarmhand(c), 0);
     rep.fieldSecs = (rep.fieldSecs || 0) + dt;
-    rep.untendedShort = (rep.untendedShort || 0) + Math.max(0, foodPlots - all) * dt;               // not enough Farmhands at all
-    rep.untendedRest = (rep.untendedRest || 0) + Math.max(0, Math.min(foodPlots, all) - working) * dt;   // enough, but some are resting / hungry / sad
+    rep.untendedShort = (rep.untendedShort || 0) + Math.max(0, foodPlots - all) * dt;
     rep.foodPlots = foodPlots; rep.handRoom = Math.max(0, all - foodPlots);
   }
   if (hands.length) {

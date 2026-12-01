@@ -120,7 +120,7 @@ function FieldNote({ world }) {
     : `All ${f.plots} plots are looked after${f.spare ? `, with room for ${f.spare} more (buy land, or move a Farmhand to another job)` : ""}.`;
   return (
     <div data-field-note style={{ fontSize: 12, fontWeight: 700, padding: "6px 10px", borderRadius: 10, background: f.short ? "rgba(255,180,90,0.1)" : "rgba(126,224,129,0.08)", color: f.short ? "#ffcf8a" : "#8ee69a" }}>
-      {text}{f.resting ? ` (${f.resting} ${f.resting === 1 ? "is" : "are"} resting or busy right now, so for a while fewer get tended.)` : ""}
+      {text}
     </div>
   );
 }

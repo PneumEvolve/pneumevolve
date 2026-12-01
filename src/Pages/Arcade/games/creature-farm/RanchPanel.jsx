@@ -135,7 +135,6 @@ export function alertsFor(w, now = Date.now()) {
   {
     const fc = fieldCover(w);
     if (fc.plots && fc.short > 0) out.push({ level: fc.short >= 3 ? "bad" : "warn", text: `${fc.short} of your ${fc.plots} plots ${fc.short === 1 ? "has" : "have"} no Farmhand: add one, or swap in one with more Farm skill`, tab: "jobs" });
-    else if (fc.plots && fc.waiting > 0) out.push({ level: "info", text: `${fc.waiting} plot${fc.waiting === 1 ? " is" : "s are"} waiting right now: ${fc.resting} Farmhand${fc.resting === 1 ? " is" : "s are"} resting or busy (you have enough when everyone's working)`, tab: "jobs" });
     if (fc.hands && fc.spare >= 2) out.push({ level: "info", text: `Your Farmhands could look after ${fc.spare} more plots: buy more land (walk to the plot for sale)`, tab: "jobs" });
   }
   // storage: anything over the limit waits for a Hauler (to the stall); past 2× it's lost
@@ -186,7 +185,8 @@ function Overview({ world, now, alerts, setTab, reportKey }) {
   return (
     <>
       {showReport && <AwayReport rep={rep} onDismiss={dismiss} />}
-      <Card>
+      <Card title="The farm" fold="ov-farm" summary={`${cs.length} creatures · ${count("working")} working${count("starving") + count("sad") ? ` · ${count("starving") + count("sad")} need help` : ""}`}
+        summaryColor={count("starving") + count("sad") ? C.bad : C.dim}>
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
           <Stat label="creatures" value={cs.length} />
           <Stat label={hotelRooms(world) ? "spots used (pen + hotel)" : "pen spots used"} value={`${housedCount(world)}/${homeSpots(world)}`} color={housedCount(world) >= homeSpots(world) ? "#ffcf8a" : C.text} />
@@ -203,7 +203,9 @@ function Overview({ world, now, alerts, setTab, reportKey }) {
           </div>
         )}
       </Card>
-      <Card title="Needs attention">
+      <Card title="Needs attention" fold="ov-alerts"
+        summary={alerts.length ? `${alerts.length} thing${alerts.length === 1 ? "" : "s"}${alerts.some(a => a.level === "bad") ? `, ${alerts.filter(a => a.level === "bad").length} urgent` : ""}` : "all good"}
+        summaryColor={alerts.some(a => a.level === "bad") ? "#ff9aa8" : alerts.some(a => a.level === "warn") ? "#ffcf8a" : C.good}>
         {alerts.length === 0
           ? <div style={{ color: C.good, fontSize: 14 }}>Everything is running smoothly.</div>
           : alerts.map((a, i) => (
@@ -233,7 +235,7 @@ function Tips({ world }) {
   else if (!world.workshops?.kiln?.level) tip = "Happy creatures make goods: Pebblets make pebbles, Emberpups make embers. The Kiln turns them into bricks, and bricks unlock bigger upgrades.";
   else if (!jobs.has("groomer")) tip = "Only happy creatures (50+) make goods. A Groomer keeps everyone's spirits up.";
   else tip = "Workshop goods are worth far more than what goes into them: a brick sells for 20, a lantern for 40. Contracts pay about double.";
-  return <Card title="Tip"><div style={{ fontSize: 13, color: C.dim }}>{tip}</div></Card>;
+  return <Card title="Tip" fold="ov-tip" summary={tip.length > 60 ? `${tip.slice(0, 58)}…` : tip}><div style={{ fontSize: 13, color: C.dim }}>{tip}</div></Card>;
 }
 
 function AwayReport({ rep, onDismiss }) {
@@ -844,14 +846,11 @@ function Forecast({ world, now, setTab }) {
       verdict.push({ text: `The ${WORKSHOPS[k].name} will sit waiting ${Math.round((wt / (b + wt)) * 100)}% of the time${miss.length ? ` for ${miss.join(" and ")}` : ""}: supply can't keep up with your Crafters.`, tab: "workshops" });
     }
   }
-  // the field: plots with nobody to tend them (on average over the forecast)
+  // the field, counting every Farmhand as if they're all working (resting ones still count)
   if (rep.fieldSecs > 0 && rep.foodPlots > 0) {
-    const short = rep.untendedShort / rep.fieldSecs, rest = rep.untendedRest / rep.fieldSecs, total = short + rest;
-    if (total >= 0.5) {
-      const why = [short >= 0.5 && `${Math.round(short)} because you need more Farmhands (or ones with more Farm skill)`, rest >= 0.5 && `${Math.round(rest)} because Farmhands are resting or too hungry or sad to work`].filter(Boolean).join(", and ");
-      verdict.push({ bad: short >= 1, text: `About ${Math.round(total)} of your ${rep.foodPlots} plots will go untended on average: ${why}.`, tab: "jobs" });
-    }
-    if (rep.handRoom >= 2) verdict.push({ text: `Your Farmhands could look after ${rep.handRoom} more plots: there's room to buy more land.`, tab: "jobs" });
+    const short = rep.untendedShort / rep.fieldSecs;
+    if (short >= 0.5) verdict.push({ bad: true, text: `${Math.round(short)} of your ${rep.foodPlots} plots will have no Farmhand: add one, or swap in one with more Farm skill.`, tab: "jobs" });
+    else if (rep.handRoom >= 2) verdict.push({ text: `Your Farmhands could look after ${rep.handRoom} more plots: there's room to buy more land.`, tab: "jobs" });
   }
   const wastedAny = Object.values(rep.wasted).some(v => v >= 1);
   if (wastedAny) verdict.push({ text: `Some goods will pile up past 2× the storage limit and be lost: ${world.buildings?.stall ? "your Haulers can't sell them fast enough (add a Hauler)" : "build the Market Stall so Haulers can sell the extra"}.`, tab: world.buildings?.stall ? "jobs" : "buildings" });
@@ -863,7 +862,8 @@ function Forecast({ world, now, setTab }) {
         <span style={{ fontSize: 12, color: C.dim, marginRight: 4 }}>If nothing changes, in</span>
         {HORIZONS.map(([v, l]) => <button key={v} onClick={() => setSecs(v)} style={btn(secs === v, { padding: "5px 10px", fontSize: 12 })}>{l}</button>)}
       </div>
-      <Card title={`In ${label}`}>
+      <Card title={`In ${label}`} fold="fc-verdict" summary={verdict[0]?.good ? "everything keeps running" : `${verdict.length} thing${verdict.length === 1 ? "" : "s"} to watch`}
+        summaryColor={verdict[0]?.good ? C.good : verdict.some(v => v.bad) ? "#ff9aa8" : "#ffcf8a"}>
         {verdict.map((v, i) => (
           <button key={i} onClick={() => v.tab && setTab(v.tab)} style={{ textAlign: "left", padding: "8px 10px", borderRadius: 10, border: "none", cursor: v.tab ? "pointer" : "default", fontFamily: "inherit", fontSize: 13, fontWeight: 700,
             background: v.good ? "rgba(126,224,129,0.12)" : v.bad ? "rgba(255,93,115,0.15)" : "rgba(255,179,71,0.15)", color: v.good ? C.good : v.bad ? "#ff9aa8" : "#ffcf8a" }}>{v.text}</button>
@@ -876,7 +876,7 @@ function Forecast({ world, now, setTab }) {
         </div>
         {coinsIn > 0 && <div style={{ fontSize: 11, color: C.dim }}>Coins: {[rep.hauled && `${n(rep.hauled)} from your Hauler`, rep.autoSold && `${n(rep.autoSold)} from the stall selling extra`, rep.contractCoins && `${n(rep.contractCoins)} from contracts`].filter(Boolean).join(", ")}.</div>}
       </Card>
-      <Card title="Creatures">
+      <Card title="Creatures" fold="fc-creatures" summary={`${cs0.length} · happiness ${Math.round(happy0)}→${Math.round(happy1)}, fullness ${Math.round(fed0)}→${Math.round(fed1)}`}>
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           {cs0.map(c => {
             const e = sim.creatures[c.id];
@@ -896,7 +896,7 @@ function Forecast({ world, now, setTab }) {
       </Card>
       <FarmForecast world={world} rep={rep} label={label} setTab={setTab} />
       {built.length > 0 && (
-        <Card title="Workshops">
+        <Card title="Workshops" fold="fc-workshops" summary={built.map(k => `${n(rep.made[WORKSHOPS[k].makes])} ${ITEMS[WORKSHOPS[k].makes].name.toLowerCase()}`).join(", ")}>
           {built.map(k => {
             const ws = WORKSHOPS[k], b = rep.busy[k] || 0, wt = rep.waiting[k] || 0, crew = cs0.some(c => c.job === "crafter" && c.station === k);
             return (
@@ -910,7 +910,7 @@ function Forecast({ world, now, setTab }) {
           })}
         </Card>
       )}
-      <Card title="Storage">
+      <Card title="Storage" fold="fc-storage" summary={keys.length ? `${keys.length} thing${keys.length === 1 ? "" : "s"} change` : "nothing moves"}>
         {keys.length === 0 && <div style={{ fontSize: 12, color: C.faint }}>Nothing moves.</div>}
         {keys.map(k => {
           const a = Math.floor(world.food?.[k] || 0), b = Math.floor(sim.food?.[k] || 0), d = b - a, cap = capFor(world, k);
@@ -950,7 +950,7 @@ function FarmForecast({ world, rep, label, setTab }) {
     ["Workshops", null, list(src.craft) || "nothing", coinsOf(src.craft)],
   ];
   return (
-    <Card title={`Farm and gathering · next ${label}`}>
+    <Card title="Farm and gathering" fold="fc-farm" summary={`next ${label}`}>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         {rows.map(([name, n, what, coins]) => (
           <div key={name} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12 }}>
@@ -1533,11 +1533,23 @@ function Storage({ world, W, setTab }) {
 }
 
 // ── Small pieces ──────────────────────────────────────────────────────────────
-function Card({ title, children, accent, data }) {
+// fold="key": the card starts closed and opens when you tap its title (summary shows next to it).
+// What you open is remembered while the game is open.
+const OPEN_CARDS = new Set();
+function Card({ title, children, accent, data, fold, summary, summaryColor }) {
+  const [open, setOpen] = useState(() => !fold || OPEN_CARDS.has(fold));
+  const toggle = () => { if (!fold) return; const v = !open; setOpen(v); if (v) OPEN_CARDS.add(fold); else OPEN_CARDS.delete(fold); };
+  const titleColor = accent && accent.startsWith("#") ? accent : C.text;
   return (
-    <div data-card={data} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${accent || "rgba(255,255,255,0.1)"}`, borderRadius: 14, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-      {title && <div style={{ fontWeight: 900, fontSize: 14, color: accent && accent.startsWith("#") ? accent : C.text }}>{title}</div>}
-      {children}
+    <div data-card={data} data-fold={fold} data-open={open ? 1 : 0} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${accent || "rgba(255,255,255,0.1)"}`, borderRadius: 14, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+      {title && (fold
+        ? <button onClick={toggle} style={{ display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: titleColor }}>
+            <svg width="10" height="10" viewBox="0 0 10 10" style={{ flex: "none", transform: open ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <span style={{ fontWeight: 900, fontSize: 14 }}>{title}</span>
+            {summary != null && <span style={{ fontSize: 12, fontWeight: 800, color: summaryColor || C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{summary}</span>}
+          </button>
+        : <div style={{ fontWeight: 900, fontSize: 14, color: titleColor }}>{title}</div>)}
+      {open && children}
     </div>
   );
 }
