@@ -21,6 +21,7 @@ export function runMinutes(w, a) {
     case "race_end":   return { min: 1.5, won: true };
     case "hill_end":   return { min: 1.5, won: true };
     case "story_done": return { min: 1.5, won: !!a.won };
+    case "yard_done":     return { min: Math.max(1, Math.min(4, (Number(a.rounds) || 4) * 0.25)), won: !!a.won };
     case "skirmish_done": return { min: Math.max(1, Math.min(4, (Number(a.rounds) || 4) * 0.25)), won: true };   // (versus: someone always wins, so full share)
     case "gauntlet_end": { const played = Math.min(3, (Number(a.fightsWon) || 0) + (a.won ? 0 : 1)); return { min: (10 * played) / 3, won: !!a.won }; }
     case "wilds_end":  return { min: w.wilds?.mode === "defend" ? 5 : 12, won: !!a.won };

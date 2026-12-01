@@ -1,28 +1,27 @@
 // src/Pages/Arcade/games/creature-farm/skirmish/skirmishRoom.js
 //
-// Skirmishes: creature-vs-creature battles you play yourselves (the Sparring
-// League plays them in the background). Same battle rules as The Story
-// (storySim.js duels), same controls: every creature has a plan, press Go.
-// Two ways to play:
-//   • versus     you vs your partner, 4 creatures each, plans kept secret
-//   • challenge  your team (4 solo, or 2 + 2 together) vs one of the farm's
-//                saved Sparring League teams, which plays on auto
-// "Help the weaker team" (on by default) gives the side with the lower average
-// Fight level extra health and attack (enough to make it a real fight).
+// Fights at the Sparring Yard that you play yourselves. Same battle rules as
+// The Story (storySim.js duels), same controls: every creature has a plan, press Go.
+// Two ways in, both from the Yard on the farm:
+//   • versus  farmer vs farmer, 4 creatures each, plans kept secret. "Help the
+//             weaker team" (on by default) gives the side with the lower average
+//             Fight level extra health and attack. The Yard keeps score.
+//   • rival   the rival who's visiting the Yard (yard/yard.js), fought yourself
+//             instead of on auto: your team (4 solo, or 2 + 2 together)
 // The host keeps the real state (minis/useMini.js) and saves the result with
-// the farm action skirmish_done.
+// the farm action skirmish_done (versus) or yard_done (rival).
 import { canManage } from "../ranch";
 import { newDuel, duelRound, duelSetPlan, duelSetAuto, duelBoost, alive } from "../story/storySim";
-import { leagueOf } from "../league/league";
+import { yardOf, rivalFor, rivalTeam, boostFor, rivalName, RIVALS } from "../yard/yard";
 import { actsIn, ACT_SECS, AUTO_GAP } from "../story/storyRoom";
 
 export const TEAM_SIZE = 4;
 const blank = () => ({ picks: [], ready: false });
 
-export function makeRoom(seed = Math.floor(Math.random() * 1e9)) {
-  return { v: 1, phase: "lobby", mode: "challenge", vs: null, help: true, seed, players: [blank(), null], battle: null, auto: false, speed: 1, wait: 0, outcome: null, note: null };
+export function makeRoom(mode = "versus", picks = [], seed = Math.floor(Math.random() * 1e9)) {
+  return { v: 2, phase: "lobby", mode: mode === "rival" ? "rival" : "versus", help: true, seed, players: [{ ...blank(), picks: picks.slice(0, TEAM_SIZE) }, null], battle: null, auto: false, speed: 1, wait: 0, outcome: null, note: null };
 }
-export const pickLimit = (st) => (st.mode === "challenge" && st.players[1] ? 2 : TEAM_SIZE);
+export const pickLimit = (st) => (st.mode === "rival" && st.players[1] ? 2 : TEAM_SIZE);
 // which side of the duel a player commands
 export const sideOf = (st, slot) => (st.mode === "versus" && slot === 1 ? "B" : "A");
 // can this player give orders to unit u (a unit of the duel, not a view copy)
@@ -34,12 +33,12 @@ export function canOrder(st, slot, u, partnerHere = true) {
   return u.slot === slot || !partnerHere;                       // challenge together: your own 2
 }
 const okPick = (c, uid) => c && canManage(c, uid) && !c.away && !c.nest && c.grow == null;
-// the league team you're challenging, if all 4 are on the farm (busy is fine: it's practice)
-export function vsTeam(world, id) {
-  const t = leagueOf(world).teams.find(x => x.id === id);
-  if (!t) return null;
-  const cs = t.cids.map(c => world.creatures?.[c]).filter(Boolean);
-  return cs.length === TEAM_SIZE ? { team: t, creatures: cs } : null;
+// the rival you're fighting (the one who's at the Yard), or null if they've gone
+export function rivalHere(world) {
+  const m = yardOf(world).manual;
+  if (!m) return null;
+  const cur = rivalFor(world);
+  return cur.idx === m.rival ? cur : { ...RIVALS[m.rival], idx: m.rival, champ: false, power: RIVALS[m.rival].pow || 1 };
 }
 
 // ctx: { world, users: [hostId, partnerId], partnerHere, save(action) }
@@ -51,17 +50,9 @@ export function roomAct(st, slot, i, ctx) {
 
   if (st.phase === "lobby") {
     if (i.k === "setpicks") {
-      const theirs = vsTeam(W, st.vs)?.team.cids || [];
-      const ids = [...new Set(i.ids || [])].filter(id => okPick(W.creatures?.[id], ctx.users[slot]) && !theirs.includes(id)
+      const ids = [...new Set(i.ids || [])].filter(id => okPick(W.creatures?.[id], ctx.users[slot])
         && !st.players.some((p, s2) => p && s2 !== slot && p.picks.includes(id))).slice(0, pickLimit(st));
       P.picks = ids; st.note = null; return true;
-    }
-    if (i.k === "mode" && slot === 0) { st.mode = i.mode === "versus" ? "versus" : "challenge"; trim(st); st.note = null; return true; }
-    if (i.k === "vs" && slot === 0) {
-      st.vs = vsTeam(W, i.id) ? i.id : null;
-      const theirs = vsTeam(W, st.vs)?.team.cids || [];
-      for (const p of st.players) if (p) p.picks = p.picks.filter(id => !theirs.includes(id));
-      st.note = null; return true;
     }
     if (i.k === "help" && slot === 0) { st.help = !!i.on; return true; }
     if (i.k === "start" && slot === 0) return start(st, ctx);
@@ -92,7 +83,7 @@ export function roomAct(st, slot, i, ctx) {
   }
 
   if (st.phase === "after" && slot === 0) {
-    if (i.k === "rematch") return start(st, ctx);
+    if (i.k === "rematch" && st.mode === "versus") return start(st, ctx);
     if (i.k === "lobby") { st.phase = "lobby"; st.battle = null; st.outcome = null; return true; }
   }
   return false;
@@ -124,7 +115,7 @@ export function cantStart(st, world, partnerHere) {
     if (st.players.some(p => p.picks.length !== TEAM_SIZE)) return "You each need 4 creatures.";
     return "";
   }
-  if (!vsTeam(world, st.vs)) return "Pick a league team to challenge.";
+  if (!rivalHere(world)) return "The rival has gone home.";
   if (st.players.some(p => p && !p.picks.length)) return "Pick your team first.";
   return "";
 }
@@ -133,18 +124,21 @@ function start(st, ctx) {
   const W = ctx.world;
   const why = cantStart(st, W, ctx.partnerHere);
   if (why) { st.note = why; st.phase = "lobby"; return true; }
-  let A = [], B = [], aSlots = [];
+  let A = [], B = [], aSlots = [], boost = null;
   if (st.mode === "versus") {
     A = st.players[0].picks.map(id => W.creatures[id]).filter(Boolean);
     B = st.players[1].picks.map(id => W.creatures[id]).filter(Boolean);
     aSlots = A.map(() => 0);
+    boost = st.help ? duelBoost(A, B) : null;
   } else {
     st.players.forEach((p, slot) => { if (p) for (const id of p.picks) { const c = W.creatures[id]; if (c) { A.push(c); aSlots.push(slot); } } });
-    B = vsTeam(W, st.vs).creatures;
+    const rv = rivalHere(W);
+    B = rivalTeam(rv);
+    st.vsName = rivalName(rv);
+    boost = boostFor(W, rv);                                    // a Champion is tougher; a rival you keep losing to goes easy
   }
   if (!A.length || !B.length) { st.note = "Someone on a team isn't around any more."; st.phase = "lobby"; return true; }
   st.seed = (st.seed * 1103515245 + 12345) >>> 0;
-  const boost = st.help ? duelBoost(A, B) : null;
   const d = newDuel(A, B, st.seed, { boost });
   d.A.forEach((u, k) => { u.slot = aSlots[k]; });
   st.battle = d; st.phase = "battle"; st.outcome = null; st.wait = 0.5; st.auto = false; st.note = null;
@@ -157,11 +151,11 @@ function finish(st, ctx, aWins) {
   const boosted = d.boost ? Object.keys(d.boost)[0] : null;
   const upset = !!boosted && (boosted === "A") === aWins;           // the team that got help won
   const win = aWins ? d.A : d.B, lose = aWins ? d.B : d.A;
-  st.outcome = { aWins, upset, rounds: d.result?.rounds || d.round };
+  st.outcome = { aWins, upset: st.mode === "versus" && upset, rounds: d.result?.rounds || d.round };
   st.phase = "after"; st.auto = false;
-  const vsName = st.mode === "challenge" ? vsTeam(ctx.world, st.vs)?.team.name : null;
-  ctx.save?.({
-    type: "skirmish_done", mode: st.mode, won: aWins, upset, rounds: st.outcome.rounds, vsName,
+  if (st.mode === "rival") ctx.save?.({ type: "yard_done", won: aWins, rounds: st.outcome.rounds, cids: d.A.map(u => u.cid), r: Math.random() });
+  else ctx.save?.({
+    type: "skirmish_done", mode: "versus", won: aWins, upset, rounds: st.outcome.rounds, winner: ctx.users[aWins ? 0 : 1],
     cidsWin: win.map(u => u.cid), cidsLose: lose.map(u => u.cid), r: Math.random(),
   });
 }

@@ -59,6 +59,7 @@ import HillClimb from "./hillclimb/HillClimb";
 import Gauntlet from "./gauntlet/Gauntlet";
 import StoryRun from "./story/StoryRun";
 import SkirmishRun from "./skirmish/SkirmishRun";
+import { yardScene, drawYardTop, yardHeadline } from "./yard/drawYard";
 import { LEVELS, LEVEL_ORDER, CREW_MAX } from "./stampede/stampedeSim";
 
 // Critter Stampede levels unlock in order (shared by both players on this farm).
@@ -72,10 +73,9 @@ const RUNS = [
     pitch: "A long, silly adventure: talk to the neighbours, then fast turn-based battles that get harder and harder.",
     loot: ["Coins and goods for every battle you win (replays pay 30%)", "A rare egg for beating each chapter's boss", "Fight practice for your team, win or lose", "The story of why the goop keep coming (it involves a duck)"],
     how: "Every creature brings Attack + its first 2 moves and already has a smart plan. Press Go each round, or turn on Auto and watch; tap a creature to change its plan or switch a move's Auto off. Your team goes first, then the goop do what they said. Stun a goop that's winding up, soak goop with a Puddlet then zap them with a Zapling, and hit goop where they're weak." },
-  { id: "skirmish", name: "Skirmish", ready: true, mini: true, group: "Story", time: "about 2 min a fight", who: "Solo or co-op", play: "Open Skirmish",
-    pitch: "Your creatures against other creatures: challenge a Sparring League team, or fight each other.",
-    loot: ["Fight practice: a session for the winners (1.5× for an upset), half for the losers", "Bragging rights"],
-    how: "The same battles as The Story, but creature against creature. Challenge one of the farm's Sparring League teams (it plays on auto), on your own or 2 + 2 together, or play Versus with 4 creatures each, where you can't see each other's plans. Turns take it in order: your first creature, theirs, your second… 'Help the weaker team' gives the side with the lower average Fight level extra health and attack. The stronger team still wins most fights, but not every one." },
+  // (not on the board: you start these at the Sparring Yard on the farm)
+  { id: "skirmish", name: "Sparring Yard", ready: true, mini: true, hidden: true, group: "Story", time: "about 2 min a fight", who: "Solo or co-op", play: "Go to the Yard",
+    pitch: "Fight the visiting rival yourself, or fight each other.", loot: [], how: "" },
   // ── farm games: short, hands-on, not about fighting ──
   { id: "market", name: "Market Rush", ready: true, mini: true, group: "Farm games", time: "2 min", who: "Solo or co-op", play: "Open the stall",
     pitch: "Serve customers from your storage before they run out of patience.",
@@ -236,7 +236,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
     return Object.values(w.creatures).find(c => c.follow === L.myId) || w.creatures[w.starters[L.myId]] || null;
   };
   const startRun = (kind, level = "easy") => {
-    if (!levelUnlocked(live.current.world, level)) return;    // you head out as yourself now; no leader creature needed
+    if (kind === "stampede" && !levelUnlocked(live.current.world, level)) return;    // you head out as yourself now; no leader creature needed
     setBoard(false);
     setMyRun({ kind, host: true, level });
     setPartnerRun(null);
@@ -476,6 +476,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       const cache = {};
       const drawables = [];
       const guests = hotelGuests(world);                          // staying at the Creature Hotel
+      const ysc = world.buildings?.yard ? yardScene(world, worldNow) : null;   // a rival at the Sparring Yard: who stands where
 
       for (const c of Object.values(world.creatures)) {
         if (c.away) continue;                                     // out in the Wilds
@@ -493,6 +494,11 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
           delete followRef.current[c.id];
           pos = workerPos(c, tSec, stateOf(c), world.plots.length, guests.has(c.id));
         }
+        const yo = ysc?.ours[c.id];
+        if (yo) {                                                 // on the Yard team: walking to the ring, or fighting in it
+          const k = yo.k;
+          pos = { x: pos.x + (yo.x - pos.x) * k, y: pos.y + (yo.y - pos.y) * k, face: k > 0.5 ? yo.face : (yo.x > pos.x ? 1 : -1), moving: yo.moving || (k < 1 && pos.moving), ring: k >= 1, alpha: yo.alpha };
+        }
         cache[c.id] = pos;
         drawables.push({ y: pos.y, kind: "creature", c, pos });
       }
@@ -507,6 +513,11 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         const p = visitorPos(v, v.age + tickFrac);
         cache[v.id] = p;
         drawables.push({ y: p.y, kind: "visitor", v, pos: p });
+      }
+      if (ysc) {                                                  // the rival's team and the rival
+        for (const r of ysc.rivals) if (r.alpha > 0) drawables.push({ y: r.y, kind: "rivalc", r, pos: r });
+        const tr = ysc.trainer;
+        if (tr && tr.alpha > 0) drawables.push({ y: tr.y, kind: "rival", p: tr, pos: tr });
       }
       drawables.push({ y: me.y, kind: "farmer", who: L.myId, p: me });
       if (partnerHere) drawables.push({ y: partner.y, kind: "farmer", who: L.partnerId, p: partner });
@@ -530,6 +541,11 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         if (!built && !patchInfo(world, `ws:${key}`)) continue;
         const dW = Math.hypot(wp.x - me.x, wp.y + 24 - me.y);
         if ((!best && dW < REACH + 10) || (dW < 40 && best?.kind !== "visitor")) best = built ? { kind: "workshop", id: key } : { kind: "patch", id: `ws:${key}` };
+      }
+      // the Sparring Yard: anywhere along the ring (it's big) beats the creatures in it
+      if (MAP.yard && (world.buildings?.yard || patchInfo(world, "b:yard"))) {
+        const Y = MAP.yard, inX = Math.abs(me.x - Y.x) < Y.w / 2 + 16, inY = me.y > Y.y - Y.h / 2 - 8 && me.y < Y.y + Y.h / 2 + 22;
+        if (inX && inY && best?.kind !== "visitor") best = world.buildings?.yard ? { kind: "building", id: "yard" } : { kind: "patch", id: "b:yard" };
       }
       // buildings with a menu (and empty spots for the ones you haven't built)
       for (const key of MENU_BUILDINGS) {
@@ -634,6 +650,10 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       } else if (best?.kind === "sign") {
         ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(MAP.sign.x, MAP.sign.y, 24, 8, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (best?.id === "yard" || best?.id === "b:yard") {
+        const Y = MAP.yard;
+        ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(Y.x - Y.w / 2 - 6, Y.y - Y.h / 2 - 6, Y.w + 12, Y.h + 12, 16); ctx.stroke();
       } else if (best?.kind === "building" || best?.kind === "patch" || best?.kind === "storage") {
         const at = best.kind === "storage" ? MAP.store : best.kind === "building" ? MAP[best.id] : best.id === "hatchery" ? MAP.hatcheries[(world.hatcheries || []).length] : best.id.startsWith("ws:") ? MAP.workshops[best.id.slice(3)] : MAP[best.id.slice(2)];
         if (at) { ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(at.x, at.y + (best.id?.startsWith?.("ws:") ? 22 : 12), 40, 9, 0, 0, Math.PI * 2); ctx.stroke(); }
@@ -655,9 +675,10 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
           drawFarmer(ctx, d.p.x, d.p.y, L.colorOf(d.who), d.p.face, tSec, d.p.moving, d.who === L.myId ? "you" : L.nameOf(d.who));
         } else if (d.kind === "creature") {
           const c = d.c;
-          drawCreatureFast(ctx, d.pos.x, d.pos.y, c.species, c.traits, { face: d.pos.face, t: tSec, moving: d.pos.moving, scale: CREATURE_SCALE * (c.grow != null ? 0.55 + 0.45 * Math.round(c.grow * 10) / 10 : 1) });   // babies start small
+          drawCreatureFast(ctx, d.pos.x, d.pos.y, c.species, c.traits, { face: d.pos.face, t: tSec, moving: d.pos.moving, alpha: d.pos.alpha ?? 1, scale: CREATURE_SCALE * (c.grow != null ? 0.55 + 0.45 * Math.round(c.grow * 10) / 10 : 1) });   // babies start small
           // owner heart + hunger warning
           if (c.owner) drawHeart(ctx, d.pos.x + 15, d.pos.y - 10, 9, L.colorOf(c.owner));
+          if (d.pos.ring) continue;                               // in the Sparring Yard's ring: its health bar says it all
           const cst = stateOf(c);
           const icon = cst === "working" ? c.job : cst === "following" || cst === "idle" ? (c.hunger < 25 ? "starving" : null) : cst === "meadow" ? (c.hunger < 25 ? "starving" : "meadow") : cst;
           if (icon) drawWorkIcon(ctx, d.pos.x, d.pos.y - 46, icon, tSec);
@@ -665,6 +686,10 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
             drawBar(ctx, d.pos.x, d.pos.y - 56, c.hunger / 100, "#ffb347");
             drawBar(ctx, d.pos.x, d.pos.y - 48, c.happy / 100, "#ff7ac8");
           }
+        } else if (d.kind === "rivalc") {
+          drawCreatureFast(ctx, d.r.x, d.r.y, d.r.species, d.r.traits, { face: d.r.face, t: tSec + d.r.x, moving: false, scale: CREATURE_SCALE, alpha: Math.min(1, d.r.alpha) });
+        } else if (d.kind === "rival") {
+          drawFarmer(ctx, d.p.x, d.p.y, d.p.color, d.p.face, tSec, d.p.moving, d.p.name);
         } else if (d.kind === "retired") {
           const c = d.c;
           drawCreatureFast(ctx, d.pos.x, d.pos.y, c.species, c.traits, { face: d.pos.face, t: tSec, moving: false, scale: CREATURE_SCALE * 0.85 });
@@ -678,6 +703,8 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
           if (VISITOR_WARN(v)) { ctx.font = "bold 10px system-ui, sans-serif"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText("leaving soon!", d.pos.x, d.pos.y + 14); }
         }
       }
+
+      drawYardTop(ctx, ysc, tSec);                               // health bars, damage, the countdown
 
       // hearts drifting toward the visitor while offering
       // (the visitor can be befriended mid-frame and vanish, so check it's still here)
@@ -768,6 +795,16 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
         ))}
       </div>
 
+      {/* the Sparring Yard: a rival's coming / fighting now */}
+      {(() => {
+        const h = yardHeadline(world, W.now());
+        if (!h) return null;
+        return (
+          <div data-yard-headline style={{ position: "absolute", top: 84, left: 10, zIndex: 22, maxWidth: "min(340px, 45vw)", padding: "7px 12px", borderRadius: 12, fontSize: 12, fontWeight: 900, pointerEvents: "none",
+            background: h.hot ? "rgba(255,107,107,0.92)" : "rgba(15,12,30,0.85)", color: h.hot ? "#2a0a0a" : C.text, boxShadow: "0 4px 14px rgba(0,0,0,0.3)" }}>{h.text}</div>
+        );
+      })()}
+
       {/* Seed bar (Walk mode) */}
       {!manager && (
             <div style={{ position: "absolute", bottom: portrait ? 172 : 22, left: "50%", transform: "translateX(-50%)", display: "flex", gap: 6, zIndex: 20 }}>
@@ -800,6 +837,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       )}
       {menu && world && (
         <FarmMenu target={menu} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} seed={seed} onClose={() => setMenu(null)}
+          partnerId={partnerId} partnerHere={!!net.partnerOnline && !solo} startRun={(kind, level) => { setMenu(null); startRun(kind, level); }}
           openRanch={(tab) => { setMenu(null); openRanch(tab); }} openEggPick={(hid) => { setMenu(null); setEggPick(hid); }} openFarmer={() => { setMenu(null); setFarmerOpen(true); }} />
       )}
 
@@ -828,7 +866,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
 
       {partnerRun && !myRun && (
         <div style={{ position: "absolute", top: 84, left: "50%", transform: "translateX(-50%)", zIndex: 35, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 14px", borderRadius: 14, background: "rgba(15,12,30,0.9)", border: `1px solid ${C.accent2}`, color: C.text, fontWeight: 700, fontSize: 13, whiteSpace: "nowrap" }}>
-          {partnerRun.kind === "wilds" ? `${cap(nameOf(partnerId))} is planning a trip into the Wilds` : partnerRun.kind === "defend" ? `${cap(nameOf(partnerId))} is getting ready to defend the farm` : RUNS.find(r => r.id === partnerRun.kind)?.mini ? `${cap(nameOf(partnerId))} is playing ${runName(partnerRun.kind)}` : `${cap(nameOf(partnerId))} is on a ${RUNS.find(r => r.id === partnerRun.kind)?.name ?? "run"} run (${LEVELS[partnerRun.level]?.name})`}
+          {partnerRun.kind === "skirmish" ? (partnerRun.level === "rival" ? `${cap(nameOf(partnerId))} is fighting the rival at the Sparring Yard: help out (2 creatures each)` : `${cap(nameOf(partnerId))} challenged you to a fight at the Sparring Yard!`) : partnerRun.kind === "wilds" ? `${cap(nameOf(partnerId))} is planning a trip into the Wilds` : partnerRun.kind === "defend" ? `${cap(nameOf(partnerId))} is getting ready to defend the farm` : RUNS.find(r => r.id === partnerRun.kind)?.mini ? `${cap(nameOf(partnerId))} is playing ${runName(partnerRun.kind)}` : `${cap(nameOf(partnerId))} is on a ${RUNS.find(r => r.id === partnerRun.kind)?.name ?? "run"} run (${LEVELS[partnerRun.level]?.name})`}
           <button onClick={joinRun} style={{ ...smallBtn, background: C.accent2, color: "#06202a", border: "none" }}>Join</button>
           <button onClick={() => setPartnerRun(null)} style={{ ...smallBtn, padding: "7px 9px" }} aria-label="dismiss">x</button>
         </div>
@@ -877,7 +915,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       {myRun?.kind === "fair" && (
         <CreatureFair net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
-      {myRun?.kind === "skirmish" && <SkirmishRun net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
+      {myRun?.kind === "skirmish" && <SkirmishRun net={net} host={myRun.host} mode={myRun.level === "rival" ? "rival" : "versus"} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "story" && <StoryRun net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "gauntlet" && <Gauntlet net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "hill" && (
@@ -914,7 +952,7 @@ const VISITOR_WARN = (v) => v.age > 120 && !(v.heldAt && Date.now() - v.heldAt <
 
 // things with an on-farm menu (F)
 const HAS_MENU = new Set(["creature", "workshop", "building", "patch", "trough", "storage", "hatchery", "plot"]);
-const MENU_BUILDINGS = ["dummy", "station", "stall", "hatmaker", "sanctuary"];
+const MENU_BUILDINGS = ["dummy", "station", "stall", "hatmaker", "sanctuary"];   // (the Sparring Yard has its own, bigger spot)
 function menuLabel(t, world) {
   if (t.kind === "creature") return `${world.creatures[t.id]?.name || "creature"}'s menu`;
   if (t.kind === "workshop") return `${WORKSHOPS[t.id].name} menu`;
@@ -927,6 +965,7 @@ function promptFor(t, world, now, seed, offering) {
   if (!t) return null;
   if (t.kind === "sign") return "Go on a run";
   if (t.kind === "patch") { const p = patchInfo(world, t.id); return p ? `Empty spot: ${p.name} · ${p.cost} coins` : null; }
+  if (t.kind === "building" && t.id === "yard") return "Sparring Yard";
   if (t.kind === "building") return BUILDINGS[t.id].name;
   if (t.kind === "storage") return "Storage";
   if (t.kind === "house") return "Your house · farmer level & perks";
@@ -1136,9 +1175,9 @@ function RunBoard({ leader, world, partnerRun, partnerName, onStart, onJoin, onC
             {partnerRun.kind === "wilds" ? `Join ${partnerName}'s Wilds trip` : partnerRun.kind === "defend" ? `Help ${partnerName} defend the farm` : RUNS.find(r => r.id === partnerRun.kind)?.mini ? `Join ${partnerName}: ${runName(partnerRun.kind)}` : `Join ${partnerName}'s ${RUNS.find(r => r.id === partnerRun.kind)?.name ?? ""} run (${LEVELS[partnerRun.level]?.name})`}
           </button>
         )}
-        {RUNS.map((r, i) => (
+        {RUNS.filter(r => !r.hidden).map((r, i, list) => (
           <React.Fragment key={r.id}>
-            {r.group && RUNS[i - 1]?.group !== r.group && <div style={{ fontSize: 13, fontWeight: 900, color: C.dim, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 6 }}>{r.group}</div>}
+            {r.group && list[i - 1]?.group !== r.group && <div style={{ fontSize: 13, fontWeight: 900, color: C.dim, letterSpacing: "0.08em", textTransform: "uppercase", marginTop: 6 }}>{r.group}</div>}
             <RunCard r={r} world={world} canAct={canAct} onStart={onStart} onExpeditions={onExpeditions} onStampede={() => setPrep(true)} />
           </React.Fragment>
         ))}

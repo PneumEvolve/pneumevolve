@@ -25,7 +25,7 @@ import { toggleFav } from "./favorites";
 import { runMinutes, addRunLoot } from "./runLoot";
 import { movesFor } from "./wilds/wildsSim";
 import { townBonus, cropHeadStart, townCost, townLevel, TOWN, lookChange, trainerCost, trainedToday, TRAINER_SECS, TRAIN_SKILLS, canTrainSkill, planTrainAll } from "./shop";
-import { tickLeague, playMatch, pickMatch, leagueOf, resultText, setFocusFlags, energyOf, FULL_ENERGY, TEAM_SIZE, MAX_TEAMS, START_RATING, SESSION_SECS } from "./league/league";
+import { tickYard, settle as settleYard, yardOf, rivalFor, rivalName, whyNot as yardWhyNot, okForTeam, YARD_TEAM, CALL_SECS, SESSION_SECS, RIVALS, bestTeam } from "./yard/yard";
 import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
@@ -70,7 +70,8 @@ export const MAP = {
   projects: {                                     // Farm Projects, once finished
     well: { x: 250, y: 395 }, hotel: { x: 128, y: 548 }, lighthouse: { x: 1214, y: 590 }, garden: { x: 862, y: 478 }, tower: { x: 36, y: 236 },
   },
-  meadow: { x: 250, y: 92, w: 400, h: 40 },       // creatures without a pen spot wait here, under the trees
+  meadow: { x: 250, y: 80, w: 400, h: 16 },       // creatures without a pen spot wait here, under the trees
+  yard: { x: 442, y: 162, w: 400, h: 50 },        // the Sparring Yard (once built): a ring above the hatcheries (x, y: its middle)
   workshops: {                                    // each appears once it's built: two rows along Workshop Lane
     kitchen: { x: 1036, y: 170 },
     juicer:  { x: 1170, y: 170 },
@@ -324,6 +325,18 @@ function fixHotel(w) {
   return { ...w, hotelV: 1, penSlots: Math.max(PEN_START, (w.penSlots || PEN_START) - 8) };
 }
 
+// Old saves: the Sparring League (teams that fought each other) became the Sparring
+// Yard. A saved team becomes the Yard team, and "sparring only" creatures go back to normal.
+function retireLeague(w) {
+  const teams = (w.league?.teams || []).filter(t => (t.cids || []).length === 4);
+  const pick = teams.find(t => t.focus) || [...teams].sort((a, b) => (b.rating || 0) - (a.rating || 0))[0];
+  const creatures = { ...w.creatures };
+  for (const [id, c] of Object.entries(creatures)) if (c.spar != null) { const { spar: _s, ...rest } = c; creatures[id] = rest; }
+  const Y = yardOf(w);
+  const { league: _l, ...rest } = w;
+  return { ...rest, creatures, yard: { ...Y, team: Y.team?.length ? Y.team : (pick?.cids || []).filter(id => creatures[id]) } };
+}
+
 // Old saves (before the Ranch, or before Phase 2) get the new fields filled in.
 function ensureRanch(w, a) {
   if (w.v >= 5 && w.simAt != null && Object.values(w.creatures).every(c => c.skills && SKILLS.every(s => c.skills[s] != null))) return w;
@@ -518,15 +531,11 @@ function farmRules(w0, a) {
       w = migrateBuddies(w);                                   // old saves: buddy pairs become Best friends
       { const p = currentProject(w); if (p && projectReady(w, p)) w = finishProject(w, p, { ...a, by: null }); }
       if ((w.expeditions || []).length) w = tickExpeditions(w, a);
-      if (w.league?.on) {                                      // the Sparring League plays in the background
-        const lg = tickLeague(w, a.t);
-        w = lg.w;
-        if (lg.played.length) {
-          let log = w.log;
-          for (const e of lg.played.slice(-3)) log = addLog(log, { ...a, by: null }, `Sparring: ${resultText(e)}`, "catch");
-          for (const msg of lg.ups) log = addLog(log, { ...a, by: null }, msg, "catch");
-          w = { ...w, log };
-        }
+      if (w.league) w = retireLeague(w);                       // old saves: the Sparring League became the Sparring Yard
+      if (w.buildings?.yard) {                                 // rivals visit the Sparring Yard
+        const y = tickYard(w, a.t);
+        w = y.w;
+        if (y.lines.length) { let log = w.log; for (const msg of y.lines) log = addLog(log, { ...a, by: null }, msg, "catch"); w = { ...w, log }; }
       }
       if (w.stampede && a.t - w.stampede.at > 15 * 60 * 1000) {    // a Stampede crew that never got sent home (closed tab)
         const creatures = { ...w.creatures };
@@ -996,7 +1005,6 @@ function farmRules(w0, a) {
       if (job && c.job !== job && jobCap(w, job) != null && jobCount(w, job) >= jobCap(w, job)) return w;   // full (Training Dummy / Crafting Station)
       if (c.job === job && (c.station || null) === (station || null)) return w;
       const next = { ...c, job, station, follow: job ? null : c.follow, work: 0 };
-      if (job && next.spar != null) delete next.spar;                // a job takes it off "sparring only"
       return {
         ...w, creatures: { ...w.creatures, [c.id]: next },
         log: addLog(w.log, a, job === "crafter" ? `put ${c.name} to work at the ${WORKSHOPS[station].name}` : job ? `made ${c.name} a ${JOBS[job].name}` : `gave ${c.name} the day off`, "info"),
@@ -1230,7 +1238,8 @@ function farmRules(w0, a) {
       for (const [k, n] of Object.entries(up.goods || {})) food[k] -= n;
       return {
         ...w, food, coins: Math.round((w.coins - up.cost) * 100) / 100, buildings: { ...w.buildings, [a.key]: up.level },
-        log: addLog(w.log, a, up.level === 1 ? `built the ${BUILDINGS[a.key].name}` : `upgraded the ${BUILDINGS[a.key].name} to level ${up.level}`, "catch"),
+        ...(a.key === "yard" ? { yard: { ...yardOf(w), team: yardOf(w).team?.length ? yardOf(w).team : bestTeam(w), nextAt: a.t + 3 * 60000 } } : {}),   // a first team is picked for you; the first rival comes in 3 minutes
+        log: addLog(w.log, a, up.level === 1 ? `built the ${BUILDINGS[a.key].name}${a.key === "yard" ? `. The first rival, ${rivalName(rivalFor(w))}, comes by in 3 minutes` : ""}` : `upgraded the ${BUILDINGS[a.key].name} to level ${up.level}`, "catch"),
       };
     }
 
@@ -1485,40 +1494,49 @@ function farmRules(w0, a) {
     // Star / unstar a favorite (each farmer has their own).
     case "fav": return toggleFav(w, by, a.cid, a.on);
 
-    // ── The Sparring League (league/league.js) ──
-    case "league_on": {
-      if (!by) return w;
-      const L = leagueOf(w), on = !!a.on;
-      return { ...w, league: { ...L, on, nextAt: on ? a.t + 60000 : 0 }, log: addLog(w.log, a, on ? "started the Sparring League" : "paused the Sparring League", "info") };
+    // ── The Sparring Yard (yard/yard.js) ──
+    case "yard_team": {                                     // the 4 creatures that fight the visiting rivals
+      if (!by || !w.buildings?.yard) return w;
+      const cids = [...new Set((a.cids || []).map(String))].filter(id => okForTeam(w.creatures[id])).slice(0, YARD_TEAM);
+      const Y = yardOf(w);
+      if (Y.fight) return w;                                  // not mid-fight
+      return { ...w, yard: { ...Y, team: cids }, log: addLog(w.log, a, cids.length ? `picked the Yard team: ${cids.map(id => w.creatures[id].name).join(", ")}` : "cleared the Yard team", "info") };
     }
-    case "league_save": {                                   // new team (no id) or change one you made
-      const L = leagueOf(w);
-      const cids = [...new Set((a.cids || []).map(String))].filter(id => w.creatures[id]?.owner === by).slice(0, TEAM_SIZE);
-      const name = String(a.name || "").trim().slice(0, 24);
-      const old = a.id != null ? L.teams.find(t => t.id === a.id) : null;
-      if (!by || cids.length !== TEAM_SIZE || (a.id != null && (!old || old.by !== by)) || (!old && L.teams.length >= MAX_TEAMS)) return w;
-      // a creature can only be on one team
-      if (L.teams.some(t => t.id !== old?.id && t.cids.some(id => cids.includes(id)))) return w;
-      const nextId = L.nextId || 1;
-      const team = old ? { ...old, cids, name: name || old.name } : { id: nextId, by, name: name || `Team ${nextId}`, cids, rating: START_RATING, w: 0, l: 0 };
-      const teams = old ? L.teams.map(t => (t.id === old.id ? team : t)) : [...L.teams, team];
-      let creatures = w.creatures;
-      if (old?.focus) { creatures = setFocusFlags(creatures, old.cids.filter(id => !cids.includes(id)), null); creatures = setFocusFlags(creatures, cids, old.id); }
-      return { ...w, creatures, league: { ...L, teams, nextId: old ? nextId : nextId + 1 }, log: addLog(w.log, a, `${old ? "changed" : "made"} the sparring team ${team.name}`, "info") };
+    case "yard_call": {                                     // ring the bell: the next rival comes right away
+      const Y = yardOf(w);
+      if (!by || !w.buildings?.yard || Y.fight || Y.manual || yardWhyNot(w)) return w;
+      const at = a.t + CALL_SECS * 1000;
+      if (Y.nextAt && Y.nextAt <= at && Y.nextAt > a.t) return w;
+      return { ...w, yard: { ...Y, nextAt: at, calledAt: a.t, paused: false }, log: addLog(w.log, a, `rang the bell at the Sparring Yard: here comes ${rivalName(rivalFor(w))}!`, "info") };
     }
-    case "league_del": {
-      const L = leagueOf(w), t = L.teams.find(x => x.id === a.id);
-      if (!by || !t || t.by !== by) return w;
-      return { ...w, creatures: t.focus ? setFocusFlags(w.creatures, t.cids, null) : w.creatures, league: { ...L, teams: L.teams.filter(x => x.id !== t.id) }, log: addLog(w.log, a, `broke up the sparring team ${t.name}`, "info") };
+    case "yard_pause": {
+      const Y = yardOf(w);
+      if (!by || !w.buildings?.yard) return w;
+      return { ...w, yard: { ...Y, paused: !!a.on }, log: addLog(w.log, a, a.on ? "paused the rival visits at the Sparring Yard" : "opened the Sparring Yard to rivals again", "info") };
     }
-    // Focus on sparring: the team's creatures leave their jobs and just rest and spar (or back to normal)
-    case "league_focus": {
-      const L = leagueOf(w), t = L.teams.find(x => x.id === a.id);
-      if (!by || !t || t.by !== by) return w;
-      const on = !!a.on;
-      const teams = L.teams.map(x => (x.id === t.id ? { ...x, focus: on, recharging: on && energyOf(w, t) < FULL_ENERGY } : x));   // tired when it starts: rest up to full first
-      return { ...w, creatures: setFocusFlags(w.creatures, t.cids, on ? t.id : null), league: { ...L, teams },
-        log: addLog(w.log, a, on ? `put ${t.name} on sparring only (no jobs, just rest and spar)` : `took ${t.name} off sparring only`, "info") };
+    case "yard_take": {                                     // fight the rival yourself (the Skirmish screen); a fight on the farm starts over
+      const Y = yardOf(w);
+      if (!by || !w.buildings?.yard || Y.manual) return w;
+      const rv = Y.fight ? { idx: Y.fight.rival } : rivalFor(w);
+      return { ...w, yard: { ...Y, fight: null, manual: { by, at: a.t, rival: rv.idx } }, log: addLog(w.log, a, `stepped into the ring to fight ${rivalName(Y.fight ? RIVALS[rv.idx] : rivalFor(w))}`, "info") };
+    }
+    case "yard_leave": {                                    // left the fight-it-yourself screen before it finished
+      const Y = yardOf(w);
+      if (!Y.manual) return w;
+      return { ...w, yard: { ...Y, manual: null, nextAt: a.t + 2 * 60000 } };
+    }
+    // the rival at the Yard, fought yourselves (skirmish/skirmishRoom.js, mode "rival")
+    case "yard_done": {
+      const Y = yardOf(w);
+      if (!by || !Y.manual) return w;
+      const R = RIVALS[Y.manual.rival], cur = rivalFor(w);
+      const rv = cur.idx === Y.manual.rival ? cur : { ...R, idx: Y.manual.rival, champ: false, power: R.pow || 1 };
+      const cids = [...new Set((a.cids || []).map(String))].filter(id => w.creatures[id]).slice(0, YARD_TEAM);
+      if (!cids.length) return { ...w, yard: { ...Y, manual: null, nextAt: a.t + 2 * 60000 } };
+      const out = settleYard(w, { won: !!a.won, cids, rv, tMs: a.t, manual: true });
+      let log = out.w.log;
+      for (const msg of out.lines) log = addLog(log, { ...a, by: null }, msg, "catch");
+      return { ...out.w, log };
     }
     // a Skirmish you played yourselves (skirmish/skirmishRoom.js): Fight practice for both teams
     case "skirmish_done": {
@@ -1537,16 +1555,10 @@ function farmRules(w0, a) {
       for (const id of win) pay(id, Math.round(SESSION_SECS * (a.upset ? 1.5 : 1) * arena));
       for (const id of lose) pay(id, Math.round(SESSION_SECS * 0.5 * arena));
       const who = (ids) => { const c = creatures[ids[0]]; return c ? `${c.name}'s team` : "a team"; };
-      const text = a.mode === "challenge" ? (a.won ? `beat the sparring team ${a.vsName || ""} in a Skirmish` : `lost a Skirmish to the sparring team ${a.vsName || ""}`) : `Skirmish: ${who(win)} beat ${who(lose)}`;
-      return { ...w, creatures, log: addLog(log, a, `${text}${a.upset ? " (upset!)" : ""}`.replace(/ {2,}/g, " "), "catch") };
-    }
-    case "league_now": {                                    // don't wait: play the next match right away
-      const m = pickMatch(w);
-      if (!by || !m) return w;
-      const out = playMatch(w, m[0], m[1], a.t, `now${a.r}`);
-      let log = addLog(out.w.log, { ...a, by: null }, `Sparring: ${resultText(out.entry)}`, "catch");
-      for (const msg of out.ups) log = addLog(log, { ...a, by: null }, msg, "catch");
-      return { ...out.w, log };
+      // farmer vs farmer: the Yard keeps score
+      const Y = yardOf(w), pvp = { ...(Y.pvp || {}) };
+      if (a.winner != null) pvp[String(a.winner)] = (pvp[String(a.winner)] || 0) + 1;
+      return { ...w, creatures, yard: a.winner != null ? { ...Y, pvp } : w.yard, log: addLog(log, a, `Sparring: ${who(win)} beat ${who(lose)}${a.upset ? " (upset!)" : ""}`, "catch") };
     }
     // Name a creature (owner only, any time).
     // ── Late-game coin sinks (shop.js) ──

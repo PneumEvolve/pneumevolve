@@ -6,7 +6,7 @@
 // detailed controls.
 //   creature   all its info + feed, pet, follow, job (best one starred), train
 //   workshop   what's stopping it and a button that fixes it, crafters, help, upgrade
-//   building   Training Dummy, Crafting Station, Market Stall, Hat Maker, Sanctuary
+//   building   Training Dummy, Crafting Station, Market Stall, Hat Maker, Sanctuary, Sparring Yard
 //   trough · storage · hatchery · plot
 //   patch      an empty spot: what it would be, and Build
 import React from "react";
@@ -24,6 +24,7 @@ import { TrainerRow } from "./ShopParts";
 import { HaulNote, FeedNote } from "./JobsBoard";
 import { trainerCost, trainedToday } from "./shop";
 import { Portrait, ItemIcon } from "./RanchPanel";
+import { yardOf, yardNow, rivalFor, rivalName, purseOf, goEasyOf, whyNot as yardWhyNot, bestTeam, clock, minsText, timeline, RIVALS, READY_ENERGY } from "./yard/yard";
 
 // ── little pieces ──
 const big = (on = true, extra = {}) => ({
@@ -96,13 +97,15 @@ function Crew({ world, W, myId, list, job }) {
 const STATE_WORD = { working: "working", resting: "resting", idle: "no job", starving: "hungry!", sad: "sad", hurt: "hurt", meadow: "no pen spot", nesting: "nesting", baby: "a baby", following: "following you", away: "away" };
 
 // ── the menu shell ──
-export default function FarmMenu({ target, world, W, myId, nameOf, colorOf, onClose, openRanch, openEggPick, openFarmer, seed }) {
+export default function FarmMenu({ target, world, W, myId, nameOf, colorOf, onClose, openRanch, openEggPick, openFarmer, seed, partnerId, partnerHere, startRun }) {
   if (!target) return null;
   const body = (() => {
     switch (target.kind) {
       case "creature": return <CreatureMenu c={world.creatures[target.id]} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} openRanch={openRanch} />;
       case "workshop": return <WorkshopMenu k={target.id} world={world} W={W} myId={myId} openRanch={openRanch} />;
-      case "building": return <BuildingMenu k={target.id} world={world} W={W} myId={myId} openRanch={openRanch} />;
+      case "building": return target.id === "yard" && world.buildings?.yard
+        ? <YardMenu world={world} W={W} myId={myId} nameOf={nameOf} partnerId={partnerId} partnerHere={partnerHere} startRun={startRun} openRanch={openRanch} />
+        : <BuildingMenu k={target.id} world={world} W={W} myId={myId} openRanch={openRanch} />;
       case "patch": return <PatchMenu id={target.id} world={world} W={W} />;
       case "trough": return <TroughMenu world={world} W={W} myId={myId} />;
       case "storage": return <StorageMenu world={world} W={W} myId={myId} openRanch={openRanch} />;
@@ -271,6 +274,7 @@ const BUILDING_INFO = {
   stall: { job: "hauler", what: "Haulers sell your extra goods here." },
   hatmaker: { what: "Make hats for your creatures. Each hat helps with one job." },
   sanctuary: { what: "Retired creatures live here, still eating and making goods." },
+  yard: { what: "Rival trainers drop by to fight your Yard team (4 creatures) right here. Watch, or step in and fight them yourself. Beat one and a tougher one starts visiting. You can fight each other here too." },
 };
 function BuildingMenu({ k, world, W, myId, openRanch }) {
   const B = BUILDINGS[k], lvl = world.buildings?.[k] || 0;
@@ -308,6 +312,85 @@ function BuildingMenu({ k, world, W, myId, openRanch }) {
         {k === "hatmaker" && <button onClick={() => openRanch?.("hats")} style={big(true)}>Make hats</button>}
         {k === "sanctuary" && <button onClick={() => openRanch?.("creatures")} style={big(true)}>See the guests</button>}
         {k === "stall" && <button onClick={() => openRanch?.("market")} style={small(false)}>Keep amounts & contracts</button>}
+      </div>
+    </>
+  );
+}
+
+// ── Sparring Yard ──
+function YardMenu({ world, W, myId, nameOf, partnerId, partnerHere, startRun, openRanch }) {
+  const now = W.now?.() ?? Date.now();
+  const Y = yardOf(world), st = yardNow(world, now), rv = rivalFor(world);
+  const why = yardWhyNot(world), team = (Y.team || []).map(id => world.creatures?.[id]).filter(Boolean);
+  const pName = nameOf ? String(nameOf(partnerId) || "your partner") : "your partner";
+  const P = pName[0]?.toUpperCase() + pName.slice(1);
+  const easy = goEasyOf(world);
+  const busy = st.phase === "fight" || st.phase === "manual";
+  const status = (() => {
+    if (st.phase === "coming") return { ok: true, text: `${rivalName(st.rv)} is here! The fight starts in ${clock(st.in)}.` };
+    if (st.phase === "fight") {
+      const tl = timeline(st.fight), step = tl.steps.find(x => st.since < x.t1), down = step ? step.down : tl.steps[tl.steps.length - 1]?.down || {};
+      const n = (side) => tl.units.filter(u => u.side === side && !down[u.id]).length;
+      return { ok: true, text: `Fighting ${st.rv.name} now: your team ${n("A")} – ${n("B")} theirs. Watch!` };
+    }
+    if (st.phase === "manual") return { ok: true, text: `${String(st.by) === String(myId) ? "You're" : `${P} is`} fighting ${st.rv.name}.` };
+    if (st.phase === "result") return { ok: st.last.won, text: st.last.won ? `You beat ${st.rv.name}! +${st.last.coins} coins${st.last.medals ? `, +${st.last.medals} Medals` : ""}` : `${st.rv.name} won this time.` };
+    if (Y.paused) return { ok: false, text: "Rival visits are paused." };
+    if (why) return { ok: false, text: `Not ready: ${why}.` };
+    return { ok: true, text: `${rivalName(rv)} comes by in ${minsText(st.in ?? 0)}.` };
+  })();
+  const canCall = W.canAct && !busy && st.phase !== "coming" && !why;
+  const fixTeam = why && (why.startsWith("pick") || why.includes("gone") || why.includes("Sanctuary") || why.includes("baby") || why.includes("away") || why.includes("hurt") || why.includes("tired"));
+  const fightSelf = () => { W.dispatch({ type: "yard_take" }); startRun?.("skirmish", "rival"); };
+  const score = Y.pvp || {};
+  return (
+    <>
+      <div>
+        <b style={{ fontSize: 20 }}>Sparring Yard</b>
+        <div style={{ fontSize: 13, color: C.dim }}>{BUILDING_INFO.yard.what}</div>
+      </div>
+      <Status ok={status.ok} fix={fixTeam && W.canAct ? <button data-menu-yard-best onClick={() => W.dispatch({ type: "yard_team", cids: bestTeam(world) })} style={small(true)}>Pick best 4</button> : null}>{status.text}</Status>
+
+      <Section title={rv.champ ? `Champion round ${rv.round}` : `Rival ${rv.idx + 1} of ${RIVALS.length}`}>
+        <div data-menu-rival style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div>
+            <b style={{ fontSize: 15 }}>{rivalName(rv)}</b> <span style={{ color: "#ffd65a", fontWeight: 900, fontSize: 13 }}>Fight {rv.lvl}</span>
+            <div style={{ fontSize: 12, color: C.dim }}>Beat them: {purseOf(rv)} coins{(Y.rank || 0) === rv.idx && !rv.champ ? ", Medals, and the next rival starts visiting" : ""}.{easy > 1 ? ` They'll go easy on you (+${Math.round((easy - 1) * 100)}%).` : ""}</div>
+          </div>
+          <span style={{ display: "flex", gap: 2 }}>{rv.team.map((sp, i) => <Portrait key={i} species={sp} traits={{ hue: rv.hues?.[i] || 0 }} size={34} />)}</span>
+        </div>
+        <div style={{ display: "flex", gap: 4 }} title="the rivals: gold ones are beaten">
+          {RIVALS.map((r, i) => <span key={r.key} style={{ width: 14, height: 14, borderRadius: 7, background: i < (Y.rank || 0) ? "#ffd65a" : "rgba(255,255,255,0.08)", border: i === (Y.rank || 0) ? "2px solid #ffd65a" : "1px solid rgba(255,255,255,0.2)" }} />)}
+        </div>
+      </Section>
+
+      <Section title="Your Yard team">
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {team.map(c => (
+            <div key={c.id} data-yard-member={c.id} style={{ width: 92, padding: 6, borderRadius: 12, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+              <Portrait species={c.species} traits={c.traits} size={40} />
+              <b style={{ fontSize: 12, maxWidth: 84, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</b>
+              <span style={{ fontSize: 11, color: "#ffd65a", fontWeight: 800 }}>Fight {c.skills?.fight || 1}</span>
+              <span style={{ width: "100%" }}><Bar value={c.energy ?? 100} color={(c.energy ?? 100) < READY_ENERGY ? "#ff9a6b" : "#7ee0c8"} /></span>
+            </div>
+          ))}
+          {!team.length && <div style={{ fontSize: 13, color: C.dim }}>Nobody yet.</div>}
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button data-menu-yard-best disabled={!W.canAct || st.phase === "fight"} onClick={() => W.dispatch({ type: "yard_team", cids: bestTeam(world) })} style={small(false)}>Pick the best 4</button>
+          <button onClick={() => openRanch?.("yard")} style={small(false)}>Choose the team</button>
+          <span style={{ fontSize: 11, color: C.dim, alignSelf: "center" }}>They keep their jobs. Each fight costs a bit of energy.</span>
+        </div>
+      </Section>
+
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button data-menu-yard-bell disabled={!canCall} onClick={() => W.dispatch({ type: "yard_call" })} style={big(canCall)}>Ring the bell</button>
+        <button data-menu-yard-self disabled={!W.canAct || st.phase === "manual"} onClick={fightSelf} style={big(W.canAct && st.phase !== "manual", { background: W.canAct && st.phase !== "manual" ? "#ff8a6b" : undefined })}>Fight {(st.phase === "fight" || st.phase === "coming" ? st.rv : rv).name} yourself</button>
+        {partnerHere && <button data-menu-yard-pvp disabled={!W.canAct} onClick={() => startRun?.("skirmish", "versus")} style={big(W.canAct, { background: "#7ec8ff" })}>Challenge {P}</button>}
+      </div>
+      <div style={{ fontSize: 12, color: C.dim }}>
+        Ring the bell to call the rival now. Or fight them yourself: you pick every move (any 4 creatures, or 2 each with {P}).
+        {(score[String(myId)] || score[String(partnerId)]) ? ` Farmer vs farmer: you ${score[String(myId)] || 0} – ${score[String(partnerId)] || 0} ${P}.` : ""}
       </div>
     </>
   );

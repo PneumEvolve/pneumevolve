@@ -427,9 +427,10 @@ export const INTENT_TEXT = { bonk: "Bonk", spit: "Spit", slam: "Slam everyone", 
 export const typeName = (s) => SPECIES[s]?.name || s;
 
 
-// ── Sparring: creature team vs creature team (the Sparring League) ───────────
+// ── Sparring: creature team vs creature team (the Sparring Yard) ─────────────
 // Both sides use the same smart auto plans and the same moves. Turns alternate
-// (A's first creature, B's first, A's second …). Single-target moves respect the
+// (one side's first creature, the other's first, the second …), and which side
+// goes first swaps every round. Single-target moves respect the
 // other side's Shell Up / Ice Shell / Thorn Coat (taunt). Seeded, so it can be
 // replayed exactly.
 // opts.boost: { A: 1.2 } gives that side 20% more health and attack (help for the weaker team)
@@ -440,7 +441,7 @@ export function newDuel(teamA, teamB, seed = 1, opts = {}) {
     const k = opts.boost?.[side];
     if (k && k !== 1) for (const u of L) { u.maxHp = u.hp = Math.round(u.hp * k); u.atk = Math.round(u.atk * k); }
   }
-  const d = { seed: seed >>> 0 || 1, round: 1, phase: "plan", result: null, events: [], A: a, B: b, me: a, foes: b, nextFoe: 0, mult: 1, duel: true, boost: opts.boost || null };
+  const d = { seed: seed >>> 0 || 1, seed0: (seed >>> 0) % 7919, round: 1, phase: "plan", result: null, events: [], A: a, B: b, me: a, foes: b, nextFoe: 0, mult: 1, duel: true, boost: opts.boost || null };
   duelPlans(d);
   return d;
 }
@@ -489,7 +490,9 @@ export function duelRound(d) {
   if (d.phase !== "plan") return false;
   d.events = [];
   const n = Math.max(d.A.length, d.B.length);
-  for (let i = 0; i < n; i++) for (const side of [d.A, d.B]) {
+  // who goes first swaps every round (a coin flip from the seed decides round 1), so neither side always strikes first
+  const order = (d.round + ((d.seed0 ?? 0) & 1)) % 2 === 1 ? [d.A, d.B] : [d.B, d.A];
+  for (let i = 0; i < n; i++) for (const side of order) {
     const u = side[i];
     if (u && !u.down && alive(d.A).length && alive(d.B).length) duelAct(d, u);
   }

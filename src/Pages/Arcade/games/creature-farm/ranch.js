@@ -182,6 +182,8 @@ export const BUILDINGS = {
                cost: () => 400, goods: { 1: { blanket: 3, moss: 20 } } },
   nursery:   { name: "Nursery Garden", desc: "When you make an egg, pick which of the parents' types leads: the baby looks like it, makes its goods and fights like it.", max: 1,
                cost: () => 800, goods: { 1: { brick: 6, blanket: 4, glow: 15 } } },
+  yard:      { name: "Sparring Yard", desc: "A ring above the hatcheries. Rival trainers drop by to fight your Yard team, and you can watch, or step in and fight them yourself. Farmers can fight each other here too.", max: 1,
+               cost: () => 300 },
   hatmaker:  { name: "Hat Maker", desc: "Makes hats from goods. A hat helps whoever wears it (most on its own type). See the Hats tab.", max: 1,
                cost: () => HAT_MAKER_COST },
 };
@@ -358,7 +360,6 @@ export function stateOf(c) {
   if (c.hunger < STOP_HUNGER) return "starving";
   if (c.happy < STOP_HAPPY) return "sad";
   if (c.resting) return "resting";
-  if (c.spar && !c.job) return "resting";                   // on a team that's focused on sparring: rests between matches
   if (c.nest) return "nesting";
   if (c.grow != null) return "baby";
   if (!c.job) return "idle";

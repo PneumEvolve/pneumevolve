@@ -7,6 +7,7 @@
 //   drawItemIcon  — every item (food, creature goods, workshop goods)
 // Each creature is drawn at (x, y) = the spot under its feet.
 
+import { drawYardRing } from "./yard/drawYard";
 import { SPECIES, CROPS } from "./species";
 import { drawHat } from "./hats";
 import { drawProjectArt, drawHatMakerArt, drawStationArt, drawSanctuaryArt } from "./buildingsArt";
@@ -519,6 +520,7 @@ export function drawMap(ctx, world, now, t, view = null) {
   if (world.buildings?.station && MAP.station) B("station", MAP.station.x, MAP.station.y, (c2) => drawStationArt(c2, MAP.station.x, MAP.station.y, t));
   if (world.buildings?.sanctuary && MAP.sanctuary) B("sanctuary", MAP.sanctuary.x, MAP.sanctuary.y, (c2) => drawSanctuaryArt(c2, MAP.sanctuary.x, MAP.sanctuary.y, t, 0));   // its guests are drawn by CreatureFarm
   for (const id of world.projects?.done || []) { const at = MAP.projects?.[id]; if (at) B(`project-${id}`, at.x, at.y, (c2) => drawProject(c2, id, at.x, at.y, t)); }
+  if (world.buildings?.yard && MAP.yard) { const Y = MAP.yard; B("yard", Y.x, Y.y, (c2) => drawYardRing(c2, world, t), [-Y.w / 2 - 40, -Y.h / 2 - 34, Y.w + 100, Y.h + 50]); }
   if (world.buildings?.dummy && MAP.dummy) {
     const busy = Object.values(world.creatures || {}).some(c => c.job === "defender" && c.housed && !c.away && !c.resting);
     B(`dummy-${busy ? 1 : 0}`, MAP.dummy.x, MAP.dummy.y, (c2) => drawDummy(c2, MAP.dummy.x, MAP.dummy.y, t, busy, world.buildings.dummy));
@@ -537,7 +539,7 @@ export function drawMap(ctx, world, now, t, view = null) {
   drawButterflies(ctx, WW, t);
 }
 // Empty spots for workshops and buildings you haven't built yet (walk up to buy them).
-const PATCH_BUILDINGS = ["dummy", "station", "stall", "hatmaker", "sanctuary"];
+const PATCH_BUILDINGS = ["dummy", "station", "stall", "hatmaker", "sanctuary", "yard"];
 export function emptySpots(world) {
   const out = [];
   for (const [k, pos] of Object.entries(MAP.workshops || {})) {
@@ -549,7 +551,8 @@ export function emptySpots(world) {
     const pos = MAP[k];
     if (!pos || world.buildings?.[k]) continue;
     const up = nextUpgrade(world, k);
-    if (up) out.push({ id: `b:${k}`, x: pos.x, y: pos.y - 6, w: 74, h: 50, name: BUILDINGS[k].name, cost: up.cost });
+    if (up) out.push(k === "yard" ? { id: "b:yard", x: pos.x, y: pos.y, w: pos.w, h: pos.h, name: BUILDINGS[k].name, cost: up.cost }
+      : { id: `b:${k}`, x: pos.x, y: pos.y - 6, w: 74, h: 50, name: BUILDINGS[k].name, cost: up.cost });
   }
   const n = (world.hatcheries || []).length, hp = MAP.hatcheries?.[n];
   if (hp && n < HATCHERY_MAX) out.push({ id: "hatchery", x: hp.x, y: hp.y, w: 70, h: 48, name: `Hatchery ${n + 1}`, cost: hatcheryCost(n).coins });

@@ -3,7 +3,7 @@
 // "Moves to bring": for each creature on your team, pick 2 of its first 3 moves
 // (the 3rd opens at Fight 5). Its 4th move is its super (Fight 8): it charges up
 // during a battle and can be used once. Saved on the creature (farm action
-// set_loadout), so Story, Skirmish and the Sparring League all use it.
+// set_loadout), so the Story and the Sparring Yard both use it.
 import React from "react";
 import { C } from "../../../ui";
 import { btn, Pic } from "../minis/MiniShell";

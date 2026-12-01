@@ -29,7 +29,8 @@ import { goodsRates, talentBoost, TALENTS } from "./eggs";
 import { RARITY_INFO, HATCHERY_MAX, hatcheryCost, eggPreview, typeLabel, typeDetail, typeCounts, typesOf, GROW_SECS, growRate, canAfford, hatcherySpeed, hatcheryUpgrade, roomForBaby } from "./eggs";
 import { plotCost, PLOT_COUNT } from "./farmWorld";
 import ExpeditionsTab from "./expeditions/ExpeditionsTab";
-import LeagueTab from "./league/LeagueTab";
+import { yardNow, yardOf, rivalName, clock as yclock } from "./yard/yard";
+import YardTab from "./yard/YardTab";
 import { LooksTab, TrainerRow, TownTab } from "./ShopParts";
 import HatsTab, { HatRow } from "./HatsTab";
 import ProjectsTab from "./ProjectsTab";
@@ -49,8 +50,8 @@ export const MANAGER_PANEL_W = "min(100%, max(58%, 560px))";
 
 // 10 tabs (Forecast lives at the bottom of Overview, Storage at the top of Market,
 // and the Sticker Book has its own button on the farm screen).
-const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["jobs", "Jobs"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["league", "Sparring"], ["town", "Town"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
-const TAB_MOVED = { forecast: "overview", storage: "market" };
+const TABS = [["overview", "Overview"], ["creatures", "Creatures"], ["jobs", "Jobs"], ["hatchery", "Hatchery"], ["projects", "Projects"], ["workshops", "Workshops"], ["hats", "Hats"], ["expeditions", "Expeditions"], ["yard", "Sparring Yard"], ["town", "Town"], ["market", "Market & Storage"], ["buildings", "Buildings"]];
+const TAB_MOVED = { forecast: "overview", storage: "market", league: "yard" };
 
 export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "drawer", tab: tab0 = "overview", onClose, onSwitchMode, onFollow, reportKey, onWatchExpedition, onOpenBook }) {
   const [tab, setTab0] = useState(TAB_MOVED[tab0] || tab0);
@@ -97,7 +98,7 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         {tab === "jobs" && <JobsBoard world={world} W={W} myId={myId} ui={{ Card, Portrait, ItemIcon }} />}
         {tab === "expeditions" && <ExpeditionsTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} onWatch={onWatchExpedition} ui={{ Card, Portrait, ItemIcon, EggIcon, clock }} />}
         {tab === "town" && <TownTab world={world} W={W} ui={{ Card }} />}
-        {tab === "league" && <LeagueTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} ui={{ Card, Portrait }} />}
+        {tab === "yard" && <YardTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} ui={{ Card, Portrait }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}
         {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} />}
         {tab === "market" && <>
@@ -119,6 +120,13 @@ export function alertsFor(w, now = Date.now()) {
   const starving = by("starving"), sad = by("sad"), idle = by("idle");
   const inTrough = STORE_ITEMS.reduce((n, k) => n + (w.trough?.[k] || 0), 0);
   const feeders = cs.filter(c => c.job === "feeder" && stateOf(c) === "working").length;
+  // the Sparring Yard: a rival's on the way (go watch), or the team can't fight
+  if (w.buildings?.yard) {
+    const ys = yardNow(w, now);
+    if (ys.phase === "coming") out.push({ level: "warn", text: `${rivalName(ys.rv)} is at the Sparring Yard! Fight in ${yclock(ys.in)}: go watch (the ring above the hatcheries)`, tab: "yard" });
+    else if (ys.phase === "fight") out.push({ level: "info", text: `Your Yard team is fighting ${ys.rv.name} right now: go watch!`, tab: "yard" });
+    else if (ys.phase === "idle" && ys.why && !yardOf(w).paused && /pick|gone|Sanctuary|baby/.test(ys.why)) out.push({ level: "info", text: `Sparring Yard: ${ys.why}`, tab: "yard" });
+  }
   if (starving.length) out.push({ level: "bad", text: `${names(starving)} ${starving.length > 1 ? "are" : "is"} too hungry to work`, tab: "storage" });
   if (sad.length) out.push({ level: "bad", text: `${names(sad)} ${sad.length > 1 ? "are" : "is"} too sad to work — a Groomer or some petting would help`, tab: "creatures" });
   if (inTrough === 0 && cs.length) out.push({ level: feeders ? "warn" : "bad", text: feeders ? "The trough is empty — your Feeder needs food in storage" : "The trough is empty — fill it or make someone a Feeder", tab: "storage" });
