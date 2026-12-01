@@ -20,7 +20,9 @@ export function fieldCover(world) {
   const hands = Object.values(world.creatures || {}).filter(c => c.job === "farmhand");
   const can = hands.reduce((n, c) => n + plotsPerFarmhand(c), 0);
   const resting = hands.filter(c => stateOf(c) !== "working").length;
-  return { plots, can, hands: hands.length, resting, short: Math.max(0, plots - can), spare: Math.max(0, can - plots) };
+  const canNow = hands.filter(c => stateOf(c) === "working").reduce((n, c) => n + plotsPerFarmhand(c), 0);
+  // short: not enough even when everyone works · waiting: plots with nobody tending them right now
+  return { plots, can, hands: hands.length, resting, short: Math.max(0, plots - can), spare: Math.max(0, can - plots), waiting: Math.max(0, plots - canNow) };
 }
 
 const btn = (on, extra = {}) => ({

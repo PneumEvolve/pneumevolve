@@ -14,7 +14,7 @@
 // No emojis: icons are drawn in code.
 
 import FavStar from "./FavStar";
-import JobsBoard from "./JobsBoard";
+import JobsBoard, { fieldCover } from "./JobsBoard";
 import { MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { favsOf, favFirst } from "./favorites";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -130,6 +130,13 @@ export function alertsFor(w, now = Date.now()) {
     const ww = workshopWait(w, key);
     if (crafters.length && ww) out.push({ level: ww.why === "hauler" ? "bad" : "warn", text: `The ${ws.name} is ${waitText(ww, ws.name)}`, tab: ww.why === "hauler" ? "jobs" : "workshops" });
     else if (!crafters.length) out.push({ level: "info", text: `Nobody works at the ${ws.name}`, tab: "workshops" });
+  }
+  // the field right now: plots with no Farmhand, Farmhands resting, or room for more land
+  {
+    const fc = fieldCover(w);
+    if (fc.plots && fc.short > 0) out.push({ level: fc.short >= 3 ? "bad" : "warn", text: `${fc.short} of your ${fc.plots} plots ${fc.short === 1 ? "has" : "have"} no Farmhand: add one, or swap in one with more Farm skill`, tab: "jobs" });
+    else if (fc.plots && fc.waiting > 0) out.push({ level: "info", text: `${fc.waiting} plot${fc.waiting === 1 ? " is" : "s are"} waiting right now: ${fc.resting} Farmhand${fc.resting === 1 ? " is" : "s are"} resting or busy (you have enough when everyone's working)`, tab: "jobs" });
+    if (fc.hands && fc.spare >= 2) out.push({ level: "info", text: `Your Farmhands could look after ${fc.spare} more plots: buy more land (walk to the plot for sale)`, tab: "jobs" });
   }
   // storage: anything over the limit waits for a Hauler (to the stall); past 2× it's lost
   const over = ITEM_KEYS.filter(k => overflowOf(w, k) > 0), losing = over.filter(k => (w.food?.[k] || 0) >= holdFor(w, k) - 0.5);
@@ -837,8 +844,17 @@ function Forecast({ world, now, setTab }) {
       verdict.push({ text: `The ${WORKSHOPS[k].name} will sit waiting ${Math.round((wt / (b + wt)) * 100)}% of the time${miss.length ? ` for ${miss.join(" and ")}` : ""}: supply can't keep up with your Crafters.`, tab: "workshops" });
     }
   }
+  // the field: plots with nobody to tend them (on average over the forecast)
+  if (rep.fieldSecs > 0 && rep.foodPlots > 0) {
+    const short = rep.untendedShort / rep.fieldSecs, rest = rep.untendedRest / rep.fieldSecs, total = short + rest;
+    if (total >= 0.5) {
+      const why = [short >= 0.5 && `${Math.round(short)} because you need more Farmhands (or ones with more Farm skill)`, rest >= 0.5 && `${Math.round(rest)} because Farmhands are resting or too hungry or sad to work`].filter(Boolean).join(", and ");
+      verdict.push({ bad: short >= 1, text: `About ${Math.round(total)} of your ${rep.foodPlots} plots will go untended on average: ${why}.`, tab: "jobs" });
+    }
+    if (rep.handRoom >= 2) verdict.push({ text: `Your Farmhands could look after ${rep.handRoom} more plots: there's room to buy more land.`, tab: "jobs" });
+  }
   const wastedAny = Object.values(rep.wasted).some(v => v >= 1);
-  if (wastedAny) verdict.push({ text: `Some goods will hit the storage limit and be lost${world.buildings?.stall ? "" : ": the Market Stall would sell them instead"}.`, tab: world.buildings?.stall ? "buildings" : "buildings" });
+  if (wastedAny) verdict.push({ text: `Some goods will pile up past 2× the storage limit and be lost: ${world.buildings?.stall ? "your Haulers can't sell them fast enough (add a Hauler)" : "build the Market Stall so Haulers can sell the extra"}.`, tab: world.buildings?.stall ? "jobs" : "buildings" });
   if (!verdict.length) verdict.push({ good: true, text: "Everything keeps running smoothly for this long." });
 
   return (
