@@ -49,6 +49,16 @@ export const HAPPY_CONTENT = 100 / (8 * H); // fed + rested creatures slowly che
 export const EAT_BELOW = 55;                // creatures eat on their own when hunger drops below this
 export const MEAL = 35, LOVED_MEAL = 45;
 export const STOP_HUNGER = 10, STOP_HAPPY = 20, TIRED = 15, RESTED = 80;
+// Everyone tires and recharges at the same speed, so without this the whole farm
+// would rest at the same moment (and stay in step). Each creature gets tired at
+// its own point (TIRED ±5), and every nap ends at a different point (RESTED ±15,
+// different each time), so the farm's naps spread out within a few hours.
+const restJ = new Map();
+export function restJitter(id) {
+  let v = restJ.get(id);
+  if (v == null) { let h = 2166136261; const s = String(id); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } v = ((h >>> 0) % 2001) / 100 - 10; restJ.set(id, v); }
+  return v;
+}
 
 export const PRODUCE_SECS = 30 * 60;        // a happy creature makes 1 of its item every 30 min
 export const PRODUCE_HAPPY = 50;            // ...but only while happiness is at least this
@@ -541,8 +551,8 @@ export function stepRanch(w, dt, tMs, rep) {
     if (working) c.energy = Math.max(0, c.energy - ENERGY_WORK * dt * (pw.energy || 1));
     else c.energy = Math.min(100, c.energy + ENERGY_REST * dt * bedsBoost(w) * (st === "resting" || st === "hurt" ? 1 : 0.5));
     if (c.hurt > 0) { c.hurt = Math.max(0, c.hurt - dt * healRate(c, meadow, healBoost)); if (!c.hurt) { delete c.hurt; w._news = rep ? w._news : [...(w._news || []), `${c.name} is all better.`]; } }
-    if (c.resting && c.energy >= RESTED) c.resting = false;
-    if (!c.resting && c.energy < TIRED && c.job) c.resting = true;
+    if (c.resting && c.energy >= (c.restTo ?? RESTED)) { c.resting = false; delete c.restTo; }
+    if (!c.resting && c.energy < TIRED + restJitter(c.id) / 2 && c.job) { c.resting = true; c.restN = (c.restN || 0) + 1; c.restTo = RESTED + restJitter(`${c.id}:${c.restN}`) * 1.5; }
 
     let dh = -HAPPY_DECAY * (pw.happy || 1) * (hasPerk(w, c.owner, "kindheart") ? 0.8 : 1) * (well ? 0.9 : 1) * fountain;   // Kind Heart perk, the Old Well, the Town's Fountain
     if (c.hunger < 25) dh -= HAPPY_STARVING * (pw.happy || 1);

@@ -23,7 +23,7 @@ import { addXp, pickPerk, hasPerk, XP_FOR, GAMES, BEFRIEND_XP, PERK_EVERY, PERKS
 import { HATS, hatOf, hatsMade, planHatAll } from "./hats";
 import { toggleFav } from "./favorites";
 import { runMinutes, addRunLoot } from "./runLoot";
-import { movesFor } from "./wilds/wildsSim";
+import { movePool } from "./wilds/wildsSim";
 import { townBonus, cropHeadStart, townCost, townLevel, TOWN, lookChange, trainerCost, trainedToday, TRAINER_SECS, TRAIN_SKILLS, canTrainSkill, planTrainAll } from "./shop";
 import { tickYard, settle as settleYard, yardOf, rivalFor, rivalName, whyNot as yardWhyNot, okForTeam, YARD_TEAM, CALL_SECS, SESSION_SECS, RIVALS, bestTeam } from "./yard/yard";
 import { chapterOf, findBattle, REPLAY_SHARE } from "./story/story";
@@ -554,7 +554,9 @@ function farmRules(w0, a) {
         for (const [k, n] of Object.entries(w.wilds.rations || {})) food[k] = (food[k] || 0) + n;
         return farmReducer({ ...w, creatures, food, wilds: null, log: addLog(w.log, a, "The Wilds squad wandered home on their own", "day") }, a);
       }
-      const live = real <= 5;
+      // a tab in the background only ticks about once a minute (the browser slows it down):
+      // that still counts as playing, not "came back after a while" (no log line every minute, visitors stay)
+      const live = real <= 90;
       const dt = real;
       const rng = rngFrom(a.r);
       let { day, dayTime, nextId, log } = w;
@@ -1517,8 +1519,8 @@ function farmRules(w0, a) {
     case "yard_take": {                                     // fight the rival yourself (the Skirmish screen); a fight on the farm starts over
       const Y = yardOf(w);
       if (!by || !w.buildings?.yard || Y.manual) return w;
-      const rv = Y.fight ? { idx: Y.fight.rival } : rivalFor(w);
-      return { ...w, yard: { ...Y, fight: null, manual: { by, at: a.t, rival: rv.idx } }, log: addLog(w.log, a, `stepped into the ring to fight ${rivalName(Y.fight ? RIVALS[rv.idx] : rivalFor(w))}`, "info") };
+      const rv = Y.fight ? { ...RIVALS[Y.fight.rival], idx: Y.fight.rival, rematch: !!Y.fight.rematch } : rivalFor(w);
+      return { ...w, yard: { ...Y, fight: null, manual: { by, at: a.t, rival: rv.idx, rematch: !!rv.rematch } }, log: addLog(w.log, a, `stepped into the ring to fight ${rivalName(rv)}`, "info") };
     }
     case "yard_leave": {                                    // left the fight-it-yourself screen before it finished
       const Y = yardOf(w);
@@ -1530,7 +1532,7 @@ function farmRules(w0, a) {
       const Y = yardOf(w);
       if (!by || !Y.manual) return w;
       const R = RIVALS[Y.manual.rival], cur = rivalFor(w);
-      const rv = cur.idx === Y.manual.rival ? cur : { ...R, idx: Y.manual.rival, champ: false, power: R.pow || 1 };
+      const rv = cur.idx === Y.manual.rival && !!cur.rematch === !!Y.manual.rematch ? cur : { ...R, idx: Y.manual.rival, champ: false, rematch: !!Y.manual.rematch, power: R.pow || 1 };
       const cids = [...new Set((a.cids || []).map(String))].filter(id => w.creatures[id]).slice(0, YARD_TEAM);
       if (!cids.length) return { ...w, yard: { ...Y, manual: null, nextAt: a.t + 2 * 60000 } };
       const out = settleYard(w, { won: !!a.won, cids, rv, tMs: a.t, manual: true });
@@ -1611,12 +1613,12 @@ function farmRules(w0, a) {
       }
       return { ...w, coins: Math.round((w.coins - total) * 100) / 100, creatures, log: addLog(log, a, `hired trainers for ${plan.length} creature${plan.length === 1 ? "" : "s"} (${total} coins)`, "info") };
     }
-    // the 2 moves a creature brings to battles (Story, Skirmish, Sparring), from its first 3
+    // the 2 moves a creature brings to every battle, from the ones its genes allow (wildsSim.movePool)
     case "set_loadout": {
       const c = w.creatures[a.cid];
       if (!by || !c || c.owner !== by) return w;
-      const first3 = movesFor(c).slice(0, 3).map(m => m.k);
-      const moves = [...new Set((a.moves || []).map(String))].filter(k => first3.includes(k)).slice(0, 2);
+      const pool = movePool(c).map(m => m.k);
+      const moves = [...new Set((a.moves || []).map(String))].filter(k => pool.includes(k)).slice(0, 2);
       return { ...w, creatures: { ...w.creatures, [c.id]: { ...c, loadout: moves } } };
     }
     case "rename": {

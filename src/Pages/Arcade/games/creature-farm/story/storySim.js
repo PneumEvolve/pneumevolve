@@ -19,7 +19,7 @@
 //
 // Pure functions on plain objects (the co-op room keeps the state on the host).
 
-import { movesFor } from "../wilds/wildsSim";
+import { movePool, pickedMoves, superOf, isPure, PURE_POWER } from "../wilds/wildsSim";
 import { ROLES } from "../wilds/wildsSim";
 import { SPECIES } from "../species";
 
@@ -69,15 +69,11 @@ export const SMOVES = {
 };
 // a super charges this much each round, and a bit more each time its creature is hit
 export const SUPER_ROUND = 30, SUPER_HIT = 8;
-// The moves a creature brings: Attack + 2 picked from its first 3 (c.loadout, or the
-// first 2 open ones) + its 4th move as a super, once it's open.
+// The moves a creature brings: Attack + the 2 you picked from what its genes allow
+// (wildsSim.movePool; the same picks in every battle) + its super once it's open.
 export function loadoutOf(c) {
-  const mv = movesFor(c);
-  const open3 = mv.slice(0, 3).filter(m => m.open && SMOVES[m.k] && !SMOVES[m.k].super).map(m => m.k);
-  const pick = (Array.isArray(c.loadout) ? c.loadout : []).filter(k => open3.includes(k)).slice(0, 2);
-  for (const k of open3) if (pick.length < 2 && !pick.includes(k)) pick.push(k);
-  const sup = mv[3]?.open && SMOVES[mv[3].k] ? mv[3].k : null;
-  return { picks: pick, sup, choices: mv.slice(0, 3), supInfo: mv[3] || null };
+  const sup = superOf(c);
+  return { picks: pickedMoves(c).map(m => m.k).filter(k => SMOVES[k]), sup: sup.open && SMOVES[sup.k] ? sup.k : null, choices: movePool(c), supInfo: sup };
 }
 const ZAPS = new Set(["chain", "static"]);
 
@@ -93,7 +89,7 @@ export function storyUnit(c, slot, i, autoOff = []) {
     hp, maxHp: hp, atk: Math.round((R.dmg * 1.2 + 5) * lvl), armor: R.armor || 0, fight: f,
     moves: ["attack", ...specials].map(k => ({ k, t: 0, auto: !autoOff.includes(k) })),
     sup: L.sup ? { k: L.sup, charge: 0, used: false, auto: !autoOff.includes(L.sup) } : null,
-    st: {}, plan: null, manual: false, down: false,
+    st: {}, plan: null, manual: false, down: false, pure: isPure(c),
   };
 }
 
@@ -284,7 +280,8 @@ function useMove(b, u) {
   b.events.push({ k: "act", id: u.id, move: k, target: SMOVES[k].target === "foe" ? target?.id : null, super: isSuper || undefined });
   if (isSuper) b.events.push({ k: "combo", id: u.id, text: `${SMOVES[k].name}!` });
   // a 4th move that isn't a real super (some mixes) hits twice as hard when used as one
-  const P = power(u) * (isSuper && !SMOVES[k].super ? 2 : 1);
+  const pp = isSuper && u.pure ? PURE_POWER : 1;                         // Pure Power: a purebred's super hits harder
+  const P = power(u) * (isSuper && !SMOVES[k].super ? 2 : 1) * pp;
   const zap = (g, mult) => {
     const tags = [];
     let x = mult;
@@ -352,8 +349,8 @@ function useMove(b, u) {
     case "blizzard": for (const g of foes) { hurt(b, u, g, P * 1.3); if (!g.down) { stun(b, g); g.st.weak = 3; refreshIntent(b, g); } } break;
     case "storm": for (let i = 0; i < 6; i++) { const live = alive(b.foes); if (!live.length) break; const g = live[Math.floor(rnd(b) * live.length) % live.length]; zap(g, 0.9); if (!g.down) stun(b, g); } break;
     case "tide":
-      for (const a of b.me) if (a.down) { a.down = false; a.hp = Math.round(a.maxHp * 0.4); a.st = {}; b.events.push({ k: "revive", id: a.id, hp: a.hp }); }
-      for (const a of alive(b.me)) heal(b, a, a.maxHp * 0.35);
+      for (const a of b.me) if (a.down) { a.down = false; a.hp = Math.round(a.maxHp * Math.min(1, 0.4 * pp)); a.st = {}; b.events.push({ k: "revive", id: a.id, hp: a.hp }); }
+      for (const a of alive(b.me)) heal(b, a, a.maxHp * 0.35 * pp);
       break;
     default: break;
   }

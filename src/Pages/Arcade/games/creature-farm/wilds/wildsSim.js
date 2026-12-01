@@ -105,21 +105,49 @@ export const TYPE_MOVES = {
   zapling: ["chain", "static", "overcharge", "storm"],
   snowpuff: ["iceshell", "snowmelt", "chill", "blizzard"],
 };
-// Move slots open at these Fight levels.
+// A creature's moves. Its genes decide what it can pick from: for each of its
+// types, 1 gene = that type's 1st move, 2 genes = its 1st and 2nd, 3 or 4 genes =
+// its first 3. It brings 2 of those to every battle (the Story, the Sparring Yard,
+// the Wilds, expeditions), picked by you (c.loadout) or, until you pick, the first
+// ones taking turns between its types. Its 4th move is always its lead type's super
+// (the type with the most genes; its species wins a tie), and a purebred's super
+// hits 50% harder: Pure Power. A type's 1st move opens at Fight 1, 2nd at Fight 3,
+// 3rd at Fight 5; the super at Fight 8.
+export const MOVE_UNLOCK = [1, 3, 5], SUPER_UNLOCK = 8;
 export const SLOT_UNLOCK = [1, 3, 5, 8];
-// A creature's 4 move slots, filled from its genes: a purebred gets all 4 of its
-// type's moves; Mossling ×2 · Emberpup ×2 gets the first 2 of each (taking turns,
-// so a hybrid gets both types' first moves early). [{ k, type, unlock, open }]
-export function movesFor(c) {
+export const PURE_POWER = 1.5;
+export const SUPER_MOVES = new Set(Object.values(TYPE_MOVES).map(m => m[3]));
+export const isPure = (c) => { const g = Array.isArray(c?.genes) && c.genes.length === 4 ? c.genes : null; return !g || g.every(x => x === g[0]); };
+function typesOf(c) {
   const genes = Array.isArray(c.genes) && c.genes.length === 4 ? c.genes : [c.species, c.species, c.species, c.species];
   const counts = {};
   for (const g of genes) counts[g] = (counts[g] || 0) + 1;
-  const types = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || (a === c.species ? -1 : b === c.species ? 1 : 0));
-  const order = [];
-  for (let r = 0; r < 4; r++) for (const t of types) if (counts[t] > r && TYPE_MOVES[t]) order.push({ k: TYPE_MOVES[t][r], type: t });
-  const lvl = c.skills?.fight || 1;
-  return order.slice(0, 4).map((m, i) => ({ ...m, unlock: SLOT_UNLOCK[i], open: lvl >= SLOT_UNLOCK[i] }));
+  const types = Object.keys(counts).filter(t => TYPE_MOVES[t]).sort((a, b) => counts[b] - counts[a] || (a === c.species ? -1 : b === c.species ? 1 : 0));
+  return { types: types.length ? types : [c.species], counts };
 }
+// Everything it can pick from, grouped by type (most genes first). [{ k, type, rank, unlock, open }]
+export function movePool(c) {
+  const { types, counts } = typesOf(c), lvl = c.skills?.fight || 1, out = [];
+  for (const t of types) for (let r = 0; r < Math.min(3, counts[t] || 4); r++) out.push({ k: TYPE_MOVES[t][r], type: t, rank: r, unlock: MOVE_UNLOCK[r], open: lvl >= MOVE_UNLOCK[r] });
+  return out;
+}
+// Its super: always the lead type's 4th move.
+export function superOf(c) {
+  const t = typesOf(c).types[0];
+  return { k: TYPE_MOVES[t][3], type: t, unlock: SUPER_UNLOCK, open: (c.skills?.fight || 1) >= SUPER_UNLOCK, super: true, pure: isPure(c) };
+}
+// The 2 it brings: your picks (open ones), then the first open ones taking turns between types.
+export function pickedMoves(c) {
+  const pool = movePool(c).filter(m => m.open);
+  const picks = (Array.isArray(c.loadout) ? c.loadout : []).map(k => pool.find(m => m.k === k)).filter(Boolean).slice(0, 2);
+  const byTurns = [...pool].sort((a, b) => a.rank - b.rank || 0);
+  for (const m of byTurns) if (picks.length < 2 && !picks.includes(m)) picks.push(m);
+  return picks;
+}
+// What it brings to a battle: its 2 picks + its super (open: false until Fight 8).
+export function movesFor(c) { return [...pickedMoves(c), superOf(c)]; }
+// Every move it knows (for "Find by move"): its whole pool + its super, open ones.
+export const knownMoves = (c) => [...movePool(c), superOf(c)].filter(m => m.open);
 const PERSONALITY = {
   bold: { dmg: 1.1, spd: 1.1 }, shy: { range: 1.15 }, grumpy: { hp: 1.15 }, playful: { cd: 0.92 },
   sleepy: { hp: 1.1, cd: 1.08 }, greedy: { luck: 1.1 },
@@ -221,7 +249,7 @@ export function makeUnit(st, c, slot) {
   return {
     id: `u${st.nextId++}`, cid: c.id, slot, side: 0, name: c.name, species: c.species,
     hue: c.traits?.hue ?? SPECIES[c.species]?.hue ?? 0, size: c.traits?.size || 1, rare: !!c.traits?.rare, personality: c.traits?.personality,
-    lvl, role: R.role, ab: R.ab, abs: movesFor(c).filter(m => m.open).map(m => ({ k: m.k, t: 0, auto: true })), healer: !!R.healer, regen: (R.regen || 0) + hatBonus(c, "regen"),
+    lvl, role: R.role, ab: R.ab, abs: movesFor(c).filter(m => m.open).map(m => ({ k: m.k, t: 0, auto: true })), pure: isPure(c), healer: !!R.healer, regen: (R.regen || 0) + hatBonus(c, "regen"),
     hat: hatOf(c), abCd: hatBonus(c, "abCd"),
     maxHp, hp: maxHp,                                        // everyone sets off at full health
     dmg: R.dmg * (1 + 0.1 * (lvl - 1)) * (P.dmg || 1) * gold * (1 + hatBonus(c, "dmg") + (R.healer ? hatBonus(c, "heal") : 0)),
@@ -529,7 +557,8 @@ export function cast(st, u, n = 0) {
   if (!u || !slot || u.ko || slot.t > 0 || st.phase !== "fight" || st.wait > 0) return false;
   const ab = slot.k;
   const foes = living(st.enemies), allies = living(st.squad);
-  const power = u.dmg / (ROLES[u.species]?.dmg || 10) * dmgMul(st, u);        // scales with level/personality/blessings
+  const pp = u.pure && SUPER_MOVES.has(ab) ? PURE_POWER : 1;                   // Pure Power: a purebred's super hits harder
+  const power = u.dmg / (ROLES[u.species]?.dmg || 10) * dmgMul(st, u) * pp;   // scales with level/personality/blessings
   const tgt = (u.order?.type === "attack" && st.enemies.find(e => e.id === u.order.target && e.hp > 0)) || nearest(u, foes);
   const AB = ABILITIES[ab];
   if (ab === "shell") {
@@ -633,8 +662,8 @@ export function cast(st, u, n = 0) {
     fx(st, { k: "ring", x: ARENA.W / 2, y: ARENA.H / 2, r: 420, col: "#7fd4ff" });
   } else if (ab === "tide") {
     const down = st.squad.find(a => a.ko);
-    if (down) { down.ko = false; down.hp = Math.round(down.maxHp * 0.4); fx(st, { k: "heal", x: down.x, y: down.y - 34, n: down.hp }); }
-    else for (const a of allies) heal(st, a, a.maxHp * 0.35);
+    if (down) { down.ko = false; down.hp = Math.round(down.maxHp * 0.4 * pp); fx(st, { k: "heal", x: down.x, y: down.y - 34, n: down.hp }); }
+    else for (const a of allies) heal(st, a, a.maxHp * 0.35 * pp);
     fx(st, { k: "ring", x: u.x, y: u.y, r: 300, col: "#4ab0ff" });
   } else if (ab === "volley") {
     if (!foes.length) return false;

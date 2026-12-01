@@ -6,16 +6,16 @@
 // clear. Use with withMove(list, move).
 import React, { useState } from "react";
 import { C } from "../../../ui";
-import { movesFor, ABILITIES, TYPE_MOVES } from "../wilds/wildsSim";
+import { knownMoves, ABILITIES, TYPE_MOVES } from "../wilds/wildsSim";
 
-export const hasMove = (c, k) => movesFor(c).some(m => m.k === k && m.open);
+export const hasMove = (c, k) => knownMoves(c).some(m => m.k === k);
 export const withMove = (list, k) => (k ? list.filter(c => hasMove(c, k)) : list);
 const RANK = Object.fromEntries(Object.values(TYPE_MOVES).flatMap(ms => ms.map((k, i) => [k, i])));
 
 export default function MoveFilter({ list, move, onChange, compact = false }) {
   const [open, setOpen] = useState(!!move);
   const counts = {};
-  for (const c of list) for (const m of movesFor(c)) if (m.open) counts[m.k] = (counts[m.k] || 0) + 1;
+  for (const c of list) for (const m of knownMoves(c)) counts[m.k] = (counts[m.k] || 0) + 1;
   const keys = Object.keys(counts).filter(k => ABILITIES[k]).sort((a, b) => (RANK[a] ?? 9) - (RANK[b] ?? 9) || (ABILITIES[a].name).localeCompare(ABILITIES[b].name));
   if (!keys.length) return null;
   const chip = (on) => ({

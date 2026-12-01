@@ -38,7 +38,7 @@ export function rivalHere(world) {
   const m = yardOf(world).manual;
   if (!m) return null;
   const cur = rivalFor(world);
-  return cur.idx === m.rival ? cur : { ...RIVALS[m.rival], idx: m.rival, champ: false, power: RIVALS[m.rival].pow || 1 };
+  return cur.idx === m.rival && !!cur.rematch === !!m.rematch ? cur : { ...RIVALS[m.rival], idx: m.rival, champ: false, rematch: !!m.rematch, power: RIVALS[m.rival].pow || 1 };
 }
 
 // ctx: { world, users: [hostId, partnerId], partnerHere, save(action) }

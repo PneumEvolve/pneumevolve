@@ -351,11 +351,11 @@ function YardMenu({ world, W, myId, nameOf, partnerId, partnerHere, startRun, op
       </div>
       <Status ok={status.ok} fix={fixTeam && W.canAct ? <button data-menu-yard-best onClick={() => W.dispatch({ type: "yard_team", cids: bestTeam(world) })} style={small(true)}>Pick best 4</button> : null}>{status.text}</Status>
 
-      <Section title={rv.champ ? `Champion round ${rv.round}` : `Rival ${rv.idx + 1} of ${RIVALS.length}`}>
+      <Section title={rv.rematch ? "Rematch: you lost 3 in a row, so an easier rival is coming" : rv.champ ? `Champion round ${rv.round}` : `Rival ${rv.idx + 1} of ${RIVALS.length}`}>
         <div data-menu-rival style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div>
             <b style={{ fontSize: 15 }}>{rivalName(rv)}</b> <span style={{ color: "#ffd65a", fontWeight: 900, fontSize: 13 }}>Fight {rv.lvl}</span>
-            <div style={{ fontSize: 12, color: C.dim }}>Beat them: {purseOf(rv)} coins{(Y.rank || 0) === rv.idx && !rv.champ ? ", Medals, and the next rival starts visiting" : ""}.{easy > 1 ? ` They'll go easy on you (+${Math.round((easy - 1) * 100)}%).` : ""}</div>
+            <div style={{ fontSize: 12, color: C.dim }}>Beat them: {purseOf(rv)} coins{rv.rematch ? ", and the real rival comes back" : (Y.rank || 0) === rv.idx && !rv.champ ? ", Medals, and the next rival starts visiting" : ""}.{easy > 1 ? ` They'll go easy on you (+${Math.round((easy - 1) * 100)}%).` : ""}</div>
           </div>
           <span style={{ display: "flex", gap: 2 }}>{rv.team.map((sp, i) => <Portrait key={i} species={sp} traits={{ hue: rv.hues?.[i] || 0 }} size={34} />)}</span>
         </div>

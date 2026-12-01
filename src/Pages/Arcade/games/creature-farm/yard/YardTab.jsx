@@ -75,7 +75,7 @@ export default function YardTab({ world, W, myId, now, nameOf = (id) => `Player 
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           {RIVALS.map((r, i) => {
-            const beat = i < (Y.rank || 0), cur = !rv.champ && i === rv.idx;
+            const beat = i < (Y.rank || 0), cur = i === (Y.rank || 0);
             return (
               <div key={r.key} data-rival-row={r.key} style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 8px", borderRadius: 10, opacity: beat || cur || rv.champ ? 1 : 0.45,
                 background: cur ? "rgba(255,214,90,0.12)" : "rgba(255,255,255,0.03)", border: cur ? "1px solid rgba(255,214,90,0.5)" : "1px solid transparent" }}>
@@ -87,6 +87,7 @@ export default function YardTab({ world, W, myId, now, nameOf = (id) => `Player 
               </div>
             );
           })}
+          {rv.rematch && <div data-rematch style={{ fontSize: 13, fontWeight: 900, color: "#7ec8ff" }}>You lost 3 in a row, so {rivalName(rv)} (Fight {rv.lvl}) is coming instead. Win it and the real rival comes back. ({purseOf(rv)} coins)</div>}
           {rv.champ && <div style={{ fontSize: 13, fontWeight: 900, color: "#ffd65a" }}>Champion round {rv.round}: {rivalName(rv)} (tougher every round) · {purseOf(rv)} coins</div>}
         </div>
       </Card>

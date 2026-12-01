@@ -12,8 +12,10 @@
 //   The type with the most genes is the DOMINANT one: it decides the body, the
 //   goods it makes and its Wilds role (it's what c.species holds). The other
 //   types show up as ears, tails, wings or shells.
-//   How many genes a type has = its "purity": 4 = purebred. In the Wilds a type
-//   with more genes unlocks more of that type's moves (coming next).
+//   How many genes a type has = its "purity": 4 = purebred. Genes pick a
+//   creature's first 3 moves (more genes of a type = more of its moves); the 4th
+//   is always the dominant type's super, and a purebred's super hits 50% harder
+//   (Pure Power, wildsSim.movesFor).
 //
 // Skills: the parents' average, rounded, then a small chance of +1 (better with a
 // caring Carer) or -1, never more than 1 above the better parent.

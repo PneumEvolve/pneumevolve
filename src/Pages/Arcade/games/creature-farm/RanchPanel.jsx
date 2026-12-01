@@ -24,13 +24,14 @@ import { drawDummy, drawHatMaker, drawStation, drawSanctuary } from "./drawFarm"
 import { Ribbon } from "./minis/MiniShell";
 import { RIBBON_NAMES } from "./minis/fairSim";
 import { drawCreature, drawBowl, drawSun, drawItemIcon, drawSprout, drawEgg } from "./drawFarm";
-import { movesFor, ABILITIES as MOVES } from "./wilds/wildsSim";
+import { movesFor, isPure, ABILITIES as MOVES } from "./wilds/wildsSim";
 import { goodsRates, talentBoost, TALENTS } from "./eggs";
 import { RARITY_INFO, HATCHERY_MAX, hatcheryCost, eggPreview, typeLabel, typeDetail, typeCounts, typesOf, GROW_SECS, growRate, canAfford, hatcherySpeed, hatcheryUpgrade, roomForBaby } from "./eggs";
 import { plotCost, PLOT_COUNT } from "./farmWorld";
 import ExpeditionsTab from "./expeditions/ExpeditionsTab";
 import { yardNow, yardOf, rivalName, clock as yclock } from "./yard/yard";
 import YardTab from "./yard/YardTab";
+import Loadout from "./story/Loadout";
 import { LooksTab, TrainerRow, TownTab } from "./ShopParts";
 import HatsTab, { HatRow } from "./HatsTab";
 import ProjectsTab from "./ProjectsTab";
@@ -558,11 +559,12 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
             <TrainerRow c={c} world={world} W={W} can={can} />
             <div style={{ fontSize: 12, color: C.dim }}>Talents: {typeCounts(c).map(({ type, n }) => TALENTS[type] && `${TALENTS[type].text} (+${Math.round(TALENTS[type].boost * n / 4 * 100)}%)`).filter(Boolean).join(" · ") || "none"}</div>
           <div>
-            <div style={sub}>Wilds moves <span style={{ color: C.faint, textTransform: "none", letterSpacing: 0 }}>(slots open at Fight 1, 3, 5, 8; more genes of a type = more of its moves)</span></div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 3 }}>
+            <div style={sub}>Moves <span style={{ color: C.faint, textTransform: "none", letterSpacing: 0 }}>(it brings 2 to every battle, picked from what its genes give it: 1 gene of a type = its 1st move, 2 = its 2nd too, 3 or 4 = its 3rd too. Its super is always its main type's{isPure(c) ? "; purebred, so it has Pure Power: its super hits 50% harder" : "; purebreds' supers hit 50% harder"})</span></div>
+            {c.owner === String(myId) ? <div style={{ marginTop: 4 }}><Loadout ids={[c.id]} world={world} W={W} myId={myId} /></div> : null}
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 6 }}>
               {movesFor(c).map((m, k) => (
                 <div key={k} style={{ fontSize: 12, opacity: m.open ? 1 : 0.45 }} title={MOVES[m.k].desc}>
-                  <b>{MOVES[m.k].name}</b> <span style={{ color: C.dim }}>{SPECIES[m.type]?.name}{m.open ? "" : ` · opens at Fight ${m.unlock}`}</span>
+                  <b>{MOVES[m.k].name}</b>{m.super && <b style={{ color: "#ffd65a" }}> · super{isPure(c) ? " · Pure Power" : ""}</b>} <span style={{ color: C.dim }}>{SPECIES[m.type]?.name}{m.open ? "" : ` · opens at Fight ${m.unlock}`}</span>
                   <span style={{ display: "block", fontSize: 11, color: C.faint }}>{MOVES[m.k].desc}</span>
                 </div>
               ))}

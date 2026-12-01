@@ -6,7 +6,9 @@
 // You can just watch (it plays on auto), or step up and fight it yourself
 // (the Skirmish screen, where you pick the moves). Beat a rival and the next,
 // tougher one starts visiting; beat all ten and they come back as Champions.
-// Lose twice in a row to the same rival and they start to go easy on you.
+// Lose twice in a row to the same rival and they start to go easy on you; lose 3
+// in a row and an easier rival (one at your team's Fight level) comes for a rematch
+// instead, until you win one. So you can't get stuck losing forever.
 //
 // Everything here is pure and seeded: a fight is decided when it starts (from a
 // snapshot of your team), and every device replays the same moves from the seed.
@@ -20,7 +22,7 @@ export const YARD_TEAM = 4;
 export const VISIT_GAP_MIN = 15, VISIT_GAP_MAX = 25;   // minutes between visits
 export const WARN_SECS = 60;                           // the rival shows up this long before the fight
 export const CALL_SECS = 12;                           // ring the bell: the rival comes this soon
-export const ENERGY_COST = 20;                         // per creature, per fight
+export const ENERGY_COST = 10;                         // per creature, per fight (they keep their jobs, so it stays small)
 export const READY_ENERGY = 35;
 export const SESSION_SECS = 15 * 60;                   // Fight practice: a win (half for a loss)
 export const MANUAL_MAX_MS = 30 * 60 * 1000;           // a fight-it-yourself that never finished (closed tab)
@@ -52,13 +54,22 @@ const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h
 const gapMs = (n) => (VISIT_GAP_MIN + (hash(`yardgap${n}`) % 1000) / 1000 * (VISIT_GAP_MAX - VISIT_GAP_MIN)) * 60000;
 
 // Who comes next. After the ladder: Champion rematches, round and round, a bit tougher each time.
+export const REMATCH_AFTER = 3;
 export function rivalFor(w) {
   const Y = yardOf(w);
+  const target = Math.min(Y.rank || 0, RIVALS.length);           // the rival you're trying to beat (RIVALS.length: the Champions)
+  if ((Y.streak || 0) >= REMATCH_AFTER && target > 0) {           // lost 3 in a row: a rematch with someone at your team's level
+    const team = teamOf(w), avg = team.length ? team.reduce((n, c) => n + (c.skills?.fight || 1), 0) / team.length : 1;
+    let i = 0;
+    for (let k = 0; k < target; k++) if (RIVALS[k].lvl <= Math.floor(avg)) i = k;
+    const R = RIVALS[i];
+    return { ...R, idx: i, champ: false, rematch: true, power: R.pow || 1 };
+  }
   if ((Y.rank || 0) < RIVALS.length) { const R = RIVALS[Y.rank || 0]; return { ...R, idx: Y.rank || 0, champ: false, power: R.pow || 1 }; }
   const n = Y.champ || 0, R = RIVALS[n % RIVALS.length];
   return { ...R, idx: n % RIVALS.length, champ: true, lvl: 10, power: Math.round((R.pow || 1) * (1.1 + 0.05 * n) * 100) / 100, round: n + 1 };
 }
-export const rivalName = (rv) => `${rv.champ && !rv.name.startsWith("Champion") ? "Champion " : ""}${rv.name}${rv.title ? ` ${rv.title}` : ""}`;
+export const rivalName = (rv) => `${rv.champ && !rv.name.startsWith("Champion") ? "Champion " : ""}${rv.name}${rv.title ? ` ${rv.title}` : ""}${rv.rematch ? " (rematch)" : ""}`;
 export const shortName = (rv) => rv.name;
 // the rival's creatures (not on your farm: made up from the ladder, the same every time)
 export function rivalTeam(rv) {
@@ -68,8 +79,8 @@ export function rivalTeam(rv) {
   }));
 }
 // what it pays (on a win)
-export const purseOf = (rv) => (rv.champ ? 800 + 100 * ((rv.round || 1) - 1) : [40, 60, 90, 130, 180, 240, 320, 420, 560, 750][rv.idx] || 100);
-export const medalsOf = (rv) => (rv.champ ? 1 : 2 + Math.floor(rv.idx / 2));     // first win over each rival (Champions: every win)
+export const purseOf = (rv) => Math.round((rv.champ ? 800 + 100 * ((rv.round || 1) - 1) : [40, 60, 90, 130, 180, 240, 320, 420, 560, 750][rv.idx] || 100) * (rv.rematch ? 0.5 : 1));   // a rematch pays half
+export const medalsOf = (rv) => (rv.rematch ? 0 : rv.champ ? 1 : 2 + Math.floor(rv.idx / 2));     // first win over each rival (Champions: every win)
 // lost twice in a row: the rival goes easy (your team gets extra health and attack)
 export const goEasyOf = (w) => { const s = yardOf(w).streak || 0; return s >= 2 ? Math.min(1.6, Math.round((1 + 0.15 * (s - 1)) * 100) / 100) : 1; };
 export function boostFor(w, rv) {
@@ -147,7 +158,7 @@ export function timeline(f) {
 
 function newFight(w, at) {
   const Y = yardOf(w), rv = rivalFor(w);
-  const f = { at, seed: hash(`yard:${at}:${Y.fights || 0}`), rival: rv.idx, champ: rv.champ, lvl: rv.lvl, team: teamOf(w).map(snap), boost: boostFor(w, rv) };
+  const f = { at, seed: hash(`yard:${at}:${Y.fights || 0}`), rival: rv.idx, champ: rv.champ, rematch: !!rv.rematch, lvl: rv.lvl, team: teamOf(w).map(snap), boost: boostFor(w, rv) };
   const tl = timeline(f);
   return { ...f, dur: tl.dur, aWins: tl.aWins, rounds: tl.rounds };
 }
@@ -165,20 +176,20 @@ export function settle(w, { won, cids, rv, tMs, manual = false }) {
     c.energy = Math.max(0, (c.energy ?? 100) - ENERGY_COST);
     creatures[id] = c;
   }
-  const firstWin = won && !rv.champ && (Y.rank || 0) === rv.idx;
+  const firstWin = won && !rv.champ && !rv.rematch && (Y.rank || 0) === rv.idx;
   const coins = won ? purseOf(rv) : 0, medals = won && (firstWin || rv.champ) ? medalsOf(rv) : 0;
   const nY = {
     ...Y, fight: null, manual: null, fights: (Y.fights || 0) + 1, wins: (Y.wins || 0) + (won ? 1 : 0), losses: (Y.losses || 0) + (won ? 0 : 1),
     streak: won ? 0 : (Y.streak || 0) + 1,
     rank: firstWin ? (Y.rank || 0) + 1 : (Y.rank || 0),
-    champ: won && rv.champ ? (Y.champ || 0) + 1 : (Y.champ || 0),
+    champ: won && rv.champ && !rv.rematch ? (Y.champ || 0) + 1 : (Y.champ || 0),
     nextAt: tMs + gapMs((Y.fights || 0) + 1),
-    last: { t: tMs, won, rival: rv.idx, champ: !!rv.champ, coins, medals, rankUp: firstWin, manual },
+    last: { t: tMs, won, rival: rv.idx, champ: !!rv.champ, rematch: !!rv.rematch, coins, medals, rankUp: firstWin, manual },
   };
   if (firstWin && nY.rank >= RIVALS.length) nY.champ = 0;
   const name = rivalName(rv);
   lines.unshift(won ? `Sparring Yard: beat ${name}! +${coins} coins${medals ? `, +${medals} Medals` : ""}${firstWin && nY.rank < RIVALS.length ? `. Next up: ${rivalName(RIVALS[nY.rank])}` : firstWin ? ". That was the last one: you're the Champion! The rivals will be back, tougher" : ""}`
-    : `Sparring Yard: ${name} won this time${(nY.streak || 0) >= 2 ? " (they'll go easy on you next time)" : ""}`);
+    : `Sparring Yard: ${name} won this time${(nY.streak || 0) >= REMATCH_AFTER && !rv.rematch ? ". Next time an easier rival comes for a rematch" : (nY.streak || 0) >= 2 ? " (they'll go easy on you next time)" : ""}`);
   const out = { ...w, creatures, coins: Math.round(((w.coins || 0) + coins) * 100) / 100, yard: nY };
   if (medals) out.medals = (w.medals || 0) + medals;
   return { w: out, lines };
@@ -195,7 +206,7 @@ export function tickYard(w, tMs) {
   }
   if (Y.fight) {
     if (tMs < Y.fight.at + Y.fight.dur) return { w, lines: [] };
-    const f = Y.fight, rv = { ...RIVALS[f.rival], idx: f.rival, champ: f.champ, lvl: f.lvl, power: 1, round: (Y.champ || 0) + 1 };
+    const f = Y.fight, rv = { ...RIVALS[f.rival], idx: f.rival, champ: f.champ, rematch: !!f.rematch, lvl: f.lvl, power: 1, round: (Y.champ || 0) + 1 };
     return settle(w, { won: f.aWins, cids: f.team.map(c => c.id), rv, tMs });
   }
   if (Y.paused) return { w, lines: [] };
@@ -217,12 +228,12 @@ export function tickYard(w, tMs) {
 export function yardNow(w, tMs) {
   if (!yardBuilt(w)) return { phase: "none" };
   const Y = yardOf(w), rv = rivalFor(w);
-  if (Y.manual) return { phase: "manual", by: Y.manual.by, rv: { ...RIVALS[Y.manual.rival], idx: Y.manual.rival } };
+  if (Y.manual) return { phase: "manual", by: Y.manual.by, rv: { ...RIVALS[Y.manual.rival], idx: Y.manual.rival, rematch: !!Y.manual.rematch } };
   if (Y.fight) {
     const f = Y.fight;
-    return { phase: "fight", fight: f, since: tMs - f.at, rv: { ...RIVALS[f.rival], idx: f.rival, champ: f.champ, lvl: f.lvl } };
+    return { phase: "fight", fight: f, since: tMs - f.at, rv: { ...RIVALS[f.rival], idx: f.rival, champ: f.champ, rematch: !!f.rematch, lvl: f.lvl } };
   }
-  if (Y.last && tMs - Y.last.t < RESULT_SECS * 1000) return { phase: "result", last: Y.last, rv: { ...RIVALS[Y.last.rival], idx: Y.last.rival, champ: Y.last.champ } };
+  if (Y.last && tMs - Y.last.t < RESULT_SECS * 1000) return { phase: "result", last: Y.last, rv: { ...RIVALS[Y.last.rival], idx: Y.last.rival, champ: Y.last.champ, rematch: !!Y.last.rematch } };
   const why = whyNot(w);
   if (Y.paused) return { phase: "idle", in: null, why: "visits are paused", rv };
   if (why) return { phase: "idle", in: null, why, rv };
