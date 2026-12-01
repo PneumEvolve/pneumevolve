@@ -277,7 +277,7 @@ export function startEgg(w, h, A, B, rng, by, repeat = false, lead = null) {
   w.coins = Math.round(((w.coins || 0) - R.coins) * 100) / 100;
   w.food = { ...w.food };
   for (const [k, n] of Object.entries(R.cost)) w.food[k] -= n;
-  for (const c of [A, B]) { c.nest = h.id; c.follow = null; if (c.job === "carer") { c.job = null; c.station = null; } }
+  for (const c of [A, B]) { c.nest = h.id; c.nestSide = c === A ? -1 : 1; c.follow = null; if (c.job === "carer") { c.job = null; c.station = null; } }   // one parent each side
   const used = new Set(Object.values(w.creatures || {}).map(c => c.name));
   const free = NAMES.filter(n => !used.has(n));
   const pool = free.length ? free : NAMES;

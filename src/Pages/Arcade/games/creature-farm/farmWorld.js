@@ -260,7 +260,7 @@ export function workerPos(c, tSec, state, plotCount = PLOT_COUNT, guest = false)
   if ((state === "nesting" || (state === "working" && c.job === "carer")) && MAP.hatcheries.length) {
     const hid = state === "nesting" ? c.nest : c.station;
     const h = MAP.hatcheries[Math.max(0, (parseInt(String(hid).replace(/\D/g, ""), 10) || 1) - 1) % MAP.hatcheries.length];
-    const side = state === "nesting" ? (n % 2 ? 1 : -1) : 0;
+    const side = state === "nesting" ? (c.nestSide || (n % 2 ? 1 : -1)) : 0;      // the two parents sit on opposite sides
     return { x: h.x + side * 30 + Math.sin(tSec * 0.8 + ph) * 3, y: h.y + 26 + (side ? 0 : 6), face: side ? -side : 1, moving: false };
   }
   if (state === "working" && c.job === "defender") {
@@ -328,6 +328,13 @@ function fixHotel(w) {
 
 // Old saves: the Sparring League (teams that fought each other) became the Sparring
 // Yard. A saved team becomes the Yard team, and "sparring only" creatures go back to normal.
+// Parents nesting from before each got a side: the first parent sits left, the second right.
+function fixNestSides(w) {
+  const creatures = { ...w.creatures };
+  for (const h of w.hatcheries || []) if (h.egg) [[h.egg.a, -1], [h.egg.b, 1]].forEach(([id, side]) => { if (creatures[id]?.nest && !creatures[id].nestSide) creatures[id] = { ...creatures[id], nestSide: side }; });
+  for (const [id, c] of Object.entries(creatures)) if (c.nest && !c.nestSide) creatures[id] = { ...c, nestSide: 1 };
+  return { ...w, creatures };
+}
 function retireLeague(w) {
   const teams = (w.league?.teams || []).filter(t => (t.cids || []).length === 4);
   const pick = teams.find(t => t.focus) || [...teams].sort((a, b) => (b.rating || 0) - (a.rating || 0))[0];
@@ -472,12 +479,17 @@ export function farmReducer(w0, a) {
   return rewardFarmer(w, out, a);
 }
 // The skill a trainer works on by default: the job's skill (a Feeder: whichever of
-// Haul and Care is lower), or with no job, its lowest skill.
-export function trainSkillFor(c) {
+// Haul and Care is lower). Once the job's skill is maxed at 10 (or with no job),
+// its next highest skill that isn't maxed yet, until every skill is 10.
+// (Fight needs the Training Dummy: pass the world and it's skipped without one.)
+export function trainSkillFor(c, w = null) {
   if (!c) return null;
-  const ks = c.job ? jobSkills(c.job) : TRAIN_SKILLS;
-  const open = ks.filter(k => (c.skills?.[k] || 1) < 10);
-  return open.sort((a, b) => (c.skills?.[a] || 1) - (c.skills?.[b] || 1))[0] || null;
+  const lv = (k) => c.skills?.[k] || 1;
+  const can = (k) => lv(k) < 10 && (!w || canTrainSkill(w, k));
+  const job = (c.job ? jobSkills(c.job) : []).filter(can);
+  if (job.length) return job.sort((a, b) => lv(a) - lv(b))[0];
+  const rest = TRAIN_SKILLS.filter(can);
+  return rest.sort((a, b) => lv(b) - lv(a) || TRAIN_SKILLS.indexOf(a) - TRAIN_SKILLS.indexOf(b))[0] || null;
 }
 // An egg hatched: every farmer on the farm gets XP (it's a shared moment).
 export const HATCH_XP = 40;
@@ -533,7 +545,8 @@ function farmRules(w0, a) {
       w = migrateBuddies(w);                                   // old saves: buddy pairs become Best friends
       { const p = currentProject(w); if (p && projectReady(w, p)) w = finishProject(w, p, { ...a, by: null }); }
       if ((w.expeditions || []).length) w = tickExpeditions(w, a);
-      if (w.league) w = retireLeague(w);                       // old saves: the Sparring League became the Sparring Yard
+      if (w.league) w = retireLeague(w);
+      if (Object.values(w.creatures || {}).some(c => c.nest && !c.nestSide)) w = fixNestSides(w);   // eggs from before parents had sides                       // old saves: the Sparring League became the Sparring Yard
       if (w.buildings?.yard) {                                 // rivals visit the Sparring Yard
         const y = tickYard(w, a.t);
         w = y.w;
@@ -1613,7 +1626,7 @@ function farmRules(w0, a) {
     // Hire a trainer: an hour of practice in one skill (its job's skill unless you pick), once per creature per farm day
     case "trainer": {
       const c = w.creatures[a.cid];
-      const skill = TRAIN_SKILLS.includes(a.skill) ? a.skill : trainSkillFor(c);
+      const skill = TRAIN_SKILLS.includes(a.skill) ? a.skill : trainSkillFor(c, w);
       const cost = c && skill ? trainerCost(c, skill) : null;
       if (!by || !c || !canManage(c, by) || !skill || !canTrainSkill(w, skill) || cost == null || trainedToday(w, c) || c.away || c.grow != null || (w.coins || 0) < cost) return w;
       const nc = { ...c, trainedDay: w.day };
@@ -1630,12 +1643,16 @@ function farmRules(w0, a) {
       if (!plan.length) return w;
       const creatures = { ...w.creatures };
       let log = w.log;
+      const ups = [];
       for (const p of plan) {
-        const nc = { ...creatures[p.cid], trainedDay: w.day };
+        const nc = { ...creatures[p.cid], trainedDay: w.day }, from = nc.skills?.[p.skill] || 1;
         for (const line of addSkillXp(nc, p.skill, TRAINER_SECS)) log = addLog(log, { ...a, by: null }, line, "catch");
+        if ((nc.skills?.[p.skill] || 1) > from) ups.push({ cid: p.cid, skill: p.skill, from, to: nc.skills[p.skill] });
         creatures[p.cid] = nc;
       }
-      return { ...w, coins: Math.round((w.coins - total) * 100) / 100, creatures, log: addLog(log, a, `hired trainers for ${plan.length} creature${plan.length === 1 ? "" : "s"} (${total} coins)`, "info") };
+      // what happened, for the "Training done!" popup (TrainAllCard)
+      const trainResult = { by, t: a.t, n: plan.length, cost: total, ups, skills: plan.map(p => [p.cid, p.skill]) };
+      return { ...w, coins: Math.round((w.coins - total) * 100) / 100, creatures, trainResult, log: addLog(log, a, `hired trainers for ${plan.length} creature${plan.length === 1 ? "" : "s"} (${total} coins)${ups.length ? `: ${ups.length} leveled up` : ""}`, "info") };
     }
     // the 2 moves a creature brings to every battle, from the ones its genes allow (wildsSim.movePool)
     case "set_loadout": {
@@ -1683,7 +1700,7 @@ function farmRules(w0, a) {
       const h = (w.hatcheries || []).find(x => x.id === a.hid);
       if (!by || !h?.egg || h.egg.stage !== "laying") return w;
       const creatures = { ...w.creatures };
-      for (const id of [h.egg.a, h.egg.b]) if (creatures[id]) creatures[id] = { ...creatures[id], nest: null };
+      for (const id of [h.egg.a, h.egg.b]) if (creatures[id]) creatures[id] = { ...creatures[id], nest: null, nestSide: null };
       const food = { ...w.food };
       for (const [k, n] of Object.entries(h.egg.cost || {})) food[k] = (food[k] || 0) + n;
       return { ...w, food, creatures, coins: Math.round((w.coins + (h.egg.coins || 0)) * 100) / 100, hatcheries: w.hatcheries.map(x => (x.id === h.id ? { ...x, egg: null, repeat: null } : x)), log: addLog(w.log, a, "called off an egg", "info") };

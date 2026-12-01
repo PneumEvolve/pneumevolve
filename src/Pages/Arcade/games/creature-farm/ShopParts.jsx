@@ -10,6 +10,7 @@ import { C } from "../../ui";
 import { PATTERNS, AURAS, LOOK_COST, lookChange, TOWN, TOWN_GROW, townLevel, townCost, townBonus, townLevels, trainerCost, trainedToday, TRAIN_SKILLS, canTrainSkill, planTrainAll } from "./shop";
 import { DAY_LEN, trainSkillFor } from "./farmWorld";
 import { SKILL_NAMES } from "./ranch";
+import { Portrait } from "./RanchPanel";
 
 function btn(active = false, extra = {}) {
   return {
@@ -86,7 +87,7 @@ export function LooksTab({ c, world, W, myId, ui }) {
 export function TrainerRow({ c, world, W, can }) {
   const [pick, setPick] = useState(null);
   if (c.grow != null) return null;
-  const skill = pick || trainSkillFor(c) || "fight";
+  const skill = pick || trainSkillFor(c, world) || "fight";
   const cost = trainerCost(c, skill), done = trainedToday(world, c), needsDummy = !canTrainSkill(world, skill);
   const ok = can && cost != null && !done && !needsDummy && !c.away && (world.coins || 0) >= cost;
   const minsLeft = Math.ceil(Math.max(0, DAY_LEN - (world.dayTime || 0)) / 60);
@@ -122,13 +123,17 @@ export function TrainerRow({ c, world, W, can }) {
 export function TrainAllCard({ world, W, myId, ui }) {
   const { Card } = ui;
   const [order, setOrder] = useState("cheap");
+  // the popup: shows the result of the Train button you just pressed
+  const [askedAt, setAskedAt] = useState(0), [seenT, setSeenT] = useState(null);
+  const res = world.trainResult;
+  const showRes = res && String(res.by) === String(myId) && askedAt && res.t >= askedAt - 60000 && res.t !== seenT ? res : null;
   const [share, setShare] = useState(0.5);
   const coins = world.coins || 0, budget = Math.floor(coins * share);
   const { plan, total, possible } = planTrainAll(world, myId, order, budget, trainSkillFor);
   const ok = W.canAct && plan.length > 0;
   return (
     <Card title="Train everyone" data="train-all">
-      <div style={{ fontSize: 12, color: C.dim }}>Hires a trainer for each of your creatures: an hour of practice in the skill its job uses (once a farm day each).</div>
+      <div style={{ fontSize: 12, color: C.dim }}>Hires a trainer for each of your creatures: an hour of practice in the skill its job uses (once a farm day each). Once that skill is maxed at 10, it trains their next highest skill, until every skill is maxed.</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         <button data-train-order="cheap" onClick={() => setOrder("cheap")} style={btn(order === "cheap", { fontSize: 11, padding: "5px 9px" })} title="Low levels first: rounds out your weaker creatures">Cheapest first</button>
         <button data-train-order="pricey" onClick={() => setOrder("pricey")} style={btn(order === "pricey", { fontSize: 11, padding: "5px 9px" })} title="High levels first: makes your best creatures even better">Priciest first</button>
@@ -139,12 +144,37 @@ export function TrainAllCard({ world, W, myId, ui }) {
         <span style={{ fontSize: 11, color: C.faint }}>of your coins ({fmt(budget)})</span>
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <button data-train-all disabled={!ok} onClick={() => W.dispatch({ type: "train_all", order, budget })} style={btn(ok, { opacity: ok ? 1 : 0.5 })}>
+        <button data-train-all disabled={!ok} onClick={() => { setAskedAt(W.now?.() ?? Date.now()); W.dispatch({ type: "train_all", order, budget }); }} style={btn(ok, { opacity: ok ? 1 : 0.5 })}>
           {plan.length ? `Train ${plan.length} creature${plan.length === 1 ? "" : "s"} · ${fmt(total)} coins` : possible ? "Not enough coins for anyone" : "Everyone's trained today"}
         </button>
         {plan.length > 0 && plan.length < possible && <span style={{ fontSize: 11, color: C.dim }}>{possible - plan.length} more could train with a bigger budget.</span>}
       </div>
+      {showRes && <TrainResult res={showRes} world={world} onClose={() => setSeenT(showRes.t)} />}
     </Card>
+  );
+}
+
+// "Training done!": everyone who leveled up (and how many trained)
+function TrainResult({ res, world, onClose }) {
+  const ups = res.ups.map(u => ({ ...u, c: world.creatures?.[u.cid] })).filter(u => u.c);
+  return (
+    <div data-train-result onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 90, display: "flex", alignItems: "center", justifyContent: "center", padding: 14, background: "rgba(8,6,20,0.5)" }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "min(460px, 100%)", maxHeight: "86svh", borderRadius: 18, padding: 16, display: "flex", flexDirection: "column", gap: 10,
+        background: "linear-gradient(180deg, #2c2410 0%, #1e1630 60%)", border: `2px solid ${ups.length ? "#ffd65a" : "rgba(255,255,255,0.2)"}`, boxShadow: ups.length ? "0 0 30px rgba(255,214,90,0.35)" : "0 10px 30px rgba(0,0,0,0.5)", color: C.text }}>
+        <div style={{ fontSize: 22, fontWeight: 900, color: ups.length ? "#ffd65a" : C.text, textAlign: "center" }}>{ups.length ? `${ups.length} level up${ups.length === 1 ? "" : "s"}!` : "Training done"}</div>
+        <div style={{ fontSize: 12, color: C.dim, textAlign: "center" }}>{res.n} creature{res.n === 1 ? "" : "s"} trained for {fmt(res.cost)} coins.{ups.length ? "" : " Nobody leveled up this time, but everyone got closer."}</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, overflowY: "auto", maxHeight: "58svh", minHeight: 0 }}>
+        {ups.map(u => (
+          <div key={u.cid} data-train-up={u.cid} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 8px", borderRadius: 12, background: "rgba(255,255,255,0.06)", flex: "none" }}>
+            <Portrait species={u.c.species} traits={u.c.traits} size={32} />
+            <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.c.name}</b>
+            <span style={{ fontSize: 13, fontWeight: 900 }}>{SKILL_NAMES[u.skill]} <span style={{ color: C.dim }}>{u.from} to</span> <span style={{ color: u.to >= 10 ? "#ffd65a" : "#9ee6a8" }}>{u.to}{u.to >= 10 ? " (maxed!)" : ""}</span></span>
+          </div>
+        ))}
+        </div>
+        <button data-train-result-ok onClick={onClose} style={{ alignSelf: "center", padding: "9px 24px", borderRadius: 12, border: "none", background: "#ffd65a", color: "#2a1d00", fontWeight: 900, fontSize: 15, cursor: "pointer", fontFamily: "inherit" }}>Nice!</button>
+      </div>
+    </div>
   );
 }
 

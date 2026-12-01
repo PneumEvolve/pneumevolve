@@ -867,11 +867,11 @@ export function stepHatcheries(w, dt, tMs, rep) {
     if (!e) continue;
     if (e.stage === "laying") {
       const A = w.creatures[e.a], B = w.creatures[e.b];
-      if (!A || !B) { if (A) A.nest = null; if (B) B.nest = null; h.egg = null; continue; }
+      if (!A || !B) { if (A) { A.nest = null; A.nestSide = null; } if (B) { B.nest = null; B.nestSide = null; } h.egg = null; continue; }
       if (stateOf(A) !== "nesting" || stateOf(B) !== "nesting") continue;   // paused while either is hungry, sad or tired
       e.progress = (e.progress || 0) + dt / RARITY_INFO[e.rarity].lay;
       if (e.progress < 1) continue;
-      A.nest = null; B.nest = null;
+      A.nest = null; B.nest = null; A.nestSide = null; B.nestSide = null;
       const carer = (A.skills?.care || 1) >= (B.skills?.care || 1) ? A : B;
       carer.prevJob = carer.job && carer.job !== "carer" ? { job: carer.job, station: carer.station || null } : null;   // goes back to this after the hatch
       carer.job = "carer"; carer.station = h.id; carer.work = 0; carer.follow = null;

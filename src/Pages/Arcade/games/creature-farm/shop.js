@@ -73,7 +73,7 @@ export function planTrainAll(w, by, order, budget, skillFor) {
   const list = [];
   for (const c of Object.values(w?.creatures || {})) {
     if (c.owner !== String(by) || c.away || c.grow != null || trainedToday(w, c)) continue;
-    const skill = skillFor(c);
+    const skill = skillFor(c, w);
     if (!skill || !canTrainSkill(w, skill)) continue;
     const cost = trainerCost(c, skill);
     if (cost != null) list.push({ cid: c.id, skill, cost });
