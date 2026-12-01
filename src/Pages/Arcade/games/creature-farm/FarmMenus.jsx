@@ -9,6 +9,8 @@
 //   building   Training Dummy, Crafting Station, Market Stall, Hat Maker, Sanctuary, Sparring Yard
 //   trough · storage · hatchery · plot
 //   patch      an empty spot: what it would be, and Build
+import BattleCard from "./BattleCard";
+import ReadyBadge from "./ReadyBadge";
 import React from "react";
 import { C } from "../../ui";
 import {
@@ -162,6 +164,7 @@ function CreatureMenu({ c, world, W, myId, nameOf, colorOf, openRanch }) {
         <Bar label="Happy" value={c.happy} color="#ff7aa8" right={`${Math.round(c.happy)}%`} />
         <Bar label="Energy" value={c.energy ?? 100} color="#6fd3ff" right={`${Math.round(c.energy ?? 100)}%`} />
       </div>
+      {c.grow == null && <BattleCard c={c} world={world} />}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button data-menu-feed disabled={!W.canAct || !canFeed} onClick={() => W.dispatch({ type: "feed", cid: c.id })} style={big(W.canAct && canFeed, { display: "inline-flex", alignItems: "center", gap: 6 })}>
           <ItemIcon kind={loved} size={18} /> Feed
@@ -354,7 +357,7 @@ function YardMenu({ world, W, myId, nameOf, partnerId, partnerHere, startRun, op
       <Section title={rv.rematch ? "Rematch: you lost 3 in a row, so an easier rival is coming" : rv.champ ? `Champion round ${rv.round}` : `Rival ${rv.idx + 1} of ${RIVALS.length}`}>
         <div data-menu-rival style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div>
-            <b style={{ fontSize: 15 }}>{rivalName(rv)}</b> <span style={{ color: "#ffd65a", fontWeight: 900, fontSize: 13 }}>Fight {rv.lvl}</span>
+            <b style={{ fontSize: 15 }}>{rivalName(rv)}</b> <ReadyBadge compact team={team} forFight={rv.lvl} />
             <div style={{ fontSize: 12, color: C.dim }}>Beat them: {purseOf(rv)} coins{rv.rematch ? ", and the real rival comes back" : (Y.rank || 0) === rv.idx && !rv.champ ? ", Medals, and the next rival starts visiting" : ""}.{easy > 1 ? ` They'll go easy on you (+${Math.round((easy - 1) * 100)}%).` : ""}</div>
           </div>
           <span style={{ display: "flex", gap: 2 }}>{rv.team.map((sp, i) => <Portrait key={i} species={sp} traits={{ hue: rv.hues?.[i] || 0 }} size={34} />)}</span>

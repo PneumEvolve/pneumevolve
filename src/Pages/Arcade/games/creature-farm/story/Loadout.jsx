@@ -5,6 +5,7 @@
 // 3+ genes = the first 3; a type's 2nd move opens at Fight 3, 3rd at Fight 5). Its
 // super (its main type's, Fight 8) comes along on its own. Saved on the creature
 // (farm action set_loadout): every battle uses the same picks.
+import { battleBonus, isChampion } from "../battleBonus";
 import React from "react";
 import { C } from "../../../ui";
 import { btn, Pic } from "../minis/MiniShell";
@@ -27,7 +28,7 @@ export default function Loadout({ ids, world, W, myId }) {
         };
         return (
           <div key={c.id} data-loadout-for={c.id} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 4, width: 120, fontWeight: 800, fontSize: 12 }}><Pic c={c} size={24} />{c.name}</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 4, width: 120, fontWeight: 800, fontSize: 12 }}><Pic c={c} size={24} />{c.name}{isChampion(c) && <svg width="12" height="12" viewBox="0 0 10 10" style={{ flex: "none" }}><title>Champion (Fight 10): its super starts half charged</title><path d="M5 0.6l1.3 2.9 3.1 0.3-2.4 2.1 0.7 3.1L5 7.4 2.3 9l0.7-3.1L0.6 3.8l3.1-0.3z" fill="#ffd65a" /></svg>}</span>
             {L.choices.map((m, i) => {
               const M = SMOVES[m.k], on = L.picks.includes(m.k);
               if (!M) return null;
@@ -47,6 +48,7 @@ export default function Loadout({ ids, world, W, myId }) {
                 Super: {SMOVES[L.supInfo.k].name}{isPure(c) ? " · Pure Power" : ""}{L.sup ? "" : ` · Fight ${L.supInfo.unlock}`}
               </span>
             )}
+            {(() => { const B = battleBonus(c, ids.filter(id => id !== c.id), { world }); return B.parts.length ? <span data-boosts style={{ flexBasis: "100%", fontSize: 11, color: "#9ee6a8", paddingLeft: 124 }}>Helping in battle: {B.parts.join(" · ")}</span> : null; })()}
           </div>
         );
       })}

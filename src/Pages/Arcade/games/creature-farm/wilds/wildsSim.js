@@ -20,6 +20,7 @@
 import { hasPerk } from "../farmer";
 import { hatBonus, hatOf } from "../hats";
 import { friendBonus } from "../friends";
+import { GOLD_BONUS, CHAMPION_FIGHT } from "../battleBonus";
 import { SPECIES, BASE_SPECIES, openSpecies } from "../species";
 
 // ── Tuning ────────────────────────────────────────────────────────────────────
@@ -37,6 +38,7 @@ export const TIERS = [
   { name: "Goop Marsh",    fight: 5, hp: 3.0, dmg: 2.0,  loot: 2.6, egg: { rare: 35, epic: 45, legendary: 20 } },
   { name: "The Wild Heart",fight: 8, hp: 5.0, dmg: 2.95, loot: 4,   egg: { epic: 55, legendary: 45 } },
 ];                     // seconds before a fight starts moving
+export const WILDS_XP = 0.67;                       // Fight practice per fight (×): trimmed so the Wilds pays about the same per minute as other modes
 export const HOLD_AFTER_MOVE = 1.5;               // after you steer a creature it waits this long, then fights on its own
 
 // Each species has a role and a special move. Stats at Fight 1.
@@ -243,7 +245,7 @@ export function makeUnit(st, c, slot) {
   const R = ROLES[c.species] || ROLES.mossling;
   const P = PERSONALITY[c.traits?.personality] || {};
   const lvl = c.skills?.fight || 1;
-  const gold = c.traits?.rare ? 1.2 : 1;
+  const gold = c.traits?.rare ? 1 + GOLD_BONUS : 1;              // the same bonuses as every battle (battleBonus.js)
   const maxHp = Math.round(R.hp * (1 + 0.12 * (lvl - 1)) * (P.hp || 1) * gold * (1 + hatBonus(c, "hp")));
   // moves start on auto: they fire on their own (tap Auto to switch a creature to manual)
   return {
@@ -252,7 +254,7 @@ export function makeUnit(st, c, slot) {
     lvl, role: R.role, ab: R.ab, abs: movesFor(c).filter(m => m.open).map(m => ({ k: m.k, t: 0, auto: true })), pure: isPure(c), healer: !!R.healer, regen: (R.regen || 0) + hatBonus(c, "regen"),
     hat: hatOf(c), abCd: hatBonus(c, "abCd"),
     maxHp, hp: maxHp,                                        // everyone sets off at full health
-    dmg: R.dmg * (1 + 0.1 * (lvl - 1)) * (P.dmg || 1) * gold * (1 + hatBonus(c, "dmg") + (R.healer ? hatBonus(c, "heal") : 0)),
+    dmg: R.dmg * (1 + 0.12 * (lvl - 1)) * (P.dmg || 1) * gold * (1 + hatBonus(c, "dmg") + (R.healer ? hatBonus(c, "heal") : 0)),
     range: R.range * (R.range > 100 ? (P.range || 1) : 1), spd: R.spd * (P.spd || 1) * (1 + hatBonus(c, "spd")), cd: (R.cd * (P.cd || 1)) / (1 + hatBonus(c, "spd") * 0.5), armor: R.armor,
     luck: P.luck || 1,
     x: 0, y: 0, face: 1, atkT: 0, feedT: 0, ko: false, order: null, tgt: null,
@@ -708,7 +710,7 @@ export function cast(st, u, n = 0) {
       fx(st, { k: "zap", x: e.x + (rand(st) - 0.5) * 30, y: 60, x2: e.x, y2: e.y - 14 });
     }
   }
-  slot.t = AB.cd * (1 - (u.abCd || 0));                                // hats (Propeller Beanie…) bring moves back sooner
+  slot.t = AB.cd * (1 - (u.abCd || 0)) * (u.lvl >= CHAMPION_FIGHT && SUPER_MOVES.has(ab) ? 0.7 : 1);   // hats (Propeller Beanie…) bring moves back sooner; a Champion's super too
   fx(st, { k: "label", x: u.x, y: u.y - 58, text: AB.name });
   return true;
 }
@@ -905,7 +907,8 @@ function step(u, to, spd, dt) {
 function endFight(st, won, why) {
   st.fights++;
   const type = st.fightType;
-  for (const u of st.squad) u.xp += (won ? 700 : 350) + 140 * st.depth + (type === "elite" ? 400 : type === "boss" ? 900 : 0);
+  // (about 5 minutes of Fight practice per minute of play, like every mode)
+  for (const u of st.squad) u.xp += ((won ? 700 : 350) + 140 * st.depth + (type === "elite" ? 400 : type === "boss" ? 900 : 0)) * WILDS_XP;
   if (!won) {
     st.phase = "event";
     st.event = { type: "defeat", final: true, won: false };

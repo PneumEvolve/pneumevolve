@@ -2,6 +2,8 @@
 //
 // The Story screen: lobby → talking scenes → battles. Rules in storySim.js, the
 // words in story.js, co-op plumbing in storyRoom.js. Everything drawn in code.
+import { battleLine } from "../BattleCard";
+import ReadyBadge from "../ReadyBadge";
 import React, { useEffect, useRef, useState } from "react";
 import { C } from "../../../ui";
 import { Shell, btn, bigBtn, Pic, Section, P_COLORS } from "../minis/MiniShell";
@@ -9,7 +11,7 @@ import { useMini } from "../minis/useMini";
 import TeamPicker from "../minis/TeamPicker";
 import { canManage } from "../ranch";
 import { favPick, favsOf } from "../favorites";
-import { bestFighters, roleOf } from "../expeditions/expeditionSim";
+import { bestFighters } from "../expeditions/expeditionSim";
 import { drawCreature, drawFarmer } from "../drawFarm";
 import { drawGoop } from "../stampede/drawStampede";
 import { makeRoom, roomAct, roomTick, pickLimit, stepOf, canOrder, ACT_SECS, PICKS_SOLO, PICKS_COOP } from "./storyRoom";
@@ -58,6 +60,7 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
   const ch = chapterOf(prog.ch || 1), done = (prog.at || 0) >= ch.steps.length;
   const battles = ch.steps.filter(s => s.battle).map(s => s.battle);
   const beaten = battles.filter(b => prog.cleared?.[b.id]);
+  const next = ch.steps.slice(prog.at || 0).find(s => s.battle)?.battle || null;   // the next battle in the chapter
   const me = room.players[mySlot] || { picks: [] }, other = room.players[1 - mySlot];
   const limit = pickLimit(room);
   const list = Object.values(world.creatures || {})
@@ -65,7 +68,6 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
     .sort((a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1));
   const allPicks = room.players.flatMap(p => (p ? p.picks : []));
   const canGo = host && room.players.every(p => !p || p.picks.length);
-  const movesText = (c) => { const L = loadoutOf(c); return (L.picks.map(k => SMOVES[k].name).join(" + ") || "just Attack") + (L.sup ? ` + super ${SMOVES[L.sup].name}` : ""); };
   return (
     <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
       <Section>
@@ -81,6 +83,12 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
             </div>
           </div>
         </div>
+        {next && (
+          <div data-next-battle style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13 }}>
+            <span style={{ color: C.dim, fontWeight: 800 }}>Next battle:</span><b>{next.name}</b>
+            <ReadyBadge team={allPicks.map(id => world.creatures?.[id])} forFight={next.fight || 1} />
+          </div>
+        )}
         {room.note === "chapter" && <div style={{ fontSize: 13, color: C.good, fontWeight: 800 }}>Chapter {ch.n} complete! Chapter {ch.n + 1} is coming soon.</div>}
         {room.note === "team" && <div style={{ fontSize: 13, color: "#ffcf8a", fontWeight: 800 }}>Pick a team first.</div>}
         <div style={{ fontSize: 12, color: C.dim }}>
@@ -94,7 +102,7 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
           <TeamPicker n={limit} picks={me.picks} list={list} taken={allPicks.filter(id => !me.picks.includes(id))}
             onSet={(ids) => act({ k: "setpicks", ids })} world={world} W={W} myId={myId}
             best={() => favPick(list.filter(c => !allPicks.includes(c.id) || me.picks.includes(c.id)), limit, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
-            sub={(c) => `${roleOf(c)} · Fight ${c.skills?.fight || 1} · ${movesText(c)}`} />
+            sub={(c) => battleLine(c)} />
         )}
         <Loadout ids={me.picks} world={world} W={W} myId={myId} />
         {room.players[1] && (

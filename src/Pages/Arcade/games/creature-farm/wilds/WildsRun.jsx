@@ -18,6 +18,8 @@
 // The trip host also dispatches wilds_go / wilds_end to the farm world.
 // No emojis: everything is drawn in code.
 
+import { battleLine } from "../BattleCard";
+import ReadyBadge from "../ReadyBadge";
 import { favPick, favsOf } from "../favorites";
 import TeamPicker from "../minis/TeamPicker";
 import { bestFighters, fightPower } from "../expeditions/expeditionSim";
@@ -517,7 +519,8 @@ function Lobby({ st, world, W, myId, partnerId, mySlot, tripHost, partnerName, p
             {TIERS.map((T, k) => (
               <button key={k} disabled={!tripHost} onClick={() => intent({ k: "tier", v: k })} style={{ ...btn((st.tier || 0) === k, { padding: 8, width: 170, textAlign: "left", opacity: tripHost || (st.tier || 0) === k ? 1 : 0.5 }) }}>
                 <span style={{ display: "block", fontWeight: 900 }}>{T.name}</span>
-                <span style={{ display: "block", fontSize: 10, fontWeight: 600, opacity: 0.8 }}>for Fight {T.fight}+ · loot ×{T.loot}</span>
+                <span style={{ display: "block", fontSize: 10, fontWeight: 600, opacity: 0.8 }}>loot ×{T.loot}</span>
+                <ReadyBadge compact team={st.squad.map(u => world.creatures?.[u.cid])} forFight={T.fight} style={{ marginTop: 3 }} />
                 <span style={{ display: "block", fontSize: 10, fontWeight: 600, opacity: 0.7 }}>Goop King's egg: {Object.keys(T.egg)[0]}{Object.keys(T.egg).length > 1 ? ` to ${Object.keys(T.egg).slice(-1)[0]}` : ""}</span>
               </button>
             ))}
@@ -543,7 +546,7 @@ function Lobby({ st, world, W, myId, partnerId, mySlot, tripHost, partnerName, p
             <TeamPicker n={limit} picks={myPicks} list={[...myList].sort((a, b) => fightPower(b) - fightPower(a))} taken={otherPicks}
               onSet={(ids) => intent({ k: "setpicks", ids })} world={world} W={W} myId={myId}
               best={() => favPick(myList.filter(c => !otherPicks.includes(c.id)), limit, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
-              sub={(c) => `${ROLES[c.species]?.role} · Fight ${c.skills?.fight || 1}`} label="Squad" />
+              sub={(c) => battleLine(c)} label="Squad" />
           )}
         </Section>
         {st.coop && (

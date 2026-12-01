@@ -540,7 +540,10 @@ export function retryFight(run) {
 // ── What a run brings home to the farm (used by farmWorld's gauntlet_end / medal_buy) ──
 export const GAUNTLET_COINS = [0, 40, 100, 200];           // by fights won (whole run: 200)
 export const BONUS_COINS = 25;                               // per bonus goal
-export const FIGHT_XP_SECS = 8 * 60;                         // Fight practice per fight played
+// Fight practice per minute played is about the same in every mode (~5 minutes of
+// practice a minute): a Gauntlet fight takes a while to think through, so it pays 12.
+export const FIGHT_XP_SECS = 12 * 60;                        // Fight practice per fight played
+export const STORY_XP_SECS = 8 * 60;                         // per Story battle (about 1.5 minutes each)
 export const MEDALS_FOR_WIN = 2;                             // + 1 per bonus goal
 // Beating the whole run: an egg, better with more bonus goals (your first win: at least rare).
 export function gauntletEgg(bonuses, firstWin) {

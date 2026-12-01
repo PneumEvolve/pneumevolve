@@ -7,6 +7,7 @@
 // Portrait, clock) so this file doesn't import RanchPanel back.
 // No emojis: every picture is drawn in code.
 
+import ReadyBadge from "../ReadyBadge";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C } from "../../../ui";
 import { canManage, ITEMS, healBoostOf, stateOf } from "../ranch";
@@ -226,7 +227,6 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
   const pack = Math.max(0, Math.min(maxPack, packed ?? Math.min(maxPack, 40)));
   const pl = plan(fighters, hauler, food, pack);
   const Z = ZONES[zone];
-  const weak = fighters.length && fighters.reduce((s, c) => s + (c.skills?.fight || 1), 0) / fighters.length < zoneFight(zone);
   const put = (slot, id) => {
     const next = [...(slots || Array(FIGHTERS + 1).fill(null))];
     const was = next.indexOf(id);
@@ -302,7 +302,7 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {ZONE_KEYS.map(k => (
             <button key={k} data-zone={k} onClick={() => setZone(k)} style={btn(zone === k, { padding: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, fontSize: 11, width: 112 })}>
-              <ZonePic zone={k} w={100} h={44} />{ZONES[k].name}<span style={{ fontWeight: 700, opacity: 0.75, fontSize: 10 }}>for Fight {zoneFight(k)}+</span>
+              <ZonePic zone={k} w={100} h={44} />{ZONES[k].name}<ReadyBadge compact team={fighters} forFight={zoneFight(k)} />
             </button>
           ))}
         </div>
@@ -371,7 +371,7 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
 
         {fighters.length > 0 && (
           <div data-preview style={{ fontSize: 12, background: "rgba(255,255,255,0.04)", borderRadius: 10, padding: 10, display: "flex", flexDirection: "column", gap: 4 }}>
-            <div>Team power <b>{pl.power}</b>{weak ? <span style={{ color: "#ff9a8a" }}> · a bit weak for {Z.name} (meant for Fight {zoneFight(zone)}+)</span> : null}</div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>Team power <b>{pl.power}</b><ReadyBadge team={fighters} forFight={zoneFight(zone)} /></div>
             <div>The team eats about <b>{pl.perFight}</b> {ITEMS[food].name.toLowerCase()} a fight: <b>{pack}</b> lasts about <b>{pl.fights}</b> fights (around {clock(pl.fights * pl.cycle)}){hauler ? ", plus whatever the hauler brings" : ""}.</div>
             <div style={{ color: C.dim }}>{hauler ? `${hauler.name} hauls ${pl.cap} at a time, ${pl.trip}s each way at level 1 (longer deeper in). Keep some ${ITEMS[food].name.toLowerCase()} in storage for it to bring.` : "No hauler: loot stays with the team until it comes home, and if they're beaten they lose half of it."}</div>
           </div>

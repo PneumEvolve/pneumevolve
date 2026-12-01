@@ -60,6 +60,7 @@ import Gauntlet from "./gauntlet/Gauntlet";
 import StoryRun from "./story/StoryRun";
 import SkirmishRun from "./skirmish/SkirmishRun";
 import { yardScene, drawYardTop, yardHeadline } from "./yard/drawYard";
+import LevelUp from "./LevelUp";
 import { LEVELS, LEVEL_ORDER, CREW_MAX } from "./stampede/stampedeSim";
 
 // Critter Stampede levels unlock in order (shared by both players on this farm).
@@ -223,12 +224,35 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
   });
   useArcadeEvent(net, "run_end", () => {
     setPartnerRun(null);
-    if (live.current.myRun && !live.current.myRun.host) { setMyRun(null); toast("The run ended"); }
+    if (live.current.myRun && !live.current.myRun.host) { runEndAt.current = Date.now(); setMyRun(null); toast("The run ended"); }
   });
   // If my partner (re)connects while I'm out, let them know they can join.
   const announceRun = useCallback(() => { const r = live.current.myRun; if (r?.host) live.current.net.send("run_go", { kind: r.kind, level: r.level }); }, []);
   useArcadeEvent(net, "hello", announceRun);
   useArcadeEvent(net, "partner_connected", announceRun);
+
+  // ── Level up! A creature's Fight went up from a run or a Sparring Yard fight ─
+  const fightSeen = useRef(null), runEndAt = useRef(0);
+  const [levelUps, setLevelUps] = useState([]);
+  useEffect(() => {
+    const w = W.world;
+    if (!w) return;
+    const cur = {};
+    for (const c of Object.values(w.creatures || {})) cur[c.id] = c.skills?.fight || 1;
+    const prev = fightSeen.current;
+    fightSeen.current = cur;
+    if (!prev) return;
+    const now = Date.now();
+    const fromRun = !!live.current.myRun || now - runEndAt.current < 20000;
+    const yl = w.yard?.last, yardTeam = yl && W.now() - yl.t < 20000 ? new Set(w.yard.team || []) : null;
+    const fresh = Object.keys(cur).filter(id => prev[id] && cur[id] > prev[id] && (fromRun || yardTeam?.has(id))).map(id => ({ cid: id, from: prev[id], to: cur[id] }));
+    if (fresh.length) setLevelUps(list => {
+      const out = [...list];
+      for (const f of fresh) { const k = out.findIndex(x => x.cid === f.cid); if (k >= 0) out[k] = { ...out[k], to: f.to }; else out.push(f); }   // two levels at once: one card
+      return out;
+    });
+  }, [W.world]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const closeLevelUps = useCallback(() => setLevelUps([]), []);
 
   const myLeader = () => {
     const L = live.current, w = L.world;
@@ -249,6 +273,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
     setPartnerRun(null);
   };
   const exitRun = () => {
+    runEndAt.current = Date.now();                              // level-ups that land right after a run still get celebrated
     if (myRun?.host) net.send("run_end");
     setMyRun(null);
     keysRef.current = {};
@@ -835,6 +860,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
           F · {menuLabel(target, world)}
         </button>
       )}
+      {levelUps.length > 0 && world && <LevelUp ups={levelUps} world={world} nameOf={(id) => cap(nameOf(id))} myId={myId} onClose={closeLevelUps} />}
       {menu && world && (
         <FarmMenu target={menu} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} seed={seed} onClose={() => setMenu(null)}
           partnerId={partnerId} partnerHere={!!net.partnerOnline && !solo} startRun={(kind, level) => { setMenu(null); startRun(kind, level); }}

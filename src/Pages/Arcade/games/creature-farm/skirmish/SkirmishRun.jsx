@@ -4,6 +4,8 @@
 // battle (the Story's battle screen, creatures on both sides) → result.
 //   versus  farmer vs farmer          rival  the rival who's visiting the Yard
 // Rules in skirmishRoom.js, battles in story/storySim.js. Everything drawn in code.
+import { battleLine } from "../BattleCard";
+import ReadyBadge from "../ReadyBadge";
 import React, { useRef } from "react";
 import { C } from "../../../ui";
 import { Shell, btn, bigBtn, Pic, Section, P_COLORS } from "../minis/MiniShell";
@@ -11,15 +13,14 @@ import { useMini } from "../minis/useMini";
 import TeamPicker from "../minis/TeamPicker";
 import { canManage } from "../ranch";
 import { favPick, favsOf } from "../favorites";
-import { bestFighters, roleOf } from "../expeditions/expeditionSim";
-import { SMOVES, duelBoost, loadoutOf } from "../story/storySim";
+import { bestFighters } from "../expeditions/expeditionSim";
+import { duelBoost } from "../story/storySim";
 import Loadout from "../story/Loadout";
 import { Battle, afterBox } from "../story/StoryRun";
 import { yardOf, rivalName, purseOf, goEasyOf, SESSION_SECS } from "../yard/yard";
 import { makeRoom, roomAct, roomTick, pickLimit, canOrder, cantStart, rivalHere, viewFor, sideOf, TEAM_SIZE } from "./skirmishRoom";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-const movesText = (c) => { const L = loadoutOf(c); return (L.picks.map(k => SMOVES[k].name).join(" + ") || "just Attack") + (L.sup ? ` + super ${SMOVES[L.sup].name}` : ""); };
 const free = (c, myId) => canManage(c, myId) && !c.away && !c.nest && c.grow == null;
 
 export default function SkirmishRun({ net, host = true, mode = "versus", world, W, myId, partnerId, partnerHere = false, nameOf = (x) => x, onExit }) {
@@ -95,7 +96,7 @@ function Lobby({ room, rv, world, W, myId, partnerId, mySlot, host, act, pName, 
           {rv ? (
             <div data-rival style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <b style={{ fontSize: 16 }}>{rivalName(rv)}</b>
-              <span style={{ color: "#ffd65a", fontWeight: 900 }}>Fight {rv.lvl}{rv.champ ? ` · Champion round ${rv.round}` : ""}</span>
+              <ReadyBadge team={allPicks.map(id => world.creatures?.[id])} forFight={rv.lvl} />{rv.champ && <span style={{ color: "#ffd65a", fontWeight: 900 }}>Champion round {rv.round}</span>}
               <span style={{ display: "flex", gap: 2 }}>{rv.team.map((sp, i) => <Pic key={i} c={{ species: sp, traits: { hue: rv.hues?.[i] || 0 } }} size={30} />)}</span>
               <span style={{ fontSize: 12, color: C.dim }}>Win: {purseOf(rv)} coins and Fight practice.{easy > 1 ? ` They'll go easy on you (+${Math.round((easy - 1) * 100)}%).` : ""}</span>
             </div>
@@ -110,7 +111,7 @@ function Lobby({ room, rv, world, W, myId, partnerId, mySlot, host, act, pName, 
           <TeamPicker n={limit} picks={me.picks} list={list} taken={allPicks.filter(id => !me.picks.includes(id))}
             onSet={(ids) => act({ k: "setpicks", ids })} world={world} W={W} myId={myId}
             best={() => favPick(list.filter(c => !allPicks.includes(c.id) || me.picks.includes(c.id)), limit, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
-            sub={(c) => `${roleOf(c)} · Fight ${c.skills?.fight || 1} · ${movesText(c)}`} />
+            sub={(c) => battleLine(c)} />
         )}
         <Loadout ids={me.picks} world={world} W={W} myId={myId} />
         {room.players[1] && (

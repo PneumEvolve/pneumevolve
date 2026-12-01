@@ -17,6 +17,7 @@ import { newDuel, duelRound, MAX_ROUNDS } from "../story/storySim";
 import { addSkillXp } from "../ranch";
 import { townBonus } from "../shop";
 import { SPECIES } from "../species";
+import { hasPerk } from "../farmer";
 
 export const YARD_TEAM = 4;
 export const VISIT_GAP_MIN = 15, VISIT_GAP_MAX = 25;   // minutes between visits
@@ -111,7 +112,9 @@ export const okForTeam = (c) => c && !c.away && c.grow == null;
 
 // ── fights ──
 // snapshot of a creature (so the replay never changes, even if it levels up mid-fight)
-const snap = (c) => ({ id: c.id, name: c.name, species: c.species, genes: c.genes, skills: { fight: c.skills?.fight || 1 }, traits: c.traits || {}, loadout: c.loadout });
+// (with its friends and the owner's Battle Cry perk, so the bonuses replay the same)
+const snap = (c, w) => ({ id: c.id, name: c.name, species: c.species, genes: c.genes, skills: { fight: c.skills?.fight || 1 }, traits: c.traits || {}, loadout: c.loadout,
+  friends: c.friends || {}, bc: hasPerk(w, c.owner, "battlecry") });
 
 // Play a whole fight from its seed and cut it into steps for the farm to show.
 // Returns { units, steps, dur, aWins, rounds }. Cached (every frame asks).
@@ -158,7 +161,7 @@ export function timeline(f) {
 
 function newFight(w, at) {
   const Y = yardOf(w), rv = rivalFor(w);
-  const f = { at, seed: hash(`yard:${at}:${Y.fights || 0}`), rival: rv.idx, champ: rv.champ, rematch: !!rv.rematch, lvl: rv.lvl, team: teamOf(w).map(snap), boost: boostFor(w, rv) };
+  const f = { at, seed: hash(`yard:${at}:${Y.fights || 0}`), rival: rv.idx, champ: rv.champ, rematch: !!rv.rematch, lvl: rv.lvl, team: teamOf(w).map(c => snap(c, w)), boost: boostFor(w, rv) };
   const tl = timeline(f);
   return { ...f, dur: tl.dur, aWins: tl.aWins, rounds: tl.rounds };
 }

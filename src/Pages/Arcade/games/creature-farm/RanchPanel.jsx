@@ -13,6 +13,7 @@
 //   layout="drawer"   Walk mode: the "Ranch" button opens it as a drawer
 // No emojis: icons are drawn in code.
 
+import BattleCard from "./BattleCard";
 import FavStar from "./FavStar";
 import JobsBoard, { fieldCover } from "./JobsBoard";
 import { MEDAL_SHOP } from "./gauntlet/gauntletSim";
@@ -560,6 +561,7 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
             <div style={{ fontSize: 12, color: C.dim }}>Talents: {typeCounts(c).map(({ type, n }) => TALENTS[type] && `${TALENTS[type].text} (+${Math.round(TALENTS[type].boost * n / 4 * 100)}%)`).filter(Boolean).join(" · ") || "none"}</div>
           <div>
             <div style={sub}>Moves <span style={{ color: C.faint, textTransform: "none", letterSpacing: 0 }}>(it brings 2 to every battle, picked from what its genes give it: 1 gene of a type = its 1st move, 2 = its 2nd too, 3 or 4 = its 3rd too. Its super is always its main type's{isPure(c) ? "; purebred, so it has Pure Power: its super hits 50% harder" : "; purebreds' supers hit 50% harder"})</span></div>
+            <div style={{ marginTop: 6 }}><BattleCard c={c} world={world} /></div>
             {c.owner === String(myId) ? <div style={{ marginTop: 4 }}><Loadout ids={[c.id]} world={world} W={W} myId={myId} /></div> : null}
             <div style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 6 }}>
               {movesFor(c).map((m, k) => (

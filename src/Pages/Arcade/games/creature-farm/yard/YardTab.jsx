@@ -3,12 +3,13 @@
 // The Ranch's Sparring Yard tab: the Yard team, the next rival and the ladder,
 // pause/ring the bell, and the record. (The quick version is the Yard's menu on
 // the farm, FarmMenus.jsx.) Card / Portrait come in through `ui`.
+import { battleLine } from "../BattleCard";
+import ReadyBadge from "../ReadyBadge";
 import React from "react";
 import { C } from "../../../ui";
 import TeamPicker from "../minis/TeamPicker";
 import { favPick, favsOf } from "../favorites";
-import { roleOf, bestFighters } from "../expeditions/expeditionSim";
-import { SMOVES, loadoutOf } from "../story/storySim";
+import { bestFighters } from "../expeditions/expeditionSim";
 import Loadout from "../story/Loadout";
 import {
   yardOf, yardNow, yardBuilt, rivalFor, rivalName, purseOf, medalsOf, goEasyOf, whyNot, okForTeam, minsText, clock,
@@ -20,7 +21,6 @@ const btn = (active = false, extra = {}) => ({
   background: active ? C.accent : "rgba(255,255,255,0.06)", color: active ? "#1a1300" : C.text,
   border: active ? "none" : "1px solid rgba(255,255,255,0.15)", ...extra,
 });
-const movesText = (c) => { const L = loadoutOf(c); return (L.picks.map(k => SMOVES[k].name).join(" + ") || "just Attack") + (L.sup ? ` + super ${SMOVES[L.sup].name}` : ""); };
 
 export default function YardTab({ world, W, myId, now, nameOf = (id) => `Player ${id}`, ui }) {
   const { Card, Portrait } = ui;
@@ -53,6 +53,7 @@ export default function YardTab({ world, W, myId, now, nameOf = (id) => `Player 
           It plays on its own while you watch, or walk up to the ring and fight them yourself. Your team keeps its jobs; each fight costs {ENERGY_COST} energy and needs {READY_ENERGY}.
           Win: coins and {SESSION_SECS / 60} minutes of Fight practice (half for a loss).
         </div>
+        <div><ReadyBadge team={team.map(id => world.creatures?.[id])} forFight={rv.lvl} /> <span style={{ fontSize: 12, color: C.dim }}>against {rivalName(rv)}</span></div>
         <div style={{ fontSize: 14, fontWeight: 900, color: why && !st.phase.match(/coming|fight|manual|result/) ? "#ffcf8a" : C.good }}>{statusText}</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button data-yard-bell disabled={!W.canAct || !!why || ["coming", "fight", "manual"].includes(st.phase)} onClick={() => W.dispatch({ type: "yard_call" })} style={btn(W.canAct && !why && !["coming", "fight", "manual"].includes(st.phase))}>Ring the bell (call them now)</button>
@@ -64,7 +65,7 @@ export default function YardTab({ world, W, myId, now, nameOf = (id) => `Player 
         <TeamPicker n={YARD_TEAM} picks={team} list={list} busy={!W.canAct || fighting} label="Yard team"
           onSet={(ids) => W.dispatch({ type: "yard_team", cids: ids })} world={world} W={W} myId={myId}
           best={() => favPick(list, YARD_TEAM, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
-          sub={(c) => `${roleOf(c)} · Fight ${c.skills?.fight || 1} · ${Math.floor(c.energy ?? 100)}% energy · ${movesText(c)}`} />
+          sub={(c) => battleLine(c, `${Math.floor(c.energy ?? 100)}% energy`)} />
         <Loadout ids={team} world={world} W={W} myId={myId} />
       </Card>
 

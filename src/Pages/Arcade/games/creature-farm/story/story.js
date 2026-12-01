@@ -5,7 +5,8 @@
 // battle. The farm remembers how far you've got (w.story), shared by both farmers.
 //
 //   scene line: { who, text }   who: narrator | dot | gooey | barnaby | team
-//   battle:     { id, name, foes: [kinds], mult, tip, reward: { coins, goods } }
+//   battle:     { id, fight, name, foes: [kinds], mult, tip, reward: { coins, goods } }
+//               fight: the Fight level it's meant for (a team at that level wins ~80% on Auto; see the tests)
 
 export const CAST = {
   narrator: { name: "",            color: "#c9c3d9" },
@@ -27,14 +28,14 @@ export const CHAPTERS = [
         { who: "team", text: "(Your creatures look at each other.)" },
         { who: "dot", text: "Bring your toughest critters. Or your fluffiest. Honestly, I'll take anything." },
       ] },
-      { battle: { id: "1-1", name: "Three Goops in a Trenchcoat", foes: ["goop", "goop", "goop"], mult: 1,
+      { battle: { id: "1-1", fight: 1, name: "Three Goops in a Trenchcoat", foes: ["goop", "goop", "goop"], mult: 1,
         tip: "Your creatures already know what to do: their plan is over their heads. Press Go, or turn on Auto and watch. Tap a creature to change its plan.",
         reward: { coins: 40, goods: { berry: 6 } } } },
       { scene: [
         { who: "dot", text: "You did it! Oh no. There's more. There's always more." },
         { who: "dot", text: "That one's spitting. Don't let it spit on you. It's very rude." },
       ] },
-      { battle: { id: "1-2", name: "Spit Happens", foes: ["goop", "spitter", "goop"], mult: 1.05,
+      { battle: { id: "1-2", fight: 1, name: "Spit Happens", foes: ["goop", "spitter", "goop"], mult: 1.05,
         tip: "Goop show what they'll do next, and how hard (the red number). Spitters hit hard: knock them out first.",
         reward: { coins: 50, goods: { carrot: 6 } } } },
       { scene: [
@@ -45,7 +46,7 @@ export const CHAPTERS = [
         { who: "gooey", text: "...I forgot. I'm a goop. My brain is also goop." },
         { who: "gooey", text: "Oh! That's my cousin Brian. He's winding up a big one. You might want to stop him." },
       ] },
-      { battle: { id: "1-3", name: "Brute Force", foes: ["goop", "brute"], mult: 1.1,
+      { battle: { id: "1-3", fight: 1, name: "Brute Force", foes: ["goop", "brute"], mult: 1.1,
         tip: "The Brute winds up, then SMASHES next round. Stun it first (Rock Toss, Root Snare) and the smash never happens, or shield whoever it's aiming at.",
         reward: { coins: 60, goods: { pebble: 8 } } } },
       { scene: [
@@ -53,14 +54,14 @@ export const CHAPTERS = [
         { who: "dot", text: "My veggie patch! It's all... mossy goop now." },
         { who: "gooey", text: "Ooh, that's my auntie. She hates fire. Just saying." },
       ] },
-      { battle: { id: "1-4", name: "The Mossy Patch", foes: ["mossgoop", "bulb", "mossgoop"], mult: 1.15,
+      { battle: { id: "1-4", fight: 1, name: "The Mossy Patch", foes: ["mossgoop", "bulb", "mossgoop"], mult: 1.15,
         tip: "Moss goop are weak to Emberpups (they take extra). The Goop Bulb heals the others: pop it first!",
         reward: { coins: 70, goods: { moss: 10 } } } },
       { scene: [
         { who: "dot", text: "Why is the hay on fire? Why is the GOOP on fire?" },
         { who: "gooey", text: "Ember goop! They hate water. And a wet goop REALLY hates getting zapped." },
       ] },
-      { battle: { id: "1-5", name: "Hot Goop Summer", foes: ["embergoop", "embergoop", "embergoop"], mult: 1.2,
+      { battle: { id: "1-5", fight: 3, name: "Hot Goop Summer", foes: ["embergoop", "embergoop", "embergoop"], mult: 1.2,
         tip: "Ember goop are weak to Puddlets and Snowpuffs. A Puddlet's attack soaks a goop, then any Zapling zap on it does double. Zap combo!",
         reward: { coins: 80, goods: { ember: 10 } } } },
       { scene: [
@@ -70,7 +71,7 @@ export const CHAPTERS = [
         { who: "barnaby", text: "HAVE YOU SEEN A... SMALL... YELLOW... SQUEAKY..." },
         { who: "barnaby", text: "NEVER MIND. FIGHT ME." },
       ] },
-      { battle: { id: "1-boss", name: "Big Barnaby", foes: ["barnaby"], mult: 1, boss: true,
+      { battle: { id: "1-boss", fight: 3, name: "Big Barnaby", foes: ["barnaby"], mult: 1, boss: true,
         tip: "Barnaby winds up big smashes (stun him or shield up), slams everyone now and then, and sneezes out gooplings at half health. Keep your healer going!",
         reward: { coins: 200, goods: { brick: 4 }, egg: "rare" } } },
       { scene: [

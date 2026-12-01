@@ -48,7 +48,7 @@ export const TOWN = {
   library:  { name: "Library",      per: 0.02, base: 1000, desc: "Creatures learn faster at their jobs", unit: "faster job practice" },
   fountain: { name: "Fountain",     per: 0.02, base: 1000, desc: "Happiness drops more slowly", unit: "slower happiness drop", max: 0.6 },
   clock:    { name: "Clock Tower",  per: 0.02, base: 1000, desc: "Crops grow faster", unit: "faster crops" },
-  arena:    { name: "Arena",        per: 0.03, base: 1200, desc: "More Fight practice from Sparring, Skirmishes and the Story", unit: "more Fight practice from battles" },
+  arena:    { name: "Arena",        per: 0.03, base: 1200, desc: "More Fight practice from every battle", unit: "more Fight practice from battles" },
 };
 export const TOWN_GROW = 1.5;
 export const townLevel = (w, k) => Math.max(0, Math.floor(w?.town?.[k] || 0));

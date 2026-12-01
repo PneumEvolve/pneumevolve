@@ -132,7 +132,7 @@ function startBattle(st, ctx) {
   st.players.forEach((p, slot) => { if (p) for (const id of p.picks) { const c = ctx.world.creatures?.[id]; if (c) team.push({ c, slot }); } });
   if (!team.length) { st.phase = "lobby"; st.note = "team"; return true; }
   st.seed = (st.seed * 1103515245 + 12345) >>> 0;
-  st.battle = newBattle(team, s.battle.foes, { seed: st.seed, mult: s.battle.mult || 1 });
+  st.battle = newBattle(team, s.battle.foes, { seed: st.seed, mult: s.battle.mult || 1, world: ctx.world });
   st.bid = s.battle.id; st.phase = "battle"; st.outcome = null; st.wait = 0.5;
   clearReady(st);
   return true;

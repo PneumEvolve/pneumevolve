@@ -20,6 +20,7 @@
 // Pure functions on plain objects (the co-op room keeps the state on the host).
 
 import { movePool, pickedMoves, superOf, isPure, PURE_POWER } from "../wilds/wildsSim";
+import { battleBonus } from "../battleBonus";
 import { ROLES } from "../wilds/wildsSim";
 import { SPECIES } from "../species";
 
@@ -79,16 +80,19 @@ const ZAPS = new Set(["chain", "static"]);
 
 // ── your creatures ───────────────────────────────────────────────────────────
 // Health and punch come from its type (Wilds role) and Fight level.
-export function storyUnit(c, slot, i, autoOff = []) {
+// ctx: { mates: other creature ids on its team, world | battlecry } for friends and perks (battleBonus.js)
+export function storyUnit(c, slot, i, autoOff = [], ctx = {}) {
   const R = ROLES[c.species] || ROLES.pebblet, f = c.skills?.fight || 1, lvl = 1 + TUNE.lvl * (f - 1);
   const L = loadoutOf(c), specials = L.picks;
-  const hp = Math.round((R.hp / 3.5) * lvl * (c.traits?.rare ? 1.1 : 1));
+  const B = battleBonus(c, ctx.mates || [], { world: ctx.world, battlecry: ctx.battlecry ?? c.bc });   // hats, golden, personality, friends: the same in every battle
+  const hp = Math.round((R.hp / 3.5) * lvl * B.hp);
   return {
     id: `u${i}`, cid: c.id, side: "me", slot, name: c.name, species: c.species, traits: c.traits || {}, weak: [],
     // atk: +5 so tanks and healers still chip in
-    hp, maxHp: hp, atk: Math.round((R.dmg * 1.2 + 5) * lvl), armor: R.armor || 0, fight: f,
+    hp, maxHp: hp, atk: Math.round((R.dmg * 1.2 + 5) * lvl * B.atk), armor: R.armor || 0, fight: f,
+    healMul: B.heal, cdCut: B.cdCut, supRate: B.supRate, regen: B.regen,
     moves: ["attack", ...specials].map(k => ({ k, t: 0, auto: !autoOff.includes(k) })),
-    sup: L.sup ? { k: L.sup, charge: 0, used: false, auto: !autoOff.includes(L.sup) } : null,
+    sup: L.sup ? { k: L.sup, charge: B.champion ? 50 : 0, used: false, auto: !autoOff.includes(L.sup) } : null,   // a Champion's super starts half charged
     st: {}, plan: null, manual: false, down: false, pure: isPure(c),
   };
 }
@@ -119,10 +123,10 @@ function rnd(b) { b.seed = (b.seed + 0x6D2B79F5) >>> 0; let t = b.seed; t = Math
 
 // ── a battle ─────────────────────────────────────────────────────────────────
 // team: [{ c, slot }] · foes: [kind, …] · mult: goop toughness
-export function newBattle(team, foes, { seed = 1, mult = 1, autoOff = {} } = {}) {
+export function newBattle(team, foes, { seed = 1, mult = 1, autoOff = {}, world = null } = {}) {
   const b = {
     seed: seed >>> 0 || 1, round: 1, phase: "plan", result: null, events: [], log: [],
-    me: team.map((m, i) => storyUnit(m.c, m.slot, i, autoOff[m.c.id] || [])),
+    me: team.map((m, i) => storyUnit(m.c, m.slot, i, autoOff[m.c.id] || [], { mates: team.map(x => x.c.id).filter(id => id !== m.c.id), world })),
     foes: foes.map((k, i) => foeUnit(k, i, mult)), nextFoe: foes.length, mult,
   };
   planRound(b);
@@ -241,7 +245,7 @@ function hurt(b, src, g, amount, tags = []) {
   if (src && (g.weak || []).includes(src.species)) { n *= 1.6; tags.push("weak"); }
   if ((g.st.shield || 0) > 0 && !tags.includes("pierce")) n *= 0.4;
   if ((g.st.stone || 0) > 0) n *= 0.65;
-  if (g.sup && !g.sup.used) g.sup.charge = Math.min(100, g.sup.charge + SUPER_HIT);
+  if (g.sup && !g.sup.used) g.sup.charge = Math.min(100, g.sup.charge + SUPER_HIT * (g.supRate || 1));
   n = Math.max(1, Math.round(n));
   g.hp = Math.max(0, g.hp - n);
   b.events.push({ k: "hit", id: g.id, n, tags, by: src?.id, hp: g.hp });
@@ -259,7 +263,7 @@ function knockOut(b, g) {
 }
 function heal(b, u, amount) {
   if (u.down) return;
-  const n = Math.min(u.maxHp - u.hp, Math.round(amount));
+  const n = Math.min(u.maxHp - u.hp, Math.round(amount * (b._healMul || 1)));   // a Rain Hat heals more
   if (n <= 0) return;
   u.hp += n; b.events.push({ k: "heal", id: u.id, n, hp: u.hp });
 }
@@ -274,7 +278,8 @@ function useMove(b, u) {
   if (!foes.length) return;
   let target = unitById(b, plan.target);
   if (!target || target.down || !b.foes.includes(target)) target = bestTarget(b, u);
-  const m = u.moves.find(x => x.k === k); if (m && SMOVES[k].cd) m.t = SMOVES[k].cd;
+  const m = u.moves.find(x => x.k === k); if (m && SMOVES[k].cd) m.t = Math.max(1, SMOVES[k].cd - (u.cdCut || 0));   // some hats: back a round sooner
+  b._healMul = u.healMul || 1;
   const isSuper = !m && u.sup && u.sup.k === k;
   if (isSuper) u.sup.used = true;
   b.events.push({ k: "act", id: u.id, move: k, target: SMOVES[k].target === "foe" ? target?.id : null, super: isSuper || undefined });
@@ -354,6 +359,7 @@ function useMove(b, u) {
       break;
     default: break;
   }
+  b._healMul = 1;
 }
 function stun(b, g) { g.st.stun = 1; if (g.st.charged) { g.st.charged = false; b.events.push({ k: "combo", id: g.id, text: "Wind-up stopped!" }); } else b.events.push({ k: "status", id: g.id, s: "stun" }); }
 const refreshIntent = (b, g) => { if (g.intent) g.intent.n = intentDamage(b, g, g.intent.k); };
@@ -381,8 +387,10 @@ const TIMED = ["shield", "taunt", "thorns", "burn", "soak", "stun", "weak", "sho
 function endOfRound(b, units) {
   for (const u of units) {
     if (u.down) continue;
+    b._healMul = 1;
     if ((u.st.regen || 0) > 0) heal(b, u, u.maxHp * 0.08);
-    if (u.sup && !u.sup.used) u.sup.charge = Math.min(100, u.sup.charge + SUPER_ROUND);
+    if (u.regen) heal(b, u, u.maxHp * u.regen);                       // Flower Pot
+    if (u.sup && !u.sup.used) u.sup.charge = Math.min(100, u.sup.charge + SUPER_ROUND * (u.supRate || 1));
   }
 }
 
@@ -432,7 +440,8 @@ export const typeName = (s) => SPECIES[s]?.name || s;
 // replayed exactly.
 // opts.boost: { A: 1.2 } gives that side 20% more health and attack (help for the weaker team)
 export function newDuel(teamA, teamB, seed = 1, opts = {}) {
-  const a = teamA.map((c, i) => storyUnit(c, 0, i)), b = teamB.map((c, i) => ({ ...storyUnit(c, 1, i), id: `v${i}` }));
+  const mates = (team, c) => team.map(x => x.id).filter(id => id !== c.id);
+  const a = teamA.map((c, i) => storyUnit(c, 0, i, [], { mates: mates(teamA, c), world: opts.world })), b = teamB.map((c, i) => ({ ...storyUnit(c, 1, i, [], { mates: mates(teamB, c), world: opts.world }), id: `v${i}` }));
   for (const u of b) u.side = "foe";
   for (const [side, L] of [["A", a], ["B", b]]) {
     const k = opts.boost?.[side];

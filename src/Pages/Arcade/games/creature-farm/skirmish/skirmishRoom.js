@@ -139,7 +139,7 @@ function start(st, ctx) {
   }
   if (!A.length || !B.length) { st.note = "Someone on a team isn't around any more."; st.phase = "lobby"; return true; }
   st.seed = (st.seed * 1103515245 + 12345) >>> 0;
-  const d = newDuel(A, B, st.seed, { boost });
+  const d = newDuel(A, B, st.seed, { boost, world: W });
   d.A.forEach((u, k) => { u.slot = aSlots[k]; });
   st.battle = d; st.phase = "battle"; st.outcome = null; st.wait = 0.5; st.auto = false; st.note = null;
   clearReady(st);

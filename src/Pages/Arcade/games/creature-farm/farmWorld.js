@@ -38,7 +38,7 @@ import {
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
 import { withTogether, partWays, forget, migrateBuddies, TEAM_SECS } from "./friends";
 import { ZONES, FIGHTERS, FOODS, PACK_MAX, FIGHTS_PER_TICK, newExpedition, advanceExpedition, applyFight, endExpedition, settle, postcardLine } from "./expeditions/expeditionSim";
-import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
+import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, STORY_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby, genesOf } from "./eggs";
 
 // ── Map (world units; the canvas scales to fit) ──────────────────────────────
@@ -416,7 +416,7 @@ function mergeExp(w, a, ctx, list) {
       if (c.energy < 30 && c.job) c.resting = true;
       c.happy = Math.min(100, (c0.happy || 0) + (e.ended.why === "beaten" ? 0 : 6));
       const skill = id === e.hauler ? "haul" : "fight";
-      for (const line of addSkillXp(c, skill, e.xp[id] || 0)) log = addLog(log, { ...a, by: null }, line, "catch");
+      for (const line of addSkillXp(c, skill, (e.xp[id] || 0) * (skill === "fight" ? 1 + townBonus(w, "arena") : 1))) log = addLog(log, { ...a, by: null }, line, "catch");   // the Town's Arena: every battle
       creatures[id] = c;
     }
     const names = cids.map(id => creatures[id]?.name).filter(Boolean);
@@ -814,7 +814,7 @@ function farmRules(w0, a) {
           const c = x.creatures[id];
           if (!c || c.away !== "stampede") continue;
           const nc = { ...c, skills: { ...c.skills }, xp: { ...(c.xp || {}) }, away: false, resting: false };
-          if ((a.crew || []).includes(id)) addSkillXp(nc, "fight", Math.min(3600, Math.max(0, Number(a.secs) || 0) * 3));
+          if ((a.crew || []).includes(id)) addSkillXp(nc, "fight", Math.min(4800, Math.max(0, Number(a.secs) || 0) * 4) * (1 + townBonus(w, "arena")));   // ~4 min of practice a minute
           x.creatures[id] = nc;
         }
         x.stampede = null;
@@ -904,7 +904,7 @@ function farmRules(w0, a) {
         if (!c0) continue;
         const m = back.get(id) || {};
         const c = { ...c0, away: false, energy: m.down ? 15 : Math.max(10, (c0.energy ?? 100) - 20), happy: Math.max(0, Math.min(100, (c0.happy || 0) + (won ? 6 : m.down ? -5 : 0))) };
-        for (const line of addSkillXp(c, "fight", FIGHT_XP_SECS * played)) log = addLog(log, a, line, "catch");
+        for (const line of addSkillXp(c, "fight", FIGHT_XP_SECS * played * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");
         creatures[id] = c;
       }
       const coins = GAUNTLET_COINS[fightsWon] + BONUS_COINS * bonuses;
@@ -945,7 +945,7 @@ function farmRules(w0, a) {
         const c0 = creatures[id];
         if (!c0) continue;
         const c = { ...c0, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };
-        for (const line of addSkillXp(c, "fight", FIGHT_XP_SECS * (won ? 1 : 0.4) * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");   // the Town's Arena
+        for (const line of addSkillXp(c, "fight", STORY_XP_SECS * (won ? 1 : 0.4) * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");   // the Town's Arena
         creatures[id] = c;
       }
       const x = { ...w, creatures };
@@ -1371,7 +1371,7 @@ function farmRules(w0, a) {
         if (!c0) continue;
         const r = res.get(id) || { hp: 0.3, xp: 0 };
         const c = { ...c0, away: false, energy: Math.round(Math.max(8, Math.min(100, 15 + 45 * (Number(r.hp) || 0))) * 100) / 100, happy: Math.max(0, Math.min(100, c0.happy + (a.won ? 8 : -6))) };
-        for (const line of addSkillXp(c, "fight", Math.max(0, Math.min(6 * 3600, Number(r.xp) || 0)))) log = addLog(log, a, line, "catch");
+        for (const line of addSkillXp(c, "fight", Math.max(0, Math.min(6 * 3600, Number(r.xp) || 0)) * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");
         creatures[id] = c;
       }
       x.creatures = creatures;
@@ -1560,7 +1560,7 @@ function farmRules(w0, a) {
       // farmer vs farmer: the Yard keeps score
       const Y = yardOf(w), pvp = { ...(Y.pvp || {}) };
       if (a.winner != null) pvp[String(a.winner)] = (pvp[String(a.winner)] || 0) + 1;
-      return { ...w, creatures, yard: a.winner != null ? { ...Y, pvp } : w.yard, log: addLog(log, a, `Sparring: ${who(win)} beat ${who(lose)}${a.upset ? " (upset!)" : ""}`, "catch") };
+      return { ...w, creatures, yard: a.winner != null ? { ...Y, pvp } : w.yard, log: addLog(log, a, `sparred at the Yard: ${who(win)} beat ${who(lose)}${a.upset ? " (upset!)" : ""}`, "catch") };
     }
     // Name a creature (owner only, any time).
     // ── Late-game coin sinks (shop.js) ──
