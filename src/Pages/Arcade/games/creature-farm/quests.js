@@ -12,7 +12,7 @@ import { stickerCount } from "./stickers";
 import { farmerOf } from "./farmer";
 
 // what counts as playing a run
-const RUN_TYPES = new Set(["run_won", "run_loot", "market_end", "fair_end", "race_end", "hill_end", "wilds_end", "gauntlet_end", "story_done", "skirmish_done", "yard_done"]);
+const RUN_TYPES = new Set(["run_won", "run_loot", "market_end", "fair_end", "race_end", "hill_end", "wilds_end", "gauntlet_end", "story_done", "skirmish_done", "yard_done", "squadbattle_end"]);
 // per-player counters: action type → counter
 const COUNT = { plant: "plant", harvest: "harvest", fill_trough: "trough", warm_egg: "warm", market_end: "market", wilds_end: "wilds", set_loadout: "moves", exp_go: "exp" };
 

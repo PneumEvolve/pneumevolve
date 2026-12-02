@@ -43,6 +43,7 @@ import {
   drawCropSprite, drawHeart, drawBowl, drawSun, drawPaw, drawQuestion, drawWorkIcon,
 } from "./drawFarm";
 import StampedeRun from "./stampede/StampedeRun";
+import SquadBattle from "./squads/SquadBattle";
 import { RARITY_INFO, eggPreview, canAfford, typeLabel, comboKey, roomForBaby } from "./eggs";
 import { ItemIcon, EggIcon, EggCostList, clock as fmtClock } from "./RanchPanel";
 import { Postcard } from "./expeditions/ExpeditionsTab";
@@ -112,6 +113,10 @@ const RUNS = [
     pitch: "Pick 4 creatures between you, choose a route, and fight in real time.",
     loot: ["Coins every fight (more the deeper you go), 160 from the Goop King", "Goods and wild crystals", "The Goop King always guards an egg (Meadow Trail: uncommon to legendary … The Wild Heart: epic or legendary); big goop sometimes has one", "New friends: wild creatures that want to join your farm", "Fight practice"],
     how: "Mix a Tank, a Healer and some damage, and pack food for the road. Either of you can pause." },
+  { id: "squads", name: "Squad Battle", ready: true, mini: true, group: "Adventures", time: "about 3 min", who: "Solo", play: "Build squads",
+    pitch: "NEW (test version): your whole farm in squads of 4. Drop them in like cards and wreck the Goop Nest.",
+    loot: ["Coins: 70 / 120 / 200 for a win on Easy / Normal / Hard (a quarter for a loss)", "Fight practice for every creature you drop in, win or lose"],
+    how: "Auto-build up to 8 even squads (each gets a tank and a healer if it can; friends stay together), or swap creatures yourself. In battle you hold 4 squad cards and energy fills up: drag a card onto your half of the field to drop that squad in. They fight on their own with their picked moves. The more creatures you have out, the more goop the Nest sends, so pick your moments. A squad's card comes back when the whole squad is knocked out." },
   { id: "defend", name: "Defend the Farm", ready: true, group: "Adventures", time: "5 min", who: "Co-op", play: "Defend!",
     pitch: "5 waves of goop march on the Barn. Keep them off it.",
     loot: ["Bricks, blankets and lanterns every wave (more on harder levels)", "Coins every wave, 60 from the Goop King", "The Goop King drops an egg and wild crystals", "A win: Peaceful Night (everyone works faster for 2 hours)", "First win on each level: a thank-you gift from the neighbours"],
@@ -952,6 +957,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       {myRun?.kind === "skirmish" && <SkirmishRun net={net} host={myRun.host} mode={myRun.level === "rival" ? "rival" : "versus"} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "story" && <StoryRun net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "gauntlet" && <Gauntlet net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
+      {myRun?.kind === "squads" && <SquadBattle world={world} W={W} myId={myId} onExit={exitRun} />}
       {myRun?.kind === "hill" && (
         <HillClimb net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
@@ -1120,7 +1126,7 @@ function CrewPicker({ world, myId, dispatch, canAct, leader }) {
 }
 
 // what the shared loot (runLoot.js) comes to for a run, in words
-const RUN_MIN = { market: 2, fair: 2, races: 1.5, hill: 1.5, story: 1.5, skirmish: 2, gauntlet: 10, wilds: 12, defend: 5, stampede: 7 };
+const RUN_MIN = { squads: 3, market: 2, fair: 2, races: 1.5, hill: 1.5, story: 1.5, skirmish: 2, gauntlet: 10, wilds: 12, defend: 5, stampede: 7 };
 const runShare = (r) => {
   const m = RUN_MIN[r.id] || 5;
   if (m >= 10) return `${Math.round(m / 10)} Medal and ${Math.round(m / 5)} crystals a run`;

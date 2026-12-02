@@ -184,7 +184,7 @@ export const NODE_NAMES = NODE_TYPES;
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function rand(st) {                                  // mulberry32 kept in the state (so the host can save/restore it)
+export function rand(st) {                                  // mulberry32 kept in the state (so the host can save/restore it)
   st.rng = (st.rng + 0x6D2B79F5) >>> 0;
   let t = st.rng;
   t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -482,7 +482,7 @@ function addGoods(into, add) { for (const [k, n] of Object.entries(add)) into[k]
 const luckOf = (st) => (1 + 0.3 * (st.bless.luck || 0)) * Math.max(1, ...st.squad.map(u => u.luck || 1));
 
 // ── Fights ────────────────────────────────────────────────────────────────────
-function spawnFoe(st, kind, x, y) {
+export function spawnFoe(st, kind, x, y) {
   const F = FOES[kind], d = st.depth;
   const T = TIERS[st.tier || 0];
   // the Goop King toughens up less per route than his goop do (he was the wall on Deep Woods)
@@ -558,7 +558,7 @@ function heal(st, target, amount) {
 }
 const living = (list) => list.filter(u => (u.side === 0 ? !u.ko : u.hp > 0));
 const nearest = (from, list) => { let best = null, bd = Infinity; for (const u of list) { const d = dist(from, u); if (d < bd) { bd = d; best = u; } } return best; };
-const tired = (st) => Math.max(0, st.t - TIRE_AFTER);                   // seconds past the fatigue mark
+const tired = (st) => (st.mode === "battle" ? 0 : Math.max(0, st.t - TIRE_AFTER));   // (a Squad Battle is long on purpose)                   // seconds past the fatigue mark
 const dmgMul = (st, u) => (1 + 0.15 * (st.bless.claws || 0)) * (u.st.glow > 0 ? 1.2 : 1) * (u.st.power > 0 ? 1.8 : 1) * (1 + 0.03 * tired(st));
 const healMul = (st) => Math.max(0.2, 1 - 0.02 * tired(st));
 const spdMul = (st, u) => (1 + 0.15 * (st.bless.paws || 0)) * (u.st.glow > 0 ? 1.4 : 1) * (u.st.haste > 0 ? 1.6 : 1) * (u.st.wind > 0 ? 1.3 : 1);
@@ -834,7 +834,7 @@ export function stepTrip(st, dt) {
   // enemies
   for (const e of living(st.enemies)) {
     const targets = living(st.squad);
-    if (!targets.length) break;
+    if (!targets.length && !st.base) break;
     const s = e.st, stuck = s.root > 0 || s.stun > 0;
     let target = s.taunt > 0 ? st.squad.find(u => u.id === s.tauntBy && !u.ko) : null;
     if (e.kind === "bulb") {
@@ -857,6 +857,8 @@ export function stepTrip(st, dt) {
     if (!target) target = nearest(e, targets);
     // Defend the Farm: barn-goers march on the Barn unless a creature is right in their face
     if (st.base && st.base.hp > 0 && e.goesForBarn && !(s.taunt > 0)) target = st.base;   // only a taunt (Shell Up) pulls them off
+    // Squad Battle: goop march on the Barn, but stop to fight any creature that gets close
+    if (st.mode === "battle" && st.base?.hp > 0 && !(s.taunt > 0) && (!target || dist(target, e) > (e.range > 100 ? e.range + 40 : 150))) target = st.base;
     if (e.kind === "boss") {
       e.slamT -= dt; e.summonT -= dt;
       if (e.wind > 0) {
@@ -902,6 +904,7 @@ export function stepTrip(st, dt) {
     damage(st, e, TOWER.dmg * (1 + 0.5 * (st.tier || 0)), null);
     fx(st, { k: "shot", x: t.x, y: t.y - 30, x2: e.x, y2: e.y - 14, col: "#ffe36b" });
   }
+  if (st.mode === "battle") return;                       // a Squad Battle decides its own ending (squads/battleSim.js)
   if (st.base && st.base.hp <= 0) { endFight(st, false, "The goop got into the Barn…"); return; }
   if (!living(st.squad).length) { endFight(st, false); return; }
   if (!living(st.enemies).length) endFight(st, true);

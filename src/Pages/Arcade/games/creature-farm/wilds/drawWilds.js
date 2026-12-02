@@ -142,10 +142,37 @@ function drawUnit(ctx, u, t, ui) {
 }
 
 function drawFoe(ctx, e, t) {
+  if (e.look === "nest") { drawNest(ctx, e, t); return; }
   if (e.look === "bulb") drawBulb(ctx, e, t);
   else drawGoop(ctx, { kind: e.look, x: e.x, y: e.y, id: Number(String(e.id).slice(1)) || 1, flash: e.flash > 0, hpFrac: 1 }, t);
   const s = e.kind === "boss" ? 3.2 : e.kind === "brute" ? 1.5 : e.kind === "swarm" ? 0.7 : 1;
   if (e.kind !== "boss") bar(ctx, e.x, e.y - 30 * s - 8, e.hp / e.maxHp, "#ff5d73", 26 * Math.max(0.8, s * 0.8));
+  statuses(ctx, e, t);
+}
+
+// Squad Battle's Goop Nest: a big pulsing mound with a glowing eye
+function drawNest(ctx, e, t) {
+  const p = 1 + Math.sin(t * 2.2) * 0.04, hurt = e.flash > 0, f = Math.max(0, e.hp / e.maxHp);
+  ctx.save(); ctx.translate(e.x, e.y);
+  ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); ctx.ellipse(0, 6, 78, 18, 0, 0, TAU); ctx.fill();
+  ctx.scale(p, 1 / p);
+  const g = ctx.createRadialGradient(-10, -50, 8, 0, -30, 90);
+  g.addColorStop(0, hurt ? "#ffffff" : "#b07ae8"); g.addColorStop(0.6, hurt ? "#e8d8ff" : "#6a3fb0"); g.addColorStop(1, "#3a1f66");
+  ctx.fillStyle = g; ctx.strokeStyle = "#2a1450"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-74, 4);
+  ctx.bezierCurveTo(-82, -50, -40, -96, 0, -98); ctx.bezierCurveTo(40, -96, 82, -50, 74, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // drips and bubbles
+  ctx.fillStyle = "rgba(160,255,140,0.75)";
+  for (let i = 0; i < 5; i++) { const a = i * 1.3 + t * 0.6, r = 4 + (i % 3) * 2; ctx.beginPath(); ctx.arc(Math.cos(a) * 46, -40 + Math.sin(a * 1.4) * 26, r, 0, TAU); ctx.fill(); }
+  // the eye
+  const blink = (t % 4) < 0.15 ? 0.15 : 1;
+  ctx.fillStyle = "#fff6c0"; ctx.beginPath(); ctx.ellipse(0, -52, 20, 14 * blink, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = "#e0262f"; ctx.beginPath(); ctx.ellipse(-4, -52, 8, 9 * blink, 0, 0, TAU); ctx.fill();
+  ctx.restore();
+  // health bar
+  ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(e.x - 60, e.y - 128, 120, 11);
+  ctx.fillStyle = f < 0.3 ? "#ff6b6b" : f < 0.5 ? "#ffcc4d" : "#c49bff"; ctx.fillRect(e.x - 59, e.y - 127, 118 * f, 9);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText(`GOOP NEST ${Math.round(f * 100)}%`, e.x, e.y - 133);
   statuses(ctx, e, t);
 }
 

@@ -39,6 +39,8 @@ import {
 import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
 import { withTogether, partWays, forget, migrateBuddies, TEAM_SECS } from "./friends";
 import { ZONES, FIGHTERS, FOODS, PACK_MAX, FIGHTS_PER_TICK, newExpedition, advanceExpedition, applyFight, endExpedition, settle, postcardLine } from "./expeditions/expeditionSim";
+import { cleanSquads } from "./squads/squads";
+import { LEVELS as SB_LEVELS } from "./squads/battleSim";
 import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, STORY_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby, genesOf } from "./eggs";
 
@@ -1653,6 +1655,29 @@ function farmRules(w0, a) {
       return { ...w, coins: Math.round((w.coins - total) * 100) / 100, creatures, trainResult, log: addLog(log, a, `hired trainers for ${plan.length} creature${plan.length === 1 ? "" : "s"} (${total} coins)${ups.length ? `: ${ups.length} leveled up` : ""}`, "info") };
     }
     // the 2 moves a creature brings to every battle, from the ones its genes allow (wildsSim.movePool)
+    // Squads (squads/squads.js): the whole list, checked (your creatures, each in one squad)
+    case "squads_set": {
+      if (!by) return w;
+      return { ...w, squads: { ...(w.squads || {}), [by]: cleanSquads(w, by, a.list) } };
+    }
+    // A Squad Battle ended: coins for the level, Fight practice for everyone who got dropped in
+    case "squadbattle_end": {
+      if (!by) return w;
+      const L = SB_LEVELS[a.level] || SB_LEVELS.normal, won = !!a.won;
+      const secs = Math.max(0, Math.min(900, Number(a.secs) || 0));
+      const creatures = { ...w.creatures };
+      let log = w.log;
+      for (const id of [...new Set(a.cids || [])].slice(0, 40)) {
+        const c0 = creatures[id];
+        if (!c0 || !canManage(c0, by)) continue;
+        const c = { ...c0, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };
+        for (const line of addSkillXp(c, "fight", Math.min(1800, secs * 2 * (won ? 1 : 0.5)) * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");
+        creatures[id] = c;
+      }
+      const coins = secs >= 20 ? Math.round(L.coins * (won ? 1 : 0.25)) : 0;
+      return { ...w, creatures, coins: Math.round((w.coins + coins) * 100) / 100,
+        log: addLog(log, a, won ? `wrecked a Goop Nest in a Squad Battle (${L.name}, +${coins} coins)` : `fought off goop in a Squad Battle (${L.name}, +${coins} coins)`, "visit") };
+    }
     case "set_loadout": {
       const c = w.creatures[a.cid];
       if (!by || !c || c.owner !== by) return w;
