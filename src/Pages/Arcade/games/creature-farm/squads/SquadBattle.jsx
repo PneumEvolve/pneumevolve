@@ -1,9 +1,9 @@
 // src/Pages/Arcade/games/creature-farm/squads/SquadBattle.jsx
 //
 // Squad Battle. Three screens:
-//   deck    – your squads (3 of one species each). Auto-build, tap a creature to swap in
-//             another of the same species, and pick the 8 that make your deck. Below: the
-//             goop's cards and what beats them.
+//   deck    – your 8 squads (3 of one species each). Tap a squad's kind to change it (it fills
+//             itself with your best of that kind), tap a creature to swap it, Fill best to redo
+//             them all. Pick how tough the goop are next to the Battle button.
 //   battle  – the field (two lanes, towers, Barn vs Goop Nest) with your hand below. Drag
 //             a card onto your half (or tap a card, then the field). Top or bottom half picks
 //             the lane.
@@ -16,7 +16,7 @@ import { ROLES } from "../wilds/wildsSim";
 import { drawFight, drawNest, drawBarn } from "../wilds/drawWilds";
 import { drawGoop } from "../stampede/drawStampede";
 import { fightPower } from "../expeditions/expeditionSim";
-import { autoSquads, squadsOf, squadPool, squadPower, speciesName, DECK, SQUAD_SIZE } from "./squads";
+import { deckSlots, fillDeck, squadPool, speciesCounts, speciesName, SQUAD_SPECIES } from "./squads";
 import { newBattle, stepBattle, deploy, squadCost, teamFight, cardBeats, goopBeats, LEVELS, ENERGY_MAX, DROP_MAX, FIELD, MATCH, OVERTIME, DOUBLE_AT, GOOP_CARDS, SPECIES_CARD } from "./battleSim";
 
 const fit = (w, h) => { const scale = Math.min(w / FIELD.W, h / FIELD.H); return { scale, ox: (w - FIELD.W * scale) / 2, oy: (h - FIELD.H * scale) / 2 }; };
@@ -71,117 +71,123 @@ function Tag({ children, col = "#9ee6a8", bg = "rgba(126,224,129,0.14)" }) {
 
 // ── Deck ─────────────────────────────────────────────────────────────────────
 function DeckScreen({ world, W, myId, level, setLevel, onStart, onExit }) {
-  const squads = squadsOf(world, myId);
-  const deck = squads.filter(s => s.deck);
-  const pool = squadPool(world, myId);
-  const [swap, setSwap] = useState(null);              // { si, i }
+  const slots = deckSlots(world, myId);
+  const counts = speciesCounts(world, myId);
+  const [open, setOpen] = useState(null);              // { slot, what: "kind" | member index }
+  const [help, setHelp] = useState(false);
   const save = (list) => W.dispatch({ type: "squads_set", list });
-  const build = () => save(autoSquads(world, myId));
-  const toggleDeck = (si) => {
-    const on = !squads[si].deck;
-    if (on && deck.length >= DECK) return;
-    save(squads.map((s, i) => (i === si ? { ...s, deck: on } : s)));
+  const fillBest = () => { save(fillDeck(world, myId, slots.map(s => s.species))); setOpen(null); };
+  // change a slot's kind: it fills itself with your best of that kind nobody else is using
+  const setKind = (si, sp) => {
+    const keep = Object.fromEntries(slots.map((s, i) => [i, s.cids]).filter(([i]) => Number(i) !== si));
+    save(fillDeck(world, myId, slots.map((s, i) => (i === si ? sp : s.species)), keep)); setOpen(null);
   };
-  const pick = (cid) => {
-    const list = squads.map(s => ({ ...s, cids: [...s.cids] }));
-    const here = list[swap.si], old = here.cids[swap.i];
-    const was = list.findIndex(s => s.cids.includes(cid));
-    if (was >= 0) list[was].cids[list[was].cids.indexOf(cid)] = old;
-    if (old) here.cids[swap.i] = cid; else here.cids.push(cid);
-    for (const s of list) s.cids = s.cids.filter(Boolean);
-    save(list.filter(s => s.cids.length)); setSwap(null);
+  // swap one creature for another of the same kind (if it's in another slot, they trade places)
+  const swapIn = (si, mi, cid) => {
+    const list = slots.map(s => ({ ...s, cids: [...s.cids] }));
+    const old = list[si].cids[mi], from = list.findIndex(s => s.cids.includes(cid));
+    if (from >= 0) { if (old) list[from].cids[list[from].cids.indexOf(cid)] = old; else list[from].cids = list[from].cids.filter(x => x !== cid); }
+    if (old) list[si].cids[mi] = cid; else list[si].cids.push(cid);
+    save(list); setOpen(null);
   };
-  const f = teamFight(world, deck);
-  const shown = [...squads.map((s, si) => ({ s, si }))].sort((a, b) => (b.s.deck - a.s.deck) || squadPower(world, b.s) - squadPower(world, a.s));
+  const ready = slots.filter(s => s.cids.length).length;
+  const f = teamFight(world, slots.filter(s => s.cids.length));
   return (
     <Shell title="Squad Battle · your deck" onLeave={onExit}>
-      <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ fontSize: 13, color: C.dim, maxWidth: 760 }}>
-          <b style={{ color: C.text }}>Knock down the goop towers and wreck their Nest.</b> Every squad is 3 of one kind, so a card always means one thing. The goop play cards too, with the same energy, so the trick is answering their cards with the squad that beats them. A squad stays out until it's knocked out, then its card comes back.
+      <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontSize: 13, color: C.dim, flex: 1, minWidth: 240 }}><b style={{ color: C.text }}>Your 8 squads.</b> Each is 3 of one kind. Tap a kind to change it, or a creature to swap it. Fill best puts your strongest of each kind in.</span>
+          <button data-fill-best disabled={!W.canAct} onClick={fillBest} style={btn(true, { padding: "8px 14px" })}>Fill best</button>
+          <button data-help onClick={() => setHelp(v => !v)} style={btn(help, { padding: "8px 12px" })}>{help ? "Hide goop cards" : "How to beat the goop"}</button>
         </div>
-        <Section title={`Your deck · ${deck.length}/${DECK}`}>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <button data-auto-squads disabled={pool.length < 2 || !W.canAct} onClick={build} style={btn(!deck.length, { padding: "8px 14px" })}>{squads.length ? "Rebuild squads and deck" : "Build my squads"}</button>
-            <span style={{ fontSize: 11, color: C.dim, flex: 1, minWidth: 220 }}>Your best 3 of each kind make a squad, the next best 3 another. The deck takes your best squad of each kind, then the strongest of the rest. Tap a squad's "In deck" to swap it in or out; tap a creature to trade it for another of the same kind.</span>
-          </div>
-          {!squads.length && <div style={{ fontSize: 13, color: "#ffcf8a", fontWeight: 800 }}>No squads yet. Tap Build my squads!</div>}
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {shown.map(({ s, si }) => {
-              const C2 = SPECIES_CARD[s.species] || {}, beats = cardBeats(s.species), weak = Object.keys(GOOP_CARDS).filter(c => goopBeats(c, s.species));
-              return (
-                <div key={s.id} data-squad={s.id} style={{ padding: 8, borderRadius: 12, background: s.deck ? "rgba(176,122,232,0.1)" : "rgba(255,255,255,0.03)", border: `1px solid ${s.deck ? "rgba(176,122,232,0.5)" : "rgba(255,255,255,0.08)"}`, display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <span style={{ width: 22, height: 22, borderRadius: 11, background: "#7a4fc0", color: "#fff", fontWeight: 900, fontSize: 12, display: "grid", placeItems: "center" }}>{squadCost(s)}</span>
-                    <b style={{ fontSize: 14 }}>{s.name}</b>
-                    <span style={{ fontSize: 11, color: C.dim }}>{C2.job}</span>
-                    <span style={{ flex: 1 }} />
-                    <button data-in-deck={s.id} onClick={() => toggleDeck(si)} disabled={!s.deck && deck.length >= DECK} style={btn(!!s.deck, { padding: "3px 10px", fontSize: 11 })}>{s.deck ? "In deck" : deck.length >= DECK ? "Deck full" : "Add to deck"}</button>
-                  </div>
-                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-                    {beats.length > 0 && <><Tag>Beats</Tag>{beats.map(c => <span key={c} title={GOOP_CARDS[c].name} style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 11, fontWeight: 800 }}><GoopPic card={c} size={20} />{GOOP_CARDS[c].name}</span>)}</>}
-                    {weak.length > 0 && <><span style={{ width: 6 }} /><Tag col="#ffb3a0" bg="rgba(255,120,100,0.14)">Watch out for</Tag>{weak.map(c => <span key={c} style={{ display: "inline-flex", alignItems: "center", gap: 2, fontSize: 11, fontWeight: 800, color: "#ffcfbf" }}><GoopPic card={c} size={20} />{GOOP_CARDS[c].name}</span>)}</>}
-                  </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {[...s.cids, ...(s.cids.length < SQUAD_SIZE ? [null] : [])].map((id, i) => {
-                      const c = id && world.creatures[id], on = swap && swap.si === si && swap.i === i;
-                      return (
-                        <button key={id || `add${i}`} data-member={id || "add"} onClick={() => setSwap(on ? null : { si, i })}
-                          style={{ ...btn(on, { padding: 6, width: 100, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, fontSize: 11 }), borderStyle: c ? "solid" : "dashed" }}>
-                          {c ? <><Pic c={c} size={34} /><span style={{ fontWeight: 900, maxWidth: 88, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span><span style={{ fontSize: 10, opacity: 0.8 }}>Fight {c.skills?.fight || 1}</span></>
-                            : <span style={{ padding: "16px 0" }}>+ add</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {swap?.si === si && <SwapList world={world} pool={pool.filter(c => c.species === s.species)} squads={squads} current={s.cids[swap.i]} onPick={pick} />}
+        {help && <GoopGuide />}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))", gap: 8 }}>
+          {slots.map((s, si) => {
+            const beats = cardBeats(s.species), weak = Object.keys(GOOP_CARDS).filter(c => goopBeats(c, s.species));
+            const kindOpen = open?.slot === si && open.what === "kind", mOpen = open?.slot === si && typeof open.what === "number" ? open.what : null;
+            return (
+              <div key={si} data-slot={si} style={{ padding: 8, borderRadius: 12, background: "rgba(176,122,232,0.07)", border: `1px solid ${s.cids.length ? "rgba(176,122,232,0.4)" : "rgba(255,180,90,0.4)"}`, display: "flex", flexDirection: "column", gap: 6 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: 11, background: "#7a4fc0", color: "#fff", fontWeight: 900, fontSize: 12, display: "grid", placeItems: "center", flex: "none" }}>{squadCost(s)}</span>
+                  <button data-kind={si} onClick={() => setOpen(kindOpen ? null : { slot: si, what: "kind" })} style={btn(kindOpen, { padding: "3px 10px", fontSize: 13 })}>{speciesName(s.species)}s ▾</button>
+                  <span style={{ fontSize: 11, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(SPECIES_CARD[s.species]?.job || "").split(":")[0]}</span>
                 </div>
-              );
-            })}
-          </div>
-        </Section>
-        <Section title="The goop's cards">
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {Object.entries(GOOP_CARDS).map(([k, G]) => (
-              <div key={k} data-goop-card={k} style={{ width: 200, padding: 8, borderRadius: 10, background: "rgba(176,122,232,0.06)", border: "1px solid rgba(176,122,232,0.25)", display: "flex", flexDirection: "column", gap: 3 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}><GoopPic card={k} size={30} /><b style={{ fontSize: 13 }}>{G.name}</b><span style={{ marginLeft: "auto", fontSize: 11, color: "#c9a7ff", fontWeight: 900 }}>{G.cost}</span></div>
-                <span style={{ fontSize: 11, color: C.dim }}>{G.job}</span>
-                <span style={{ fontSize: 11 }}><Tag>Beat it with</Tag> {beatenBy(k).map(speciesName).join(", ") || "anything big"}</span>
-                {goodAgainst(k).length > 0 && <span style={{ fontSize: 11, color: "#ffcfbf" }}>Strong vs {goodAgainst(k).map(speciesName).join(", ")}</span>}
+                {kindOpen && (
+                  <div data-kind-list style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                    {SQUAD_SPECIES.map(sp => (
+                      <button key={sp} data-pick-kind={sp} disabled={!counts[sp]} onClick={() => setKind(si, sp)} style={btn(sp === s.species, { padding: "4px 8px", fontSize: 11, opacity: counts[sp] ? 1 : 0.35 })}>{speciesName(sp)} <span style={{ opacity: 0.7 }}>({counts[sp] || 0})</span></button>
+                    ))}
+                  </div>
+                )}
+                <div style={{ display: "flex", gap: 6 }}>
+                  {[0, 1, 2].map(mi => {
+                    const id = s.cids[mi], c = id && world.creatures[id], on = mOpen === mi;
+                    return (
+                      <button key={mi} data-member={id || "empty"} onClick={() => setOpen(on ? null : { slot: si, what: mi })}
+                        style={{ ...btn(on, { padding: 5, flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 1, fontSize: 11 }), borderStyle: c ? "solid" : "dashed" }}>
+                        {c ? <><Pic c={c} size={32} /><span style={{ fontWeight: 900, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span><span style={{ fontSize: 10, opacity: 0.8 }}>Fight {c.skills?.fight || 1}</span></>
+                          : <span style={{ padding: "14px 0", opacity: 0.7 }}>+ add</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                {mOpen != null && <SwapList world={world} myId={myId} species={s.species} slots={slots} current={s.cids[mOpen]} onPick={(cid) => swapIn(si, mOpen, cid)} />}
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center", fontSize: 10 }}>
+                  {beats.length > 0 && <><Tag>Beats</Tag>{beats.map(c => <GoopPic key={c} card={c} size={18} />)}</>}
+                  {weak.length > 0 && <><span style={{ width: 4 }} /><Tag col="#ffb3a0" bg="rgba(255,120,100,0.14)">Weak to</Tag>{weak.map(c => <GoopPic key={c} card={c} size={18} />)}</>}
+                  {!s.cids.length && <span style={{ color: "#ffcf8a", fontWeight: 800 }}>No {speciesName(s.species)}s free: pick another kind</span>}
+                </div>
               </div>
-            ))}
-          </div>
-        </Section>
-        <Section title="How tough">
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {Object.entries(LEVELS).map(([k, L]) => (
-              <button key={k} data-level={k} onClick={() => setLevel(k)} style={btn(level === k, { padding: "8px 14px" })}>{L.name}<span style={{ display: "block", fontSize: 10, fontWeight: 700, opacity: 0.8 }}>win: {L.coins} coins</span></button>
-            ))}
-          </div>
-          <div style={{ fontSize: 11, color: C.dim }}>Harder goop think faster and pick better answers. They grow with your deck (average Fight {f.toFixed(1)}). Everyone you play gets Fight practice, win or lose.</div>
-        </Section>
+            );
+          })}
+        </div>
+        <div style={{ fontSize: 11, color: C.dim }}>The goop grow with your deck (average Fight {f.toFixed(1)}). Harder goop also think faster and pick better answers. Everyone you play gets Fight practice, win or lose.</div>
       </div>
-      <div style={{ display: "flex", gap: 8, padding: 12, borderTop: "1px solid rgba(255,255,255,0.08)", justifyContent: "flex-end", alignItems: "center" }}>
-        {deck.length < 4 && squads.length > 0 && <span style={{ fontSize: 12, color: "#ffcf8a", fontWeight: 800 }}>Put at least 4 squads in your deck</span>}
-        <button data-go disabled={deck.length < Math.min(4, squads.length) || !deck.length} onClick={onStart} style={bigBtn(deck.length >= Math.min(4, squads.length) && deck.length > 0)}>Battle!</button>
+      <div style={{ display: "flex", gap: 6, padding: 10, borderTop: "1px solid rgba(255,255,255,0.08)", alignItems: "center", flexWrap: "wrap" }}>
+        <span style={{ fontSize: 11, color: C.dim, fontWeight: 800 }}>Goop:</span>
+        {Object.entries(LEVELS).map(([k, L]) => (
+          <button key={k} data-level={k} onClick={() => setLevel(k)} style={btn(level === k, { padding: "6px 10px", fontSize: 12 })}>{L.name} <span style={{ fontSize: 10, opacity: 0.75 }}>{L.coins}c</span></button>
+        ))}
+        <span style={{ flex: 1 }} />
+        {ready < 4 && <span style={{ fontSize: 12, color: "#ffcf8a", fontWeight: 800 }}>Fill at least 4 squads</span>}
+        <button data-go disabled={ready < 4} onClick={onStart} style={bigBtn(ready >= 4)}>Battle!</button>
       </div>
     </Shell>
   );
 }
 
-function SwapList({ world, pool, squads, current, onPick }) {
-  const where = (id) => squads.find(s => s.cids.includes(id));
-  const list = pool.filter(c => c.id !== current).sort((a, b) => fightPower(b) - fightPower(a)).slice(0, 30);
+function GoopGuide() {
   return (
-    <div data-swap-list style={{ display: "flex", gap: 6, overflowX: "auto", padding: 8, borderRadius: 10, background: "rgba(0,0,0,0.25)" }}>
-      {!list.length && <span style={{ fontSize: 12, color: C.dim }}>No other {speciesName(pool[0]?.species || "")}s to swap in.</span>}
-      {list.map(c => (
-        <button key={c.id} data-swap={c.id} onClick={() => onPick(c.id)} style={btn(false, { padding: 5, minWidth: 88, display: "flex", flexDirection: "column", alignItems: "center", gap: 1, fontSize: 10 })}>
-          <Pic c={c} size={30} />
-          <span style={{ fontWeight: 900, fontSize: 11, maxWidth: 80, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
-          <span style={{ opacity: 0.8 }}>Fight {c.skills?.fight || 1}</span>
-          <span style={{ opacity: 0.6 }}>{where(c.id)?.name || "free"}</span>
-        </button>
+    <div data-goop-guide style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {Object.entries(GOOP_CARDS).map(([k, G]) => (
+        <div key={k} data-goop-card={k} style={{ width: 190, padding: 7, borderRadius: 10, background: "rgba(176,122,232,0.06)", border: "1px solid rgba(176,122,232,0.25)", display: "flex", flexDirection: "column", gap: 2 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}><GoopPic card={k} size={26} /><b style={{ fontSize: 12 }}>{G.name}</b><span style={{ marginLeft: "auto", fontSize: 11, color: "#c9a7ff", fontWeight: 900 }}>{G.cost}</span></div>
+          <span style={{ fontSize: 11, color: C.dim }}>{G.job}</span>
+          <span style={{ fontSize: 11 }}><Tag>Beat it with</Tag> {beatenBy(k).map(speciesName).join(", ") || "anything big"}</span>
+          {goodAgainst(k).length > 0 && <span style={{ fontSize: 11, color: "#ffcfbf" }}>Strong vs {goodAgainst(k).map(speciesName).join(", ")}</span>}
+        </div>
       ))}
+    </div>
+  );
+}
+
+function SwapList({ world, myId, species, slots, current, onPick }) {
+  const where = (id) => slots.findIndex(s => s.cids.includes(id));
+  const list = squadPool(world, myId).filter(c => c.species === species && c.id !== current).sort((a, b) => fightPower(b) - fightPower(a)).slice(0, 30);
+  return (
+    <div data-swap-list style={{ display: "flex", gap: 6, overflowX: "auto", padding: 6, borderRadius: 10, background: "rgba(0,0,0,0.25)" }}>
+      {!list.length && <span style={{ fontSize: 12, color: C.dim }}>No other {speciesName(species)}s to swap in.</span>}
+      {list.map(c => {
+        const k = where(c.id);
+        return (
+          <button key={c.id} data-swap={c.id} onClick={() => onPick(c.id)} style={btn(false, { padding: 5, minWidth: 84, display: "flex", flexDirection: "column", alignItems: "center", gap: 1, fontSize: 10 })}>
+            <Pic c={c} size={28} />
+            <span style={{ fontWeight: 900, fontSize: 11, maxWidth: 76, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
+            <span style={{ opacity: 0.8 }}>Fight {c.skills?.fight || 1}</span>
+            <span style={{ opacity: 0.6 }}>{k >= 0 ? `in squad ${k + 1}` : "free"}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
