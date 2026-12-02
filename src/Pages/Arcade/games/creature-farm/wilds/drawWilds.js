@@ -70,6 +70,7 @@ export function drawFight(ctx, view, t, ui) {
   const bg = background();
   if (bg) ctx.drawImage(bg, 0, 0, ARENA.W, ARENA.H); else { ctx.fillStyle = "#5c9e4c"; ctx.fillRect(0, 0, ARENA.W, ARENA.H); }
   if (view.base) drawBarn(ctx, view.base, t);                  // Defend the Farm
+  if (view.drawUnder) view.drawUnder(ctx, t);                  // Squad Battle: river, lanes, towers
   for (const tw of view.towers || []) drawLanternTower(ctx, tw, t);
 
   // Goop King slam warnings
@@ -151,7 +152,7 @@ function drawFoe(ctx, e, t) {
 }
 
 // Squad Battle's Goop Nest: a big pulsing mound with a glowing eye
-function drawNest(ctx, e, t) {
+export function drawNest(ctx, e, t) {
   const p = 1 + Math.sin(t * 2.2) * 0.04, hurt = e.flash > 0, f = Math.max(0, e.hp / e.maxHp);
   ctx.save(); ctx.translate(e.x, e.y);
   ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); ctx.ellipse(0, 6, 78, 18, 0, 0, TAU); ctx.fill();
@@ -259,7 +260,7 @@ export function drawBossBar(ctx, boss) {
 }
 
 // ── Defend the Farm: the Barn and lantern towers ─────────────────────────────
-function drawBarn(ctx, b, t) {
+export function drawBarn(ctx, b, t) {
   const x = b.x, y = b.y, hurt = b.flash > 0;
   ctx.save();
   ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.beginPath(); ctx.ellipse(x, y + 52, 66, 12, 0, 0, TAU); ctx.fill();

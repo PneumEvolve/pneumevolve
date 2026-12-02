@@ -183,7 +183,6 @@ export const NODE_NAMES = NODE_TYPES;
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export function rand(st) {                                  // mulberry32 kept in the state (so the host can save/restore it)
   st.rng = (st.rng + 0x6D2B79F5) >>> 0;
   let t = st.rng;
@@ -528,12 +527,13 @@ export function startFight(st, type) {
 }
 
 // Effects drawn by the UI (short-lived): { k, x, y, x2, y2, r, t, n, col }
-function fx(st, f) { st.fx.push({ ...f, t: 0 }); if (st.fx.length > 80) st.fx.splice(0, st.fx.length - 80); }
+export function fx(st, f) { st.fx.push({ ...f, t: 0 }); if (st.fx.length > 80) st.fx.splice(0, st.fx.length - 80); }
 
-function damage(st, target, amount, src) {
+export function damage(st, target, amount, src) {
   if (!target || target.hp <= 0 || target.ko) return;
   let a = amount;
   if (src?.st?.weak > 0) a *= 0.7;                                   // dazzled goop hits softer
+  if (st.dmgHook && src) a = st.dmgHook(src, target, a);              // Squad Battle: counters hit harder
   if (target.st.shield > 0 || target.st.bubble > 0) a *= 0.4;
   a = Math.max(1, a - (target.armor || 0) - (target.st.stone > 0 ? 5 : 0));
   if (target.st.thorns > 0 && src && src.side !== target.side && src.hp > 0) {   // thorns hit back (never loops)
@@ -550,18 +550,19 @@ function damage(st, target, amount, src) {
     else fx(st, { k: "pop", x: target.x, y: target.y, r: target.kind === "boss" ? 60 : target.kind === "brute" ? 30 : 20 });
   }
 }
-function heal(st, target, amount) {
+export function heal(st, target, amount) {
   if (!target || target.ko || target.hp <= 0) return;
   const before = target.hp;
   target.hp = Math.min(target.maxHp, target.hp + amount * (st.phase === "fight" ? healMul(st) : 1));
   if (target.hp - before >= 1) fx(st, { k: "heal", x: target.x, y: target.y - 34, n: Math.round(target.hp - before) });
 }
-const living = (list) => list.filter(u => (u.side === 0 ? !u.ko : u.hp > 0));
-const nearest = (from, list) => { let best = null, bd = Infinity; for (const u of list) { const d = dist(from, u); if (d < bd) { bd = d; best = u; } } return best; };
-const tired = (st) => (st.mode === "battle" ? 0 : Math.max(0, st.t - TIRE_AFTER));   // (a Squad Battle is long on purpose)                   // seconds past the fatigue mark
-const dmgMul = (st, u) => (1 + 0.15 * (st.bless.claws || 0)) * (u.st.glow > 0 ? 1.2 : 1) * (u.st.power > 0 ? 1.8 : 1) * (1 + 0.03 * tired(st));
+export const living = (list) => list.filter(u => (u.side === 0 ? !u.ko : u.hp > 0));
+export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+export const nearest = (from, list) => { let best = null, bd = Infinity; for (const u of list) { const d = dist(from, u); if (d < bd) { bd = d; best = u; } } return best; };
+const tired = (st) => (st.mode === "battle" ? 0 : Math.max(0, st.t - TIRE_AFTER));   // (Squad Battles have a clock instead)                   // seconds past the fatigue mark
+export const dmgMul = (st, u) => (1 + 0.15 * (st.bless.claws || 0)) * (u.st.glow > 0 ? 1.2 : 1) * (u.st.power > 0 ? 1.8 : 1) * (1 + 0.03 * tired(st));
 const healMul = (st) => Math.max(0.2, 1 - 0.02 * tired(st));
-const spdMul = (st, u) => (1 + 0.15 * (st.bless.paws || 0)) * (u.st.glow > 0 ? 1.4 : 1) * (u.st.haste > 0 ? 1.6 : 1) * (u.st.wind > 0 ? 1.3 : 1);
+export const spdMul = (st, u) => (1 + 0.15 * (st.bless.paws || 0)) * (u.st.glow > 0 ? 1.4 : 1) * (u.st.haste > 0 ? 1.6 : 1) * (u.st.wind > 0 ? 1.3 : 1);
 
 export function cast(st, u, n = 0) {
   const slot = u?.abs?.[n];
@@ -741,7 +742,7 @@ function feed(st, slot, uid, item, ctx) {
 }
 
 // When a special move set to "auto" fires by itself.
-function wantsToCast(st, u, ab, foes) {
+export function wantsToCast(st, u, ab, foes) {
   const ai = ABILITIES[ab]?.ai || "any";
   const hurt = living(st.squad).some(a => a.hp < a.maxHp * 0.55);
   if (ai === "hurt") return hurt;
@@ -751,19 +752,11 @@ function wantsToCast(st, u, ab, foes) {
   return ai === "near2" ? near >= 2 : near >= 1 || foes.length > 0 && ["dash", "volley", "storm", "starfall"].includes(ab);
 }
 
-// One step of the fight (dt seconds). Does nothing while paused.
-export function stepTrip(st, dt) {
-  for (const f of st.fx) f.t += dt;
-  st.fx = st.fx.filter(f => f.t < (f.k === "num" || f.k === "heal" ? 0.9 : f.k === "label" ? 1.2 : 0.5));
-  if (st.phase !== "fight" || st.paused) return;
-  if (st.wait > 0) { st.wait = Math.max(0, st.wait - dt); return; }   // "get ready" moment at the start
-  st.t += dt;
-  if (st.t - dt < TIRE_AFTER && st.t >= TIRE_AFTER) say(st, "Everyone's getting tired: hits land harder, healing fades");
-  const squad = living(st.squad), foes = living(st.enemies);
-  const all = [...squad, ...foes];
-
+// Statuses wearing off, burns and zaps, cooldowns, regen: every unit, every step.
+export function tickUnits(st, all, dt) {
   for (const u of all) {
     const s = u.st;
+
     for (const key of ["root", "stun", "shield", "taunt", "glow", "burn", "bubble", "stone", "thorns", "bloom", "haste", "wind", "weak", "power", "shock"]) if (s[key] > 0) s[key] = Math.max(0, s[key] - dt);
     if (s.shock > 0 && u.hp > 0) {                             // static field: steady zaps
       u.hp -= (s.shockDmg || 8) * dt;
@@ -777,6 +770,19 @@ export function stepTrip(st, dt) {
     u.atkT -= dt; if (u.flash) u.flash = Math.max(0, u.flash - dt);
     if (u.side === 0) { for (const a of u.abs) a.t = Math.max(0, a.t - dt); u.feedT = Math.max(0, u.feedT - dt); if (u.regen) heal(st, u, u.regen * dt); }
   }
+}
+
+// One step of the fight (dt seconds). Does nothing while paused.
+export function stepTrip(st, dt) {
+  for (const f of st.fx) f.t += dt;
+  st.fx = st.fx.filter(f => f.t < (f.k === "num" || f.k === "heal" ? 0.9 : f.k === "label" ? 1.2 : 0.5));
+  if (st.phase !== "fight" || st.paused) return;
+  if (st.wait > 0) { st.wait = Math.max(0, st.wait - dt); return; }   // "get ready" moment at the start
+  st.t += dt;
+  if (st.t - dt < TIRE_AFTER && st.t >= TIRE_AFTER) say(st, "Everyone's getting tired: hits land harder, healing fades");
+  const squad = living(st.squad), foes = living(st.enemies);
+  const all = [...squad, ...foes];
+  tickUnits(st, all, dt);
 
   // creatures: an auto-battle. Each keeps its target until it drops (or you
   // give it a new one); anything in range gets hit while it walks.
@@ -857,8 +863,6 @@ export function stepTrip(st, dt) {
     if (!target) target = nearest(e, targets);
     // Defend the Farm: barn-goers march on the Barn unless a creature is right in their face
     if (st.base && st.base.hp > 0 && e.goesForBarn && !(s.taunt > 0)) target = st.base;   // only a taunt (Shell Up) pulls them off
-    // Squad Battle: goop march on the Barn, but stop to fight any creature that gets close
-    if (st.mode === "battle" && st.base?.hp > 0 && !(s.taunt > 0) && (!target || dist(target, e) > (e.range > 100 ? e.range + 40 : 150))) target = st.base;
     if (e.kind === "boss") {
       e.slamT -= dt; e.summonT -= dt;
       if (e.wind > 0) {
@@ -904,7 +908,6 @@ export function stepTrip(st, dt) {
     damage(st, e, TOWER.dmg * (1 + 0.5 * (st.tier || 0)), null);
     fx(st, { k: "shot", x: t.x, y: t.y - 30, x2: e.x, y2: e.y - 14, col: "#ffe36b" });
   }
-  if (st.mode === "battle") return;                       // a Squad Battle decides its own ending (squads/battleSim.js)
   if (st.base && st.base.hp <= 0) { endFight(st, false, "The goop got into the Barn…"); return; }
   if (!living(st.squad).length) { endFight(st, false); return; }
   if (!living(st.enemies).length) endFight(st, true);
