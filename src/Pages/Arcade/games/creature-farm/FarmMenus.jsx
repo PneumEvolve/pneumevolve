@@ -14,7 +14,7 @@ import ReadyBadge from "./ReadyBadge";
 import React from "react";
 import { C } from "../../ui";
 import {
-  JOBS, WORKSHOPS, ITEMS, BUILDINGS, SKILL_NAMES, STORE_ITEMS, nextUpgrade, nextWorkshop, hasGoods, jobCap, jobCount, jobSkill, stateOf,
+  JOBS, WORKSHOPS, ITEMS, FOOD_RESERVE, BUILDINGS, SKILL_NAMES, STORE_ITEMS, nextUpgrade, nextWorkshop, hasGoods, jobCap, jobCount, jobSkill, stateOf,
   workshopWait, waitText, stockOf, STOCK_CRAFTS, troughCap, capFor, overflowOf, holdFor, canManage, wsSpeed, skillFactor, dummySpots, stationSpots,
   homeSpots, housedCount, xpForNext, ITEM_KEYS, CAPPED_JOBS,
 } from "./ranch";
@@ -248,7 +248,7 @@ function WorkshopMenu({ k, world, W, myId, openRanch }) {
           {recipe.map(([it, n]) => (
             <span key={it} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 900, fontSize: 14, color: (stockOf(st)[it] || 0) >= n ? C.text : "#ffcf8a" }}>
               <ItemIcon kind={it} size={20} />{Math.floor(stockOf(st)[it] || 0)}/{n * STOCK_CRAFTS}
-              <span style={{ fontSize: 11, color: C.faint, fontWeight: 700 }}>({Math.floor(world.food?.[it] || 0)} in storage)</span>
+              <span style={{ fontSize: 11, color: C.faint, fontWeight: 700 }}>({Math.floor(world.food?.[it] || 0)} in storage{ITEMS[it]?.group === "food" ? `, the last ${FOOD_RESERVE} kept for eating` : ""})</span>
             </span>
           ))}
         </div>

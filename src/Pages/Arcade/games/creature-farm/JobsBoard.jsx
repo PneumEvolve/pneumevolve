@@ -9,7 +9,7 @@
 // import RanchPanel back.
 import React, { useState } from "react";
 import { C } from "../../ui";
-import { JOBS, WORKSHOPS, SKILL_NAMES, canManage, stateOf, jobCap, jobCount, CAPPED_JOBS, plotsPerFarmhand, haulNeeds, feedNeeds, jobSkill, ITEMS } from "./ranch";
+import { JOBS, WORKSHOPS, SKILL_NAMES, canManage, stateOf, jobCap, jobCount, CAPPED_JOBS, plotsPerFarmhand, haulNeeds, feedNeeds, groomNeeds, jobSkill, ITEMS, workshopWait, waitText, PRODUCE_HAPPY, STOP_HAPPY } from "./ranch";
 import { CROPS } from "./species";
 import { TrainAllCard } from "./ShopParts";
 
@@ -87,29 +87,49 @@ export default function JobsBoard({ world, W, myId, ui }) {
   );
 }
 
-const note = (bad, text) => (
-  <div data-job-note style={{ fontSize: 12, fontWeight: 700, padding: "6px 10px", borderRadius: 10, background: bad ? "rgba(255,180,90,0.1)" : "rgba(126,224,129,0.08)", color: bad ? "#ffcf8a" : "#8ee69a" }}>{text}</div>
+// The little note under a job: one plain sentence a kid can act on (green = fine,
+// orange = do something). The numbers behind it are in the tooltip (hover).
+const note = (bad, text, title) => (
+  <div data-job-note title={title} style={{ fontSize: 12, fontWeight: 700, padding: "6px 10px", borderRadius: 10, background: bad ? "rgba(255,180,90,0.1)" : "rgba(126,224,129,0.08)", color: bad ? "#ffcf8a" : "#8ee69a" }}>{text}</div>
 );
-// Haulers: can they keep up with the workshops and the overflow?
+const things = (ks) => ks.map(k => ITEMS[k].name.toLowerCase()).join(", ");
+// Haulers: carry materials to the workshops, and extra stuff to the stall to sell.
 export function HaulNote({ world }) {
   const h = haulNeeds(world);
   if (!h.workshops && !h.overflow && !h.haulers) return null;
-  const left = h.canCarry - h.workshops;
-  const lines = [];
-  if (!h.haulers) lines.push(h.workshops ? `Your workshops need about ${h.workshops} items an hour carried to them, and nobody's hauling. Add a Hauler.` : "Nobody's hauling.");
-  else lines.push(`Your Haulers can carry about ${h.canCarry} items an hour. The workshops need about ${h.workshops}${left > 0 ? `, which leaves about ${left} for taking things to the stall.` : ": that's more than they can carry, so add another Hauler."}`);
-  if (h.losing.length) lines.push(`Losing ${h.losing.map(k => ITEMS[k].name.toLowerCase()).join(", ")}: storage is full past 2× its limit.${h.stall ? "" : " Build the Market Stall so they can sell it."}`);
-  else if (h.overflow) lines.push(`${h.overflow} item${h.overflow === 1 ? " is" : "s are"} over the storage limit, waiting to be ${h.stall ? "sold" : "sold (build the Market Stall)"}.`);
-  return note(!h.haulers && h.workshops > 0 || left <= 0 || h.losing.length > 0, lines.join(" "));
+  const title = `Haulers can carry about ${h.canCarry} things an hour. Workshops need about ${h.workshops} an hour. ${h.overflow} extra things waiting to be sold.`;
+  if (h.losing.length) return note(true, `Storage is too full! Extra stuff is getting thrown away (${things(h.losing)}). ${h.stall ? "Add a Hauler so more gets sold at the stall." : "Build the Market Stall so your Haulers can sell the extra."}`, title);
+  if (!h.haulers) return note(h.workshops > 0, h.workshops ? "Nobody is carrying things! Your workshops are waiting for materials. Add a Hauler." : "Haulers carry things around the farm: materials to workshops, extra stuff to the Market Stall.", title);
+  if (h.canCarry < h.workshops) return note(true, "Your Haulers are too busy! The workshops need more carrying than they can do. Add another Hauler.", title);
+  if (h.overflow) return note(false, `Your Haulers are keeping up. ${h.overflow} extra thing${h.overflow === 1 ? " is" : "s are"} piled up past the storage limit, waiting to be ${h.stall ? "sold at the stall" : "sold (build the Market Stall)"}.`, title);
+  return note(false, "Your Haulers are keeping up! The workshops get what they need, and extra stuff gets sold at the stall.", title);
 }
-// Feeders: can they keep the trough topped up for everyone?
+// Feeders: can they keep the trough full for everyone?
 export function FeedNote({ world }) {
   const f = feedNeeds(world);
   if (!f.eaters) return null;
-  const short = f.canMove < f.eat;
-  return note(short, f.feeders
-    ? `Your Feeders can move about ${f.canMove} meals an hour; your ${f.eaters} creatures eat about ${f.eat}.${short ? " Add a Feeder, or one with more Haul and Care." : ""} (A Feeder uses the average of Haul and Care.)`
-    : `Your ${f.eaters} creatures eat about ${f.eat} meals an hour, and nobody's filling the trough. Add a Feeder, or fill it by hand.`);
+  const title = `Feeders move about ${f.canMove} meals an hour; your ${f.eaters} creatures eat about ${f.eat}. A Feeder uses the average of its Haul and Care.`;
+  if (!f.feeders) return note(true, `Nobody is filling the trough! Your ${f.eaters} creatures will get hungry. Add a Feeder (or fill it yourself).`, title);
+  if (f.canMove < f.eat) return note(true, `Your creatures eat faster than your Feeders can fill the trough. Add a Feeder, or one with more Haul and Care.`, title);
+  return note(false, `Your Feeders are keeping the trough full for all ${f.eaters} creatures!`, title);
+}
+// Groomers: cheer up the saddest creatures, a few at a time.
+export function GroomNote({ world }) {
+  const g = groomNeeds(world);
+  if (!g.creatures) return null;
+  const title = `Average happiness ${g.avg}. ${g.unhappy} under ${PRODUCE_HAPPY} (they stop making goods), ${g.sad} under ${STOP_HAPPY} (they stop working). Your Groomers cheer up ${g.atOnce} at a time.`;
+  if (!g.groomers) return g.unhappy
+    ? note(true, `${g.unhappy} creature${g.unhappy === 1 ? " is" : "s are"} sad and not making goods. A Groomer would cheer them up.`, title)
+    : note(false, "Everyone's happy! Add a Groomer if creatures start getting sad.", title);
+  if (g.unhappy > g.atOnce) return note(true, `${g.unhappy} creatures are sad, but your Groomers can only cheer up ${g.atOnce} at a time. Add a Groomer, or one with more Care.`, title);
+  if (g.unhappy) return note(false, `Your Groomers are cheering up the ${g.unhappy} sad creature${g.unhappy === 1 ? "" : "s"}.`, title);
+  return note(false, `Everyone's happy! Your Groomers can cheer up ${g.atOnce} creature${g.atOnce === 1 ? "" : "s"} at a time if anyone gets sad.`, title);
+}
+// A workshop's Crafters: only says something when it's stuck.
+function WorkshopNote({ world, k }) {
+  const ww = workshopWait(world, k);
+  if (!ww || ww.why === "crafter") return null;
+  return note(true, `${waitText(ww, WORKSHOPS[k].name).replace(/^w/, "W")}.`);
 }
 
 function FieldNote({ world }) {
@@ -159,6 +179,8 @@ function JobRow({ r, world, W, myId, free, set, addBest, Card, Portrait, ItemIco
       {r.job === "farmhand" && <FieldNote world={world} />}
       {r.job === "hauler" && <HaulNote world={world} />}
       {r.job === "feeder" && <FeedNote world={world} />}
+      {r.job === "groomer" && <GroomNote world={world} />}
+      {r.job === "crafter" && r.station && <WorkshopNote world={world} k={r.station} />}
       {open && !r.blocked && (
         members.length
           ? <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>

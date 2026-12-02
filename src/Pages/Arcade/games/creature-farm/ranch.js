@@ -75,7 +75,8 @@ export const JOBS = {
   groomer:  { name: "Groomer",  skill: "care",   desc: "Cheers up the saddest creatures on the farm." },
   farmhand: { name: "Farmhand", skill: "farm",   desc: "Plants empty plots, harvests ripe food crops and replants them. 1 plot per Farm level." },
   crafter:  { name: "Crafter",  skill: "craft",  desc: "Works a workshop, turning goods into better goods.", needs: "workshop" },
-  hauler:   { name: "Hauler",   skill: "haul",   desc: "Carries things around the farm: materials to the workshops first, then (with the Market Stall) contracts, then anything over your storage limit to sell, then anything above your keep amounts." },
+  // (the order it carries things in: materials to workshops, then with the stall: contracts, the pile over the storage limit, then anything above your keep amounts)
+  hauler:   { name: "Hauler",   skill: "haul",   desc: "Carries things around the farm: brings your workshops what they need, and (with the Market Stall) sells your extra stuff." },
   defender: { name: "Defender", skill: "fight",  desc: "Practices on the Training Dummy to level up Fight. Every Defender also comes along when you Defend the Farm (on top of your picks).", needs: "dummy" },
   maker:    { name: "Maker",    skill: "craft",  desc: "Works at the Crafting Station making its own goods: twice as fast as usual, and faster still with more Craft (about 4.7× at Craft 10).", needs: "station" },
   carer:    { name: "Carer",    skill: "care",   desc: "Looks after the egg in a Hatchery until it hatches. Higher Care hatches it faster and makes a skill bonus more likely.", needs: "hatchery", hidden: true },
@@ -442,11 +443,13 @@ export function workshopWait(w, key) {
   const missing = stockMissing(st, ws.needs);
   if (!missing.length) return null;
   const short = missing.filter(k => usable(w, k) < ws.needs[k] - (stockOf(st)[k] || 0));
-  if (short.length) return { why: "storage", items: short.map(k => ITEMS[k].name.toLowerCase()) };
+  // food the workshop can't have: the last FOOD_RESERVE are kept for the creatures to eat
+  const saved = short.filter(k => ITEMS[k]?.group === "food" && Math.floor(w.food?.[k] || 0) > 0);
+  if (short.length) return { why: "storage", items: short.map(k => ITEMS[k].name.toLowerCase()), saved: saved.map(k => ITEMS[k].name.toLowerCase()) };
   return { why: "hauler", items: missing.map(k => ITEMS[k].name.toLowerCase()) };
 }
 export const waitText = (ww, name) => (!ww ? "" : ww.why === "off" ? "paused" : ww.why === "crafter" ? `Nobody works at the ${name}`
-  : ww.why === "storage" ? `waiting for ${ww.items.join(" and ")} (none in storage)` : `waiting for a Hauler to bring ${ww.items.join(" and ")}`);
+  : ww.why === "storage" ? `waiting for ${ww.items.join(" and ")} (${ww.saved?.length ? `the last ${FOOD_RESERVE} ${ww.saved.join(" and ")} are kept for your creatures to eat: grow or forage more` : "none in storage"})` : `waiting for a Hauler to bring ${ww.items.join(" and ")}`);
 
 // Finish as many items as the workshop has progress + materials for.
 export function finishCrafts(w, key, rep) {
@@ -745,6 +748,18 @@ export function haulNeeds(w) {
   const overflow = ITEM_KEYS.reduce((n, k) => n + overflowOf(w, k), 0);
   const losing = ITEM_KEYS.filter(k => (w.food?.[k] || 0) >= holdFor(w, k) - 0.5);
   return { haulers: haulers.length, canCarry: Math.round(canCarry), workshops: Math.round(workshops), overflow, losing, stall: !!w.buildings?.stall };
+}
+// Groomers: how many creatures are sad, and how many the Groomers can cheer up at once.
+export function groomNeeds(w) {
+  const cs = Object.values(w.creatures || {}).filter(c => !c.away && !inMeadow(c));
+  const groomers = cs.filter(c => c.job === "groomer");
+  const atOnce = groomers.reduce((n, c) => n + 1 + Math.floor((c.skills?.care || 1) / 3), 0);
+  const others = cs.filter(c => c.job !== "groomer");
+  return {
+    creatures: cs.length, groomers: groomers.length, atOnce,
+    avg: Math.round(cs.reduce((n, c) => n + (c.happy || 0), 0) / Math.max(1, cs.length)),
+    unhappy: others.filter(c => c.happy < PRODUCE_HAPPY).length, sad: others.filter(c => c.happy < STOP_HAPPY).length,
+  };
 }
 export function feedNeeds(w) {
   const cs = Object.values(w.creatures || {});
