@@ -15,6 +15,7 @@
 
 import BattleCard from "./BattleCard";
 import FavStar from "./FavStar";
+import { searchTest, searchSummary } from "./creatureSearch";
 import JobsBoard, { fieldCover } from "./JobsBoard";
 import { MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { favsOf, favFirst } from "./favorites";
@@ -277,7 +278,7 @@ function AwayReport({ rep, onDismiss }) {
 }
 
 // ── Creatures ─────────────────────────────────────────────────────────────────
-const FILTERS = [["all", "All"], ["mine", "Mine"], ["favs", "Favorites"], ["help", "Need help"], ["idle", "No job"], ["meadow", "Meadow"]];
+const FILTERS = [["all", "All"], ["mine", "Mine"], ["favs", "Favorites"], ["golden", "Golden"], ["help", "Need help"], ["idle", "No job"], ["meadow", "Meadow"]];
 // Sorting: by a skill (best first), or by how they're doing.
 const SORTS = [["type", "By type"], ["jobs", "By job"], ["", "Everyone"], ...SKILLS.map(s => [s, SKILL_NAMES[s]]), ["happy", "Happiest"], ["hungry", "Hungriest"]];
 // Which "Jobs" group a creature goes in. Babies, creatures out on a trip and nesting parents get their own groups.
@@ -295,28 +296,36 @@ function jobGroupName(k) {
 
 function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
   const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState(() => { try { return localStorage.getItem("ranch_sort") ?? "type"; } catch { return "type"; } });
   const [open, setOpen] = useState(null);
   const [groups, setGroups] = useState({});            // which type / job groups are open (they start folded up)
   const grouped = sortBy === "type" || sortBy === "jobs";
   const groupOf = (c) => (sortBy === "type" ? c.species : jobGroup(c));
-  const isOpen = (k) => !!groups[k] || filter !== "all" && filter !== "mine";   // filtered lists are short: show them open
+  const searching = query.trim() !== "";
+  const isOpen = (k) => !!groups[k] || searching || filter !== "all" && filter !== "mine";   // filtered lists are short: show them open
   const toggleGroup = (k) => setGroups(g => ({ ...g, [k]: !g[k] }));
   const chooseSort = (v) => { setSortBy(v); try { localStorage.setItem("ranch_sort", v); } catch { /* storage blocked */ } };
   const all = Object.values(world.creatures || {});
-  const fits = (c) =>
+  const owners = Object.fromEntries([...new Set(all.map(c => c.owner).filter(Boolean))].map(id => [id, nameOf?.(id) || ""]));
+  const searchCtx = { myId, favs: favsOf(world, myId), owners };
+  const matches = searchTest(query, searchCtx) || (() => true);
+  const fits = (c) => matches(c) && fitsFilter(c);
+  const fitsFilter = (c) =>
     filter === "mine" ? c.owner === myId :
+    filter === "golden" ? !!c.traits?.rare :
     filter === "favs" ? favsOf(world, myId).has(c.id) :
     filter === "help" ? ["starving", "sad"].includes(stateOf(c)) :
     filter === "idle" ? stateOf(c) === "idle" :
     filter === "meadow" ? stateOf(c) === "meadow" : true;
   // Someone you just fixed (gave a job, fed…) stays in the list until you pick another
   // filter, so you can keep setting them up (a Farmhand's crop, a Crafter's workshop).
-  const stay = useRef({ filter, ids: new Set() });
-  if (stay.current.filter !== filter) stay.current = { filter, ids: new Set() };
+  const stayKey = `${filter}|${query.trim().toLowerCase()}`;
+  const stay = useRef({ key: stayKey, ids: new Set() });
+  if (stay.current.key !== stayKey) stay.current = { key: stayKey, ids: new Set() };
   const list = all.filter(c => fits(c) || stay.current.ids.has(c.id));
   for (const c of list) stay.current.ids.add(c.id);
-  const settled = (c) => filter !== "all" && !fits(c);                 // still shown, but doesn't fit the filter any more
+  const settled = (c) => (filter !== "all" || searching) && !fits(c);                 // still shown, but doesn't fit the filter any more
   // Type: group by main species, biggest group first; purebreds lead each group.
   const typeTally = {};
   for (const c of list) typeTally[c.species] = (typeTally[c.species] || 0) + 1;
@@ -340,6 +349,16 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
         <button data-rule="autoHouse" disabled={!W.canAct} onClick={() => W.dispatch({ type: "set_rule", rule: "autoHouse", on: !myRules.autoHouse })} title="Your creatures waiting in the meadow move into free pen spots by themselves (babies first). Turn it off if you want to keep someone in the meadow."
           style={btn(!!myRules.autoHouse, { padding: "4px 9px", fontSize: 11 })}>{myRules.autoHouse ? "Auto pen spots: on" : "Auto pen spots: off"}</button>
       </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+        <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+          <svg width="16" height="16" viewBox="0 0 16 16" style={{ position: "absolute", left: 10, pointerEvents: "none" }}><circle cx="6.5" cy="6.5" r="4.5" fill="none" stroke={C.dim} strokeWidth="2" /><path d="M10 10 L14 14" stroke={C.dim} strokeWidth="2" strokeLinecap="round" /></svg>
+          <input data-creature-search value={query} onChange={e => setQuery(e.target.value)} placeholder="Search: mossling, golden, hauler, a name…"
+            style={{ flex: 1, padding: "8px 32px 8px 32px", borderRadius: 10, border: `1px solid ${searching ? "#8fd3ff" : "rgba(255,255,255,0.15)"}`, background: "rgba(0,0,0,0.25)", color: C.text, fontSize: 13, fontWeight: 700, outline: "none" }} />
+          {searching && <button data-search-clear onClick={() => setQuery("")} title="Clear search"
+            style={{ position: "absolute", right: 6, width: 22, height: 22, borderRadius: 999, border: "none", background: "rgba(255,255,255,0.12)", color: C.text, fontWeight: 900, cursor: "pointer", lineHeight: "22px", padding: 0 }}>×</button>}
+        </div>
+        {searching && <span data-search-read style={{ fontSize: 11, color: C.dim }}>Looking for: {searchSummary(query, searchCtx)}</span>}
+      </div>
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
         {FILTERS.map(([id, label]) => <button key={id} onClick={() => setFilter(id)} style={btn(filter === id, { padding: "5px 10px", fontSize: 12 })}>{label}</button>)}
       </div>
@@ -347,7 +366,7 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
         <span style={{ fontSize: 11, color: C.dim, marginRight: 2 }}>Sort:</span>
         {SORTS.map(([id, label]) => <button key={id || "def"} onClick={() => chooseSort(id)} style={btn(sortBy === id, { padding: "4px 8px", fontSize: 11 })}>{label}</button>)}
       </div>
-      {list.length === 0 && <div style={{ color: C.dim, fontSize: 13 }}>Nobody here.</div>}
+      {list.length === 0 && <div style={{ color: C.dim, fontSize: 13 }}>{searching ? "Nobody matches that search." : "Nobody here."}</div>}
       {grouped && list.length > 0 && (
         <div style={{ display: "flex", gap: 6 }}>
           <button onClick={() => setGroups(Object.fromEntries(list.map(c => [groupOf(c), true])))} style={btn(false, { padding: "3px 8px", fontSize: 11 })}>Open all</button>
@@ -374,7 +393,7 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
         )}
         {(!grouped || isOpen(g)) && (
           <div data-settled={settled(c) ? 1 : undefined} style={{ position: "relative", opacity: settled(c) ? 0.7 : 1 }}>
-            {settled(c) && <span style={{ position: "absolute", top: -6, right: 8, zIndex: 1, fontSize: 10, fontWeight: 900, padding: "1px 7px", borderRadius: 6, background: "#8ee69a", color: "#1d4a22" }}>all set! (stays until you change the filter)</span>}
+            {settled(c) && <span style={{ position: "absolute", top: -6, right: 8, zIndex: 1, fontSize: 10, fontWeight: 900, padding: "1px 7px", borderRadius: 6, background: "#8ee69a", color: "#1d4a22" }}>all set! (stays until you change the filter or search)</span>}
             <CreatureCard key={c.id} c={c} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow}
               open={open === c.id} onToggle={() => setOpen(o => (o === c.id ? null : c.id))} />
           </div>
