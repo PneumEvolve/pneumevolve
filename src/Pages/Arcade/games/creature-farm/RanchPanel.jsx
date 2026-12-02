@@ -37,7 +37,7 @@ import { LooksTab, TrainerRow, TownTab } from "./ShopParts";
 import HatsTab, { HatRow } from "./HatsTab";
 import ProjectsTab from "./ProjectsTab";
 import { LEVELS, friendsOf, growing, friendBonus, bestFriendOf } from "./friends";
-import { claimable, suggestPair, newStickerChance, isNewSticker } from "./stickers";
+import { claimable, suggestInfo, SUGGEST_WHY, newStickerChance, isNewSticker } from "./stickers";
 import {
   DUMMY_SPOTS, STATION_SPOTS, DUMMY_SPEED, jobCap, jobCount, CAPPED_JOBS, JOBS, SKILLS, SKILL_NAMES, BUILDINGS, STORE_ITEMS, stateOf, STATE_TEXT, canManage, chemistry,
   nextUpgrade, troughCap, storageCap, warehouseCap, capFor, xpForNext, plotsPerFarmhand,
@@ -1067,7 +1067,8 @@ function Hatchery({ world, W, myId, now }) {
   const sugKey = hs.some(h => !h.egg)
     ? `${cs.map(c => `${c.id}${c.housed ? 1 : 0}${c.nest ? 1 : 0}${c.grow != null ? 1 : 0}${c.away ? 1 : 0}${c.owner}`).join()}|${hs.map(h => h.egg?.id || "").join()}|${Object.keys(world.stickers || {}).length}|${Math.floor((world.coins || 0) / 25)}|${Math.floor(now / 15000)}`
     : "";
-  const sug = useMemo(() => (sugKey ? suggestPair(world, myId) : null), [sugKey, myId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sugInfo = useMemo(() => (sugKey ? suggestInfo(world, myId) : null), [sugKey, myId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sug = sugInfo?.best ? sugInfo.best : sugInfo ? { why: sugInfo.why } : null;
   return (
     <>
       <div style={{ fontSize: 12, color: C.dim }}>
@@ -1147,6 +1148,7 @@ function HatcheryCard({ h, i, world, W, myId, cs, sug }) {
             Suggest a pair for a new sticker ({Math.round(sug.chance * 100)}%)
           </button>
         ))}
+        {sug?.why && <div data-sug-why style={{ fontSize: 11, color: C.dim, padding: "4px 8px", borderRadius: 8, border: "1px dashed rgba(255,138,184,0.4)" }}>No sticker suggestion right now. {SUGGEST_WHY[sug.why]}</div>}
         <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <button data-pickparents onClick={() => setListOpen(v => !v)} disabled={!parents.length} style={btn(listOpen, { padding: "5px 10px", fontSize: 12 })}>
             {listOpen ? "Hide the list" : `Pick parents yourself (${parents.length})`}

@@ -101,8 +101,12 @@ export function newStickerChance(w, a, b) {
 export const isNewSticker = (w, types) => !(w.stickers || {})[types.slice().sort().join("+")];
 // The best pair to try for a new sticker: one parent yours, both free, affordable.
 // Returns { a, b, chance } or null.
-export function suggestPair(w0, userId) {
-  if (!roomForBaby(w0)) return null;
+export function suggestPair(w0, userId) { const r = suggestInfo(w0, userId); return r.best; }
+// The same search, plus why there's no suggestion when there isn't one (so the
+// button can say so instead of just not being there).
+//   { best: { a, b, chance } | null, why: "" | "pen" | "money" | "none" | "few" }
+export function suggestInfo(w0, userId) {
+  if (!roomForBaby(w0)) return { best: null, why: "pen" };
   // eggs already in a Hatchery know which baby they'll hatch: count those stickers as on their way,
   // so pressing it again doesn't suggest a second pair for the same new sticker
   const coming = {};
@@ -116,16 +120,25 @@ export function suggestPair(w0, userId) {
   const free = Object.values(w.creatures || {}).filter(c => c.housed && !c.away && c.grow == null && !c.nest);
   const mine = free.map(c => canManage(c, userId));
   // every pair once (A+B is the same egg as B+A), one of them yours; odds come from breedOdds' cache
-  let best = null;
+  if (free.length < 2 || !mine.some(Boolean)) return { best: null, why: "few" };
+  let best = null, anyNew = false;
   for (let i = 0; i < free.length; i++) {
     for (let j = i + 1; j < free.length; j++) {
       if (!mine[i] && !mine[j]) continue;
       const A = free[i], B = free[j];
       const chance = newStickerChance(w, A, B);
-      if (chance <= 0 || (best && chance <= best.chance)) continue;
+      if (chance <= 0) continue;
+      anyNew = true;
+      if (best && chance <= best.chance) continue;
       if (!eggPreview(A, B).every(o => canAfford(w, o.rarity))) continue;          // only checked for a new best
       best = mine[i] ? { a: A.id, b: B.id, chance } : { a: B.id, b: A.id, chance };
     }
   }
-  return best;
+  return { best, why: best ? "" : anyNew ? "money" : "none" };
 }
+export const SUGGEST_WHY = {
+  pen: "No pen spot for another baby: build a pen spot (or move someone to the meadow) and it'll find you a pair.",
+  money: "There's a pair that could make a new sticker, but you can't afford the egg yet (you need enough for its priciest outcome).",
+  none: "None of your free creatures can make a sticker you don't have (counting eggs already on the way). Nesting, away and baby creatures don't count.",
+  few: "You need at least two free grown-up creatures (one of them yours).",
+};

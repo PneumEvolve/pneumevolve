@@ -50,7 +50,7 @@ import ExpeditionWatch from "./expeditions/ExpeditionWatch";
 import { hasPerk } from "./farmer";
 import { FarmerBadge, FarmerPanel } from "./FarmerUI";
 import StickerBook, { StickerBadge } from "./StickerBook";
-import { suggestPair, newStickerChance, isNewSticker } from "./stickers";
+import { suggestInfo, SUGGEST_WHY, newStickerChance, isNewSticker } from "./stickers";
 import WildsRun from "./wilds/WildsRun";
 import MarketRush from "./minis/MarketRush";
 import CreatureFair from "./minis/CreatureFair";
@@ -1471,7 +1471,8 @@ function EggPicker({ world, hid, myId, leader, canAct, onMake, onClose }) {
           <button onClick={onClose} style={smallBtn}>close</button>
         </div>
         {(() => {
-          const sug = suggestPair(world, myId);
+          const info = suggestInfo(world, myId), sug = info.best;
+          if (!sug) return <div data-sug-why style={{ fontSize: 13, color: C.dim, textAlign: "center" }}>No sticker suggestion right now. {SUGGEST_WHY[info.why]}</div>;
           return sug && (
             <button onClick={() => { setPickA(sug.a); setPartner(sug.b); }} style={{ ...smallBtn, padding: "10px 14px", fontSize: 15, fontWeight: 900, background: "linear-gradient(90deg, #ffd65a, #ff9ac6)", color: "#3a0020", border: "none" }}>
               Find me a new sticker! ({Math.round(sug.chance * 100)}% chance)
