@@ -530,7 +530,7 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
             <MiniBar value={c.hunger} color="#ffb347" title="hunger" />
             <MiniBar value={c.happy} color="#ff7aa8" title="happiness" />
             <MiniBar value={c.energy ?? 100} color="#6fd3ff" title="energy" />
-            {product && <span title={makesGoods(c) ? `making ${ITEMS[product].name.toLowerCase()}` : "too unhappy to make anything"} style={{ opacity: makesGoods(c) ? 1 : 0.3, display: "inline-flex" }}><ItemIcon kind={product} size={15} /></span>}
+            {product && <span title={makesGoods(c) ? `making ${ITEMS[product].name.toLowerCase()}` : c.away ? "away on a trip" : c.grow != null ? "a baby: makes goods once it's grown" : inMeadow(c) ? "no pen spot" : c.hunger < 10 ? "too hungry to make anything" : "too unhappy to make anything"} style={{ opacity: makesGoods(c) ? 1 : 0.3, display: "inline-flex" }}><ItemIcon kind={product} size={15} /></span>}
           </div>
           <SkillChips c={c} />
         </div>
@@ -771,7 +771,7 @@ function MakingCard({ c, product }) {
   const rate = (c.happy / 100) * (c.traits.rare ? 2 : 1) * mainRate;   // items per PRODUCE_SECS
   const secsLeft = on && rate > 0 ? ((1 - frac) * PRODUCE_SECS) / rate : null;
   const name = ITEMS[product].name.toLowerCase();
-  const why = inMeadow(c) ? "no pen spot" : c.hunger < 10 ? "too hungry" : `needs happiness 50+ (now ${Math.floor(c.happy)})`;
+  const why = c.away ? "away on a trip" : c.grow != null ? "still a baby" : inMeadow(c) ? "no pen spot" : c.hunger < 10 ? "too hungry" : `needs happiness 50+ (now ${Math.floor(c.happy)})`;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 10, background: "rgba(255,255,255,0.04)" }}>
       <ItemIcon kind={product} size={30} />
@@ -842,7 +842,8 @@ function Forecast({ world, now, setTab }) {
   const avg = (list, f) => list.length ? list.reduce((n, c) => n + f(c), 0) / list.length : 0;
   const happy0 = avg(cs0, c => c.happy), happy1 = avg(cs1, c => c.happy);
   const fed0 = avg(cs0, c => c.hunger), fed1 = avg(cs1, c => c.hunger);
-  const noGoods = cs1.filter(c => !makesGoods(c) && !inMeadow(c));
+  // only ones that should be making goods: not away on a trip, not babies (they don't make any yet), not in the meadow
+  const noGoods = cs1.filter(c => c && !c.away && c.grow == null && !inMeadow(c) && !makesGoods(c));
   const sad = cs1.filter(c => c.happy < STOP_HAPPY && !inMeadow(c)), starving = cs1.filter(c => c.hunger < STOP_HUNGER && !inMeadow(c));   // meadow ones get their own warning
   const groomers = cs0.filter(c => c.job === "groomer");
   const trough0 = STORE_ITEMS.reduce((n, k) => n + (world.trough?.[k] || 0), 0), trough1 = STORE_ITEMS.reduce((n, k) => n + (sim.trough?.[k] || 0), 0);
