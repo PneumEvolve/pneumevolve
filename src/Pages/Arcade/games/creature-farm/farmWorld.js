@@ -416,12 +416,10 @@ function mergeExp(w, a, ctx, list) {
     for (const id of cids) {
       const c0 = creatures[id];
       if (!c0 || c0.away !== "expedition") continue;
-      const c = { ...c0, away: false, resting: false, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };
+      const c = { ...c0, away: false, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };   // (runs never touch energy: that's only for jobs)
       const hp = e.hp[id];
       if (hp != null && hp <= 0) hurt[id] = 45 * 60; else if (hp != null && hp < 0.3) hurt[id] = 15 * 60;
       if (hurt[id]) c.hurt = (c0.hurt || 0) + hurt[id];
-      c.energy = Math.max(10, (c0.energy ?? 100) - Math.min(70, e.fights * 2 + (id === e.hauler ? e.trips * 2 : 0)));
-      if (c.energy < 30 && c.job) c.resting = true;
       c.happy = Math.min(100, (c0.happy || 0) + (e.ended.why === "beaten" ? 0 : 6));
       const skill = id === e.hauler ? "haul" : "fight";
       for (const line of addSkillXp(c, skill, (e.xp[id] || 0) * (skill === "fight" ? 1 + townBonus(w, "arena") : 1))) log = addLog(log, { ...a, by: null }, line, "catch");   // the Town's Arena: every battle
@@ -559,12 +557,12 @@ function farmRules(w0, a) {
       }
       if (w.gauntlet && a.t - w.gauntlet.at > 45 * 60 * 1000) {   // a Gauntlet team that never got sent home (closed tab)
         const creatures = { ...w.creatures };
-        for (const id of w.gauntlet.cids) if (creatures[id]?.away === "gauntlet") creatures[id] = { ...creatures[id], away: false, energy: 40 };
+        for (const id of w.gauntlet.cids) if (creatures[id]?.away === "gauntlet") creatures[id] = { ...creatures[id], away: false };
         return farmReducer({ ...w, creatures, gauntlet: null, log: addLog(w.log, a, "The Gauntlet team wandered home on their own", "day") }, a);
       }
       if (w.wilds && a.t - w.wilds.at > 40 * 60 * 1000) {        // a trip that never came back (closed tab): everyone walks home
         const creatures = { ...w.creatures };
-        for (const id of w.wilds.squad) if (creatures[id]) creatures[id] = { ...creatures[id], away: false, energy: 30 };
+        for (const id of w.wilds.squad) if (creatures[id]) creatures[id] = { ...creatures[id], away: false };
         const food = { ...w.food };
         for (const [k, n] of Object.entries(w.wilds.rations || {})) food[k] = (food[k] || 0) + n;
         return farmReducer({ ...w, creatures, food, wilds: null, log: addLog(w.log, a, "The Wilds squad wandered home on their own", "day") }, a);
@@ -918,7 +916,7 @@ function farmRules(w0, a) {
         const c0 = creatures[id];
         if (!c0) continue;
         const m = back.get(id) || {};
-        const c = { ...c0, away: false, energy: m.down ? 15 : Math.max(10, (c0.energy ?? 100) - 20), happy: Math.max(0, Math.min(100, (c0.happy || 0) + (won ? 6 : m.down ? -5 : 0))) };
+        const c = { ...c0, away: false, happy: Math.max(0, Math.min(100, (c0.happy || 0) + (won ? 6 : m.down ? -5 : 0))) };
         for (const line of addSkillXp(c, "fight", FIGHT_XP_SECS * played * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");
         creatures[id] = c;
       }
@@ -1337,7 +1335,7 @@ function farmRules(w0, a) {
       for (const e of (a.entries || []).slice(0, 2)) {
         const c0 = creatures[e.cid];
         if (!c0) continue;
-        const c = { ...c0, happy: Math.min(100, (c0.happy || 0) + 8), energy: Math.max(10, (c0.energy ?? 100) - 15), ribbons: { ...(c0.ribbons || {}) } };
+        const c = { ...c0, happy: Math.min(100, (c0.happy || 0) + 8), ribbons: { ...(c0.ribbons || {}) } };
         const rb = ["gold", "silver", "bronze", "green"].includes(e.ribbon) ? e.ribbon : "green";
         c.ribbons[rb] = (c.ribbons[rb] || 0) + 1;
         for (const line of addSkillXp(c, "forage", 10 * 60)) log = addLog(log, a, line, "catch");
@@ -1361,7 +1359,7 @@ function farmRules(w0, a) {
       for (const e of (a.entries || []).slice(0, 2)) {
         const c0 = creatures[e.cid];
         if (!c0) continue;
-        const c = { ...c0, happy: Math.min(100, (c0.happy || 0) + 8), energy: Math.max(10, (c0.energy ?? 100) - 15), ribbons: { ...(c0.ribbons || {}) } };
+        const c = { ...c0, happy: Math.min(100, (c0.happy || 0) + 8), ribbons: { ...(c0.ribbons || {}) } };
         const rb = ["gold", "silver", "bronze", "green"].includes(e.ribbon) ? e.ribbon : "green";
         c.ribbons[rb] = (c.ribbons[rb] || 0) + 1;
         for (const line of addSkillXp(c, "haul", 10 * 60)) log = addLog(log, a, line, "catch");
@@ -1385,7 +1383,7 @@ function farmRules(w0, a) {
         const c0 = creatures[id];
         if (!c0) continue;
         const r = res.get(id) || { hp: 0.3, xp: 0 };
-        const c = { ...c0, away: false, energy: Math.round(Math.max(8, Math.min(100, 15 + 45 * (Number(r.hp) || 0))) * 100) / 100, happy: Math.max(0, Math.min(100, c0.happy + (a.won ? 8 : -6))) };
+        const c = { ...c0, away: false, happy: Math.max(0, Math.min(100, c0.happy + (a.won ? 8 : -6))) };
         for (const line of addSkillXp(c, "fight", Math.max(0, Math.min(6 * 3600, Number(r.xp) || 0)) * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");
         creatures[id] = c;
       }

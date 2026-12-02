@@ -14,7 +14,7 @@
 //   end     home: coins, goods, wild crystals, new friends and Fight XP
 //
 // Nobody dies: knocked-out creatures get back up after the fight (and come
-// home tired). If the whole squad is knocked out, the trip ends early and you
+// keep going). If the whole squad is knocked out, the trip ends early and you
 // keep what you found.
 
 import { hasPerk } from "../farmer";

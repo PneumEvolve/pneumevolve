@@ -44,7 +44,7 @@ import {
 } from "./drawFarm";
 import StampedeRun from "./stampede/StampedeRun";
 import { RARITY_INFO, eggPreview, canAfford, typeLabel, comboKey, roomForBaby } from "./eggs";
-import { ItemIcon, EggIcon, clock as fmtClock } from "./RanchPanel";
+import { ItemIcon, EggIcon, EggCostList, clock as fmtClock } from "./RanchPanel";
 import { Postcard } from "./expeditions/ExpeditionsTab";
 import ExpeditionWatch from "./expeditions/ExpeditionWatch";
 import { hasPerk } from "./farmer";
@@ -1501,11 +1501,7 @@ function EggPicker({ world, hid, myId, leader, canAct, onMake, onClose }) {
               ? <div style={{ fontSize: 14, fontWeight: 900, color: "#ff8ab8" }}>{Math.round(newStickerChance(world, A, B) * 100)}% chance of a NEW sticker!</div>
               : <div style={{ fontSize: 12, color: C.dim }}>You already have every sticker these two can make.</div>}
             <div style={{ fontSize: 14 }}>Most likely: <b>{best.types.length === 1 ? `a ${SPECIES[best.types[0]].name}` : `a ${best.types.map(t => SPECIES[t].name).join("-")} mix`}</b> ({Math.round(best.chance * 100)}%)</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "center", fontSize: 13 }}>
-              <b style={{ color: RARITY_INFO[best.rarity].color }}>{RARITY_INFO[best.rarity].name} egg</b>
-              {RARITY_INFO[best.rarity].coins > 0 && <span style={{ color: "#ffd65a", fontWeight: 800 }}>{RARITY_INFO[best.rarity].coins} coins</span>}
-              {Object.entries(RARITY_INFO[best.rarity].cost).map(([k, n]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 2, fontWeight: 800, color: (world.food?.[k] || 0) >= n ? C.text : C.bad }}><ItemIcon kind={k} size={16} />{n}</span>)}
-            </div>
+            <EggCostList preview={preview} world={world} big />
             <button disabled={!afford || !canAct} onClick={() => onMake(A.id, B.id)} style={{ ...smallBtn, padding: "12px 26px", fontSize: 18, fontWeight: 900, background: afford ? "#ff8ab8" : undefined, color: afford ? "#3a0020" : undefined, border: "none" }}>
               {afford ? "Make an egg!" : !room ? "Build a pen spot first" : "Need more food"}
             </button>

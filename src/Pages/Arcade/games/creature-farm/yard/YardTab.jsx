@@ -13,7 +13,7 @@ import { bestFighters } from "../expeditions/expeditionSim";
 import Loadout from "../story/Loadout";
 import {
   yardOf, yardNow, yardBuilt, rivalFor, rivalName, purseOf, medalsOf, goEasyOf, whyNot, okForTeam, minsText, clock,
-  RIVALS, YARD_TEAM, ENERGY_COST, READY_ENERGY, VISIT_GAP_MIN, VISIT_GAP_MAX, SESSION_SECS,
+  RIVALS, YARD_TEAM, VISIT_GAP_MIN, VISIT_GAP_MAX, SESSION_SECS,
 } from "./yard";
 
 const btn = (active = false, extra = {}) => ({
@@ -50,7 +50,7 @@ export default function YardTab({ world, W, myId, now, nameOf = (id) => `Player 
       <Card title="Sparring Yard" data="yard">
         <div style={{ fontSize: 13, color: C.dim }}>
           A rival drops by every {VISIT_GAP_MIN} to {VISIT_GAP_MAX} minutes to fight your Yard team in the ring above the hatcheries (the same battles as The Story).
-          It plays on its own while you watch, or walk up to the ring and fight them yourself. Your team keeps its jobs; each fight costs {ENERGY_COST} energy and needs {READY_ENERGY}.
+          It plays on its own while you watch, or walk up to the ring and fight them yourself. Your team keeps its jobs, and fights never tire anyone out.
           Win: coins and {SESSION_SECS / 60} minutes of Fight practice (half for a loss).
         </div>
         <div><ReadyBadge team={team.map(id => world.creatures?.[id])} forFight={rv.lvl} /> <span style={{ fontSize: 12, color: C.dim }}>against {rivalName(rv)}</span></div>
@@ -65,7 +65,7 @@ export default function YardTab({ world, W, myId, now, nameOf = (id) => `Player 
         <TeamPicker n={YARD_TEAM} picks={team} list={list} busy={!W.canAct || fighting} label="Yard team"
           onSet={(ids) => W.dispatch({ type: "yard_team", cids: ids })} world={world} W={W} myId={myId}
           best={() => favPick(list, YARD_TEAM, favsOf(world, myId), (l, k) => bestFighters(l, k).map(c => c.id))}
-          sub={(c) => battleLine(c, `${Math.floor(c.energy ?? 100)}% energy`)} />
+          sub={(c) => battleLine(c)} />
         <Loadout ids={team} world={world} W={W} myId={myId} />
       </Card>
 

@@ -121,7 +121,7 @@ export function newExpedition({ id, by, zone, fighters, hauler, food, packed, mo
   return {
     id, by, zone, fighters, hauler: hauler || null, food, supplies: packed, packed, mode: mode === "hold" ? "hold" : "push",
     depth: 0, maxDepth: 0, at: t, nextAt: t + 20 * 1000, fights: 0, wins: 0,
-    hp: Object.fromEntries(fighters.map(cid => [cid, Math.min(1, Math.max(0.5, (creatures[cid]?.energy ?? 100) / 100))])),
+    hp: Object.fromEntries(fighters.map(cid => [cid, 1])),          // everyone sets out at full health (how tired they are from jobs doesn't matter)
     rng: (seed >>> 0) || 1, seed: (seed >>> 0) || 1,
     carried: { coins: 0, goods: {}, eggs: [] },
     home: { coins: 0, goods: {}, eggs: [] },            // what's made it back to the farm so far

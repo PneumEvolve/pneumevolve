@@ -23,8 +23,7 @@ export const YARD_TEAM = 4;
 export const VISIT_GAP_MIN = 15, VISIT_GAP_MAX = 25;   // minutes between visits
 export const WARN_SECS = 60;                           // the rival shows up this long before the fight
 export const CALL_SECS = 12;                           // ring the bell: the rival comes this soon
-export const ENERGY_COST = 10;                         // per creature, per fight (they keep their jobs, so it stays small)
-export const READY_ENERGY = 35;
+// (fights don't use energy: tiredness is only about jobs)
 export const SESSION_SECS = 15 * 60;                   // Fight practice: a win (half for a loss)
 export const MANUAL_MAX_MS = 30 * 60 * 1000;           // a fight-it-yourself that never finished (closed tab)
 export const RESULT_SECS = 14;                         // how long the result shows at the ring
@@ -105,7 +104,6 @@ export function whyNot(w) {
     if (c.grow != null) return `${c.name} is still a baby`;
     if (c.hurt > 0) return `${c.name} is hurt`;
   }
-  for (const id of ids) { const c = w.creatures[id]; if ((c.energy ?? 100) < READY_ENERGY) return `${c.name} is too tired (resting)`; }
   return "";
 }
 export const okForTeam = (c) => c && !c.away && c.grow == null;
@@ -176,7 +174,6 @@ export function settle(w, { won, cids, rv, tMs, manual = false }) {
     if (!creatures[id]) continue;
     const c = { ...creatures[id] };
     lines.push(...addSkillXp(c, "fight", Math.round(SESSION_SECS * (won ? 1 : 0.5) * arena)));
-    c.energy = Math.max(0, (c.energy ?? 100) - ENERGY_COST);
     creatures[id] = c;
   }
   const firstWin = won && !rv.champ && !rv.rematch && (Y.rank || 0) === rv.idx;
@@ -247,9 +244,9 @@ export function yardNow(w, tMs) {
 export const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `0:${String(s).padStart(2, "0")}`; };
 export const minsText = (ms) => { const m = Math.ceil(ms / 60000); return m <= 1 ? "a minute" : `${m} min`; };
 
-// The best 4 for the Yard team (highest Fight first; ties: most energy)
+// The best 4 for the Yard team (highest Fight first)
 export function bestTeam(w, ids = null) {
   return Object.values(w.creatures || {}).filter(c => okForTeam(c) && (!ids || ids.includes(c.id)))
-    .sort((a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1) || (b.energy ?? 100) - (a.energy ?? 100) || (a.id < b.id ? -1 : 1))
+    .sort((a, b) => (b.skills?.fight || 1) - (a.skills?.fight || 1) || (a.id < b.id ? -1 : 1))
     .slice(0, YARD_TEAM).map(c => c.id);
 }

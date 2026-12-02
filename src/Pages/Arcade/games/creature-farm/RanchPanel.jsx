@@ -304,12 +304,19 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
   const toggleGroup = (k) => setGroups(g => ({ ...g, [k]: !g[k] }));
   const chooseSort = (v) => { setSortBy(v); try { localStorage.setItem("ranch_sort", v); } catch { /* storage blocked */ } };
   const all = Object.values(world.creatures || {});
-  const list = all.filter(c =>
+  const fits = (c) =>
     filter === "mine" ? c.owner === myId :
     filter === "favs" ? favsOf(world, myId).has(c.id) :
     filter === "help" ? ["starving", "sad"].includes(stateOf(c)) :
     filter === "idle" ? stateOf(c) === "idle" :
-    filter === "meadow" ? stateOf(c) === "meadow" : true);
+    filter === "meadow" ? stateOf(c) === "meadow" : true;
+  // Someone you just fixed (gave a job, fed…) stays in the list until you pick another
+  // filter, so you can keep setting them up (a Farmhand's crop, a Crafter's workshop).
+  const stay = useRef({ filter, ids: new Set() });
+  if (stay.current.filter !== filter) stay.current = { filter, ids: new Set() };
+  const list = all.filter(c => fits(c) || stay.current.ids.has(c.id));
+  for (const c of list) stay.current.ids.add(c.id);
+  const settled = (c) => filter !== "all" && !fits(c);                 // still shown, but doesn't fit the filter any more
   // Type: group by main species, biggest group first; purebreds lead each group.
   const typeTally = {};
   for (const c of list) typeTally[c.species] = (typeTally[c.species] || 0) + 1;
@@ -366,8 +373,11 @@ function Creatures({ world, W, myId, nameOf, colorOf, onFollow }) {
           </button>
         )}
         {(!grouped || isOpen(g)) && (
-          <CreatureCard key={c.id} c={c} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow}
-            open={open === c.id} onToggle={() => setOpen(o => (o === c.id ? null : c.id))} />
+          <div data-settled={settled(c) ? 1 : undefined} style={{ position: "relative", opacity: settled(c) ? 0.7 : 1 }}>
+            {settled(c) && <span style={{ position: "absolute", top: -6, right: 8, zIndex: 1, fontSize: 10, fontWeight: 900, padding: "1px 7px", borderRadius: 6, background: "#8ee69a", color: "#1d4a22" }}>all set! (stays until you change the filter)</span>}
+            <CreatureCard key={c.id} c={c} world={world} W={W} myId={myId} nameOf={nameOf} colorOf={colorOf} onFollow={onFollow}
+              open={open === c.id} onToggle={() => setOpen(o => (o === c.id ? null : c.id))} />
+          </div>
         )}
         </React.Fragment>
         );
@@ -1010,6 +1020,32 @@ function MoodArrow({ label, a, b, color }) {
 export function EggIcon({ rarity = "common", size = 18 }) {
   return <Canvas size={size} deps={[rarity, size]} draw={(ctx, s) => drawEgg(ctx, s / 2, s * 0.94, s * 0.4, rarity, 0, 0)} />;
 }
+// What an egg costs: you pay for the egg you actually get, so with several possible
+// rarities it lists each one with its chance (and you need enough for the priciest).
+export function EggCostList({ preview, world, big = false }) {
+  const order = Object.keys(RARITY_INFO);
+  const by = {};
+  for (const o of preview || []) by[o.rarity] = (by[o.rarity] || 0) + o.chance;
+  const rs = Object.keys(by).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  if (!rs.length) return null;
+  const worst = rs[rs.length - 1], fs = big ? 13 : 12;
+  const row = (r) => (
+    <div key={r} data-egg-cost={r} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: fs }}>
+      {rs.length > 1 && <span style={{ minWidth: 34, textAlign: "right", fontWeight: 900 }}>{Math.max(1, Math.round(by[r] * 100))}%</span>}
+      <b style={{ color: RARITY_INFO[r].color }}>{RARITY_INFO[r].name} egg</b>
+      <span style={{ color: C.dim }}>costs</span>
+      {RARITY_INFO[r].coins > 0 && <span style={{ color: (world.coins || 0) >= RARITY_INFO[r].coins ? "#ffd65a" : C.bad, fontWeight: 800 }}>{RARITY_INFO[r].coins} coins</span>}
+      <CostChips cost={RARITY_INFO[r].cost} world={world} />
+    </div>
+  );
+  return (
+    <div data-egg-costs style={{ display: "flex", flexDirection: "column", gap: 3, alignItems: big ? "center" : "flex-start" }}>
+      {rs.length > 1 && <div style={{ fontSize: fs, fontWeight: 800 }}>You only pay for the egg you get:</div>}
+      {rs.map(row)}
+      {rs.length > 1 && <div style={{ fontSize: 11, color: C.dim }}>You need enough for the {RARITY_INFO[worst].name.toLowerCase()} one, just in case it's that.</div>}
+    </div>
+  );
+}
 function CostChips({ cost, world }) {
   return (
     <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -1101,7 +1137,6 @@ function HatcheryCard({ h, i, world, W, myId, cs, sug }) {
     const myLead = leadTypes.includes(lead) ? lead : null;
     const preview = A && B ? eggPreview(A, B, myLead) : null;
     const rarities = preview ? [...new Set(preview.map(o => o.rarity))] : [];
-    const worst = rarities.slice().sort((x, y) => Object.keys(RARITY_INFO).indexOf(y) - Object.keys(RARITY_INFO).indexOf(x))[0];
     const oneMine = A && B && (canManage(A, myId) || canManage(B, myId));
     const room = roomForBaby(world);
     const afford = preview && oneMine && room && preview.every(o => canAfford(world, o.rarity));
@@ -1151,11 +1186,8 @@ function HatcheryCard({ h, i, world, W, myId, cs, sug }) {
             ))}
             {preview.length > 6 && <div style={{ fontSize: 11, color: C.dim }}>…and {preview.length - 6} rarer mixes</div>}
             <div style={{ fontSize: 11, color: C.dim }}>Skills: about the average of the parents, with a small chance of +1 (a good Carer helps). Gold parents raise the chance of a golden baby.</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
-              <span>Costs</span>
-              {rarities.map(r => <span key={r} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><b style={{ color: RARITY_INFO[r].color }}>{RARITY_INFO[r].name}</b> {RARITY_INFO[r].coins > 0 && <span style={{ color: (world.coins || 0) >= RARITY_INFO[r].coins ? "#ffd65a" : C.bad, fontWeight: 800 }}>{RARITY_INFO[r].coins} coins</span>} <CostChips cost={RARITY_INFO[r].cost} world={world} /></span>)}
-            </div>
-            <div style={{ fontSize: 11, color: C.dim }}>Laying takes {rarities.map(r => clock(RARITY_INFO[r].lay)).join(" to ")}, hatching {rarities.map(r => clock(RARITY_INFO[r].hatch)).join(" to ")} (faster with a high-Care Carer). You need enough for the {RARITY_INFO[worst].name.toLowerCase()} egg; you pay for the one you get.</div>
+            <EggCostList preview={preview} world={world} />
+            <div style={{ fontSize: 11, color: C.dim }}>Laying takes {rarities.map(r => clock(RARITY_INFO[r].lay)).join(" to ")}, hatching {rarities.map(r => clock(RARITY_INFO[r].hatch)).join(" to ")} (faster with a high-Care Carer).</div>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <button disabled={!afford || !W.canAct} onClick={() => { W.dispatch({ type: "make_egg", hid: h.id, a: A.id, b: B.id, repeat, lead: myLead, r: Math.random() }); setPick([]); setLead(null); }} style={btn(!!afford, { padding: "6px 14px" })}>{afford ? "Make an egg" : !oneMine ? "One parent has to be yours" : !room ? "Build a pen spot for the baby first" : "Not enough coins, food or goods"}</button>
               <button onClick={() => setRepeat(v => !v)} title="When the egg hatches, these two start the next one by themselves (if they're free and you can pay)" style={btn(repeat, { padding: "4px 9px", fontSize: 11 })}>{repeat ? "Repeat this pairing: on" : "Repeat this pairing: off"}</button>

@@ -26,7 +26,7 @@ import { TrainerRow } from "./ShopParts";
 import { HaulNote, FeedNote } from "./JobsBoard";
 import { trainerCost, trainedToday } from "./shop";
 import { Portrait, ItemIcon } from "./RanchPanel";
-import { yardOf, yardNow, rivalFor, rivalName, purseOf, goEasyOf, whyNot as yardWhyNot, bestTeam, clock, minsText, timeline, RIVALS, READY_ENERGY } from "./yard/yard";
+import { yardOf, yardNow, rivalFor, rivalName, purseOf, goEasyOf, whyNot as yardWhyNot, bestTeam, clock, minsText, timeline, RIVALS } from "./yard/yard";
 
 // ── little pieces ──
 const big = (on = true, extra = {}) => ({
@@ -343,7 +343,7 @@ function YardMenu({ world, W, myId, nameOf, partnerId, partnerHere, startRun, op
     return { ok: true, text: `${rivalName(rv)} comes by in ${minsText(st.in ?? 0)}.` };
   })();
   const canCall = W.canAct && !busy && st.phase !== "coming" && !why;
-  const fixTeam = why && (why.startsWith("pick") || why.includes("gone") || why.includes("Sanctuary") || why.includes("baby") || why.includes("away") || why.includes("hurt") || why.includes("tired"));
+  const fixTeam = why && (why.startsWith("pick") || why.includes("gone") || why.includes("Sanctuary") || why.includes("baby") || why.includes("away") || why.includes("hurt"));
   const fightSelf = () => { W.dispatch({ type: "yard_take" }); startRun?.("skirmish", "rival"); };
   const score = Y.pvp || {};
   return (
@@ -374,7 +374,6 @@ function YardMenu({ world, W, myId, nameOf, partnerId, partnerHere, startRun, op
               <Portrait species={c.species} traits={c.traits} size={40} />
               <b style={{ fontSize: 12, maxWidth: 84, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</b>
               <span style={{ fontSize: 11, color: "#ffd65a", fontWeight: 800 }}>Fight {c.skills?.fight || 1}</span>
-              <span style={{ width: "100%" }}><Bar value={c.energy ?? 100} color={(c.energy ?? 100) < READY_ENERGY ? "#ff9a6b" : "#7ee0c8"} /></span>
             </div>
           ))}
           {!team.length && <div style={{ fontSize: 13, color: C.dim }}>Nobody yet.</div>}
@@ -382,7 +381,7 @@ function YardMenu({ world, W, myId, nameOf, partnerId, partnerHere, startRun, op
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button data-menu-yard-best disabled={!W.canAct || st.phase === "fight"} onClick={() => W.dispatch({ type: "yard_team", cids: bestTeam(world) })} style={small(false)}>Pick the best 4</button>
           <button onClick={() => openRanch?.("yard")} style={small(false)}>Choose the team</button>
-          <span style={{ fontSize: 11, color: C.dim, alignSelf: "center" }}>They keep their jobs. Each fight costs a bit of energy.</span>
+          <span style={{ fontSize: 11, color: C.dim, alignSelf: "center" }}>They keep their jobs, and fighting doesn't tire them out.</span>
         </div>
       </Section>
 
