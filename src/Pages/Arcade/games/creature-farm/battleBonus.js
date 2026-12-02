@@ -49,15 +49,15 @@ export function battleBonus(c, mates = [], { world = null, battlecry = null } = 
   // what's helping, in words (for the team screens)
   const parts = [];
   if (hat) parts.push(HATS[hat].name);
-  if (t.rare) parts.push(`golden +${Math.round(GOLD_BONUS * 100)}%`);
+  if (t.rare) parts.push(`golden +${Math.round(GOLD_BONUS * 100)}% attack and health`);
   if (P.atk) parts.push(`${t.personality} +${Math.round(P.atk * 100)}% attack`);
   if (P.hp) parts.push(`${t.personality} +${Math.round(P.hp * 100)}% health`);
   if (P.sup) parts.push(`${t.personality}: super charges faster`);
   if (friend) {
     const best = mates.reduce((m, id) => Math.max(m, levelOf(c, id)), 0);
-    parts.push(`${FRIEND_LEVELS[best]?.name || "friend"} on the team +${Math.round(friend * 100)}%`);
+    parts.push(`${FRIEND_LEVELS[best]?.name || "friend"} on the team +${Math.round(friend * 100)}% attack`);
   }
-  if (bc) parts.push("Battle Cry +10%");
+  if (bc) parts.push("Battle Cry +10% attack");
   if (out.champion) parts.push("Champion");
   out.parts = parts;
   return out;

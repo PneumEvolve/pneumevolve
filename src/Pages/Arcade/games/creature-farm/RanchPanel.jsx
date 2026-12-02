@@ -694,7 +694,10 @@ function FriendsTab({ c, world, W, can }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
         Friends happen on their own: creatures working the same job, or on the same team in the Wilds, an Expedition or the Gauntlet, grow closer.
-        <b style={{ color: C.text }}> Friends do better together:</b> next to a friend (same job, same team) it gets a boost from its closest one there: Pal +5%, Friend +10%, Best friend +20%. A Best friend at home keeps it happier.
+        <b style={{ color: C.text }}> Friends do better together.</b> Its closest friend nearby gives it a boost (Pal +5%, Friend +10%, Best friend +20%):
+        <span style={{ display: "block", marginTop: 4 }}>• <b style={{ color: C.text }}>Same job:</b> it works that much faster (more goods, more carrying, faster crafting).</span>
+        <span style={{ display: "block" }}>• <b style={{ color: C.text }}>Same team in a fight:</b> it hits that much harder.</span>
+        <span style={{ display: "block" }}>• <b style={{ color: C.text }}>Best friend at home:</b> it stays happier.</span>
       </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 12 }}>
         {[3, 2, 1].map(l => {
