@@ -451,6 +451,52 @@ export function workshopWait(w, key) {
 export const waitText = (ww, name) => (!ww ? "" : ww.why === "off" ? "paused" : ww.why === "crafter" ? `Nobody works at the ${name}`
   : ww.why === "storage" ? `waiting for ${ww.items.join(" and ")} (${ww.saved?.length ? `the last ${FOOD_RESERVE} ${ww.saved.join(" and ")} are kept for your creatures to eat: grow or forage more` : "none in storage"})` : `waiting for a Hauler to bring ${ww.items.join(" and ")}`);
 
+// What a Wilds trip can look for (wildsSim.addRoll): most loot is then these goods.
+// A list can repeat an item to weight it (bricks need 2 pebbles for every ember).
+export const LOOT_FOCUS = {
+  any:     { name: "Anything",      goods: null },
+  brick:   { name: "Brick stuff",   goods: ["pebble", "pebble", "ember"], makes: "brick" },
+  blanket: { name: "Blanket stuff", goods: ["fluff", "fluff", "fluff", "moss"], makes: "blanket" },
+  lantern: { name: "Lantern stuff", goods: ["glow", "glow", "spark", "bubble"], makes: "lantern" },
+};
+export const focusFor = (item) => Object.keys(LOOT_FOCUS).find(k => LOOT_FOCUS[k].goods?.includes(item)) || null;
+
+// About how many of an item your creatures make in an hour right now (happy ones only).
+export function goodsPerHour(w, item) {
+  const atStation = makers(w);
+  let n = 0;
+  for (const c of Object.values(w.creatures || {})) {
+    if (!PRODUCT_OF[c.species] || !makesGoods(c)) continue;
+    const base = (3600 / PRODUCE_SECS) * (c.happy / 100) * (c.traits?.rare ? 2 : 1) * (1 + hatBonus(c, "goods"))
+      * (c.job === "maker" && atStation.has(c.id) ? makerSpeed(c) : 1);
+    for (const { type, rate } of goodsRates(c)) if (PRODUCT_OF[type] === item) n += base * rate;
+  }
+  return n;
+}
+
+// A workshop out of creature goods: how fast they're coming, and what you can do about it.
+// [{ item, text }] then tips; empty unless it's waiting on storage.
+export function shortTips(w, key) {
+  const ws = WORKSHOPS[key], st = w.workshops?.[key];
+  const ww = workshopWait(w, key);
+  if (!ww || ww.why !== "storage") return [];
+  const short = Object.keys(ws.needs).filter(k => ITEMS[k].from && usable(w, k) < ws.needs[k] - (stockOf(st)[k] || 0));
+  if (!short.length) return [];
+  const lines = short.map(k => {
+    const sp = SPECIES[ITEMS[k].from]?.name || ITEMS[k].from, name = ITEMS[k].name.toLowerCase(), rate = goodsPerHour(w, k);
+    return rate >= 0.5
+      ? `Your ${sp}s make about ${Math.round(rate)} ${name} an hour.`
+      : `Nobody is making ${name} right now. You need a happy ${sp} (or a creature with ${sp} genes) in a pen spot.`;
+  });
+  const sp = SPECIES[ITEMS[short[0]].from]?.name;
+  lines.push(w.buildings?.station
+    ? `Tip: a ${sp} working as a Maker at the Crafting Station makes them at least twice as fast.`
+    : `Tip: build the Crafting Station. A ${sp} working there as a Maker makes them at least twice as fast.`);
+  const f = focusFor(short[0]);
+  if (f) lines.push(`Need them now? Go on a Wilds trip and pick "${LOOT_FOCUS[f].name}" to find lots of them.`);
+  return lines;
+}
+
 // Finish as many items as the workshop has progress + materials for.
 export function finishCrafts(w, key, rep) {
   const st = w.workshops[key], ws = WORKSHOPS[key];

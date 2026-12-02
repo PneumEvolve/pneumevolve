@@ -15,7 +15,7 @@ import React from "react";
 import { C } from "../../ui";
 import {
   JOBS, WORKSHOPS, ITEMS, FOOD_RESERVE, BUILDINGS, SKILL_NAMES, STORE_ITEMS, nextUpgrade, nextWorkshop, hasGoods, jobCap, jobCount, jobSkill, stateOf,
-  workshopWait, waitText, stockOf, STOCK_CRAFTS, troughCap, capFor, overflowOf, holdFor, canManage, wsSpeed, skillFactor, dummySpots, stationSpots,
+  workshopWait, waitText, shortTips, stockOf, STOCK_CRAFTS, troughCap, capFor, overflowOf, holdFor, canManage, wsSpeed, skillFactor, dummySpots, stationSpots,
   homeSpots, housedCount, xpForNext, ITEM_KEYS, CAPPED_JOBS,
 } from "./ranch";
 import { hatcheryCost, HATCHERY_MAX, RARITY_INFO } from "./eggs";
@@ -242,6 +242,11 @@ function WorkshopMenu({ k, world, W, myId, openRanch }) {
         </div>
       </div>
       <Status ok={!ww} fix={fix}>{!ww ? (left != null ? `Making ${ITEMS[ws.makes].name.toLowerCase()}: next one in ${left >= 60 ? `${Math.round(left / 60)} min` : `${left}s`}` : "Ready to make more") : ww.why === "crafter" ? "Nobody works here" : waitText(ww, ws.name).replace(/^w/, "W")}</Status>
+      {shortTips(world, k).length > 0 && (
+        <div data-short-tips style={{ display: "flex", flexDirection: "column", gap: 3, padding: "8px 10px", borderRadius: 10, background: "rgba(255,214,90,0.08)", border: "1px solid rgba(255,214,90,0.25)", fontSize: 12, fontWeight: 700, color: "#ffe39a" }}>
+          {shortTips(world, k).map((t, i) => <span key={i}>{t}</span>)}
+        </div>
+      )}
       <Bar label="Next one" value={(st.progress || 0) * 100} color={ww ? "#ff9a5d" : "#8ee06a"} right={`${Math.floor((st.progress || 0) * 100)}%`} />
       <Section title={`Materials here (Haulers bring up to ${STOCK_CRAFTS} crafts' worth)`}>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

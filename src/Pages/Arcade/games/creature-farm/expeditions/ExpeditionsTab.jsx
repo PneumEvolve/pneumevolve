@@ -302,11 +302,18 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {ZONE_KEYS.map(k => (
             <button key={k} data-zone={k} onClick={() => setZone(k)} style={btn(zone === k, { padding: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, fontSize: 11, width: 112 })}>
-              <ZonePic zone={k} w={100} h={44} />{ZONES[k].name}<ReadyBadge compact team={fighters} forFight={zoneFight(k)} />
+              <ZonePic zone={k} w={100} h={44} />{ZONES[k].name}
+              <span data-zone-loot style={{ display: "flex", gap: 2, alignItems: "center" }}>{Object.keys(ZONES[k].goods).map(g => <ItemIcon key={g} kind={g} size={15} />)}</span>
+              <ReadyBadge compact team={fighters} forFight={zoneFight(k)} />
             </button>
           ))}
         </div>
         <div style={{ fontSize: 12, color: C.dim }}><b style={{ color: Z.color }}>{Z.name}:</b> {Z.desc}</div>
+        <div data-zone-finds style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: 12, fontWeight: 800 }}>
+          <span style={{ color: C.dim }}>Finds:</span>
+          {Object.entries(Z.goods).sort((a, b) => b[1] - a[1]).map(([g]) => <span key={g} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}><ItemIcon kind={g} size={18} />{ITEMS[g]?.name.toLowerCase()}</span>)}
+          <span style={{ color: C.dim }}>+ coins, and {Z.crystal >= 0.1 ? "wild crystals sometimes" : "a wild crystal now and then"}</span>
+        </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <b style={{ fontSize: 13 }}>Team</b>

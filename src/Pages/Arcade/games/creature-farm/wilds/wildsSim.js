@@ -18,6 +18,7 @@
 // keep what you found.
 
 import { hasPerk } from "../farmer";
+import { LOOT_FOCUS } from "../ranch";
 import { hatBonus, hatOf } from "../hats";
 import { friendBonus } from "../friends";
 import { GOLD_BONUS, CHAMPION_FIGHT } from "../battleBonus";
@@ -212,7 +213,7 @@ const TOWER_SPOTS = [{ x: 210, y: 150 }, { x: 210, y: 390 }, { x: 280, y: 230 },
 
 export function newTrip(seed, mode = "wilds") {
   return {
-    v: 1, phase: "lobby", rng: (seed >>> 0) || 1, coop: false, tier: 0, mode, lanterns: 0, wave: 0, base: null, towers: [],
+    v: 1, phase: "lobby", rng: (seed >>> 0) || 1, coop: false, tier: 0, focus: "any", mode, lanterns: 0, wave: 0, base: null, towers: [],
     picks: [[], []], rations: {}, ready: [false, false],
     squad: [], map: null, depth: 0, enemies: [], fx: [], t: 0, paused: false, nextId: 1,
     event: null, loot: { coins: 0, goods: {}, friends: [], eggs: [] }, bless: { claws: 0, fur: 0, paws: 0, luck: 0 },
@@ -320,6 +321,7 @@ export function applyIntent(st, slot, i, ctx) {
     }
     if (k === "ready") { st.ready[slot] = !!i.v; return true; }
     if (k === "tier" && slot === 0 && TIERS[i.v]) { st.tier = i.v; st.ready = [false, false]; return true; }
+    if (k === "focus" && slot === 0 && LOOT_FOCUS[i.v]) { st.focus = i.v; return true; }
     if (k === "go" && slot === 0) return setOff(st, ctx);
     return false;
   }
@@ -468,7 +470,14 @@ function bless(st, id) {
 
 // ── Loot ──────────────────────────────────────────────────────────────────────
 const GOODS = ["moss", "ember", "bubble", "fluff", "glow", "pebble", "spark"];
-function addRoll(st, goods, lo, hi) { const k = pickOne(st, GOODS); goods[k] = (goods[k] || 0) + lo + Math.floor(rand(st) * (hi - lo + 1)); }
+// Looking for something (st.focus, picked in the lobby)? 4 rolls in 5 are those goods.
+const FOCUS_ODDS = 0.8;
+export const _addRoll = (...a) => addRoll(...a);   // for tests
+function addRoll(st, goods, lo, hi) {
+  const want = LOOT_FOCUS[st.focus]?.goods;
+  const k = want && rand(st) < FOCUS_ODDS ? pickOne(st, want) : pickOne(st, GOODS);
+  goods[k] = (goods[k] || 0) + lo + Math.floor(rand(st) * (hi - lo + 1));
+}
 function addGoods(into, add) { for (const [k, n] of Object.entries(add)) into[k] = (into[k] || 0) + n; }
 const luckOf = (st) => (1 + 0.3 * (st.bless.luck || 0)) * Math.max(1, ...st.squad.map(u => u.luck || 1));
 

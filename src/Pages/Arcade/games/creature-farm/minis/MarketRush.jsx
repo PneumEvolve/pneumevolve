@@ -4,7 +4,7 @@ import { C } from "../../../ui";
 import { ITEMS } from "../ranch";
 import { ItemIcon } from "../RanchPanel";
 import { useMini } from "./useMini";
-import { newMarket, marketAct, marketTick, MR_KINDS, MR_STOCK, MR_MARKUP, MR_HEARTS, sellable, comboMul, leftToSell } from "./marketSim";
+import { newMarket, marketAct, marketTick, MR_KINDS, MR_STOCK, MR_MARKUP, MR_HEARTS, sellable, comboMul, leftToSell, keepNote } from "./marketSim";
 import { Shell, btn, bigBtn, Section, Pic, Stars, P_COLORS } from "./MiniShell";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
@@ -40,7 +40,7 @@ export default function MarketRush({ net, host, world, W, myId, partnerId, partn
       <Shell title="Market Rush · market day!" onLeave={onExit}>
         <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 14, color: C.dim, maxWidth: 680 }}>
-            <b style={{ color: C.text }}>Sell everything you put out!</b> Tap an item to hand it to a customer. The more you sell, the busier it gets. Fill orders in a row for a <b style={{ color: "#ff8a3c" }}>combo</b>, look out for golden <b style={{ color: "#ffd65a" }}>VIPs</b> (double pay, and they give back a heart), and get ready for <b style={{ color: "#ff5d73" }}>rush hour</b>.
+            <b style={{ color: C.text }}>Pick what to sell, then sell it all!</b> Tap an item to hand it to a customer. The more you sell, the busier it gets. Fill orders in a row for a <b style={{ color: "#ff8a3c" }}>combo</b>, look out for golden <b style={{ color: "#ffd65a" }}>VIPs</b> (double pay, and they give back a heart), and get ready for <b style={{ color: "#ff5d73" }}>rush hour</b>.
             If {MR_HEARTS} customers walk off in a huff, the stall closes early. Sell out for a 20% bonus.
           </div>
           <Section title={`On the counter · ${total} item${total === 1 ? "" : "s"} to sell · ${Object.keys(st.stock).length}/${MR_KINDS} kinds`}>
@@ -51,8 +51,9 @@ export default function MarketRush({ net, host, world, W, myId, partnerId, partn
                   <div key={k} style={{ ...btn(on, { padding: "6px 8px", display: "flex", alignItems: "center", gap: 6, cursor: "default", opacity: host || on ? 1 : 0.45 }) }}>
                     <button data-stock={k} disabled={!host} onClick={() => act({ k: "stock", item: k, have })} style={{ all: "unset", cursor: host ? "pointer" : "default", display: "flex", alignItems: "center", gap: 6 }}>
                       <ItemIcon kind={k} size={26} />
-                      <span>{ITEMS[k].name}<span style={{ display: "block", fontSize: 10, fontWeight: 600, opacity: 0.75 }}>{on ? `selling ${st.stock[k]} of ${have}` : `have ${have} · tap to sell`}</span></span>
+                      <span>{ITEMS[k].name}<span style={{ display: "block", fontSize: 10, fontWeight: 600, opacity: 0.75 }}>{on ? `selling ${st.stock[k]} of ${have}` : `have ${have} · tap to bring`}</span></span>
                     </button>
+                    {on && keepNote(k, world) && <span data-keep-flag title={keepNote(k, world)} style={{ fontSize: 10, fontWeight: 900, padding: "1px 6px", borderRadius: 6, background: "#ffb35a", color: "#3a2200" }}>crafting!</span>}
                     {on && host && (
                       <span style={{ display: "flex", gap: 3, marginLeft: 4 }}>
                         <button onClick={() => act({ k: "amount", item: k, d: -5, have })} style={btn(false, { padding: "2px 7px", fontSize: 12, background: "rgba(0,0,0,0.25)", color: "#1a1300", border: "none" })}>−5</button>
@@ -64,6 +65,12 @@ export default function MarketRush({ net, host, world, W, myId, partnerId, partn
               })}
               {!all.length && <span style={{ fontSize: 12, color: C.dim }}>Your storage is empty. Grow or make something first!</span>}
             </div>
+            {Object.keys(st.stock).some(k => keepNote(k, world)) && (
+              <div data-keep-note style={{ display: "flex", flexDirection: "column", gap: 2, padding: "6px 10px", borderRadius: 10, background: "rgba(255,179,90,0.12)", border: "1px solid rgba(255,179,90,0.35)", fontSize: 12, fontWeight: 700, color: "#ffd59a" }}>
+                <b>Heads up! Selling these means you'll have fewer to craft with:</b>
+                {Object.keys(st.stock).filter(k => keepNote(k, world)).map(k => <span key={k} style={{ display: "flex", alignItems: "center", gap: 5 }}><ItemIcon kind={k} size={16} />{keepNote(k, world)}</span>)}
+              </div>
+            )}
             <div style={{ fontSize: 11, color: C.dim }}>{host ? `Up to ${MR_STOCK} of each. More on the counter = a longer, crazier day and more coins.` : `${pName} picks what goes on the counter.`} Anything not sold stays in storage. Customers pay about {MR_MARKUP}× the stall price before combos, VIPs and tips.</div>
           </Section>
           <Section title={`Helpers · ${st.helpers.length}`}>

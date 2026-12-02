@@ -53,9 +53,8 @@ export const QUESTS = [
   { id: "crafter",  ch: 4, title: "Put a Crafter to work",        hint: "Press F at the Jam Kitchen and add a Crafter. A Hauler brings it berries.", done: (w) => anyJob(w, "crafter"), reward: { coins: 200 } },
   { id: "jam",      ch: 4, title: "Have 10 jam",                  hint: "Your Crafter turns berries into jam. Keep berries coming!", done: (w) => (w.food?.jam || 0) >= 10, reward: { coins: 250, goods: { brick: 5 } } },
 
-  { id: "run",      ch: 5, title: "Go on a run",                  hint: "Walk to the RUNS signpost in the middle of the farm and press E.", done: (w, u, q) => n(q, "runs") >= 1, reward: { coins: 200 } },
+  { id: "run",      ch: 5, title: "Go on a run",                  hint: "Walk to the RUNS signpost in the middle of the farm and press E.", done: (w, u, q) => n(q, "runs") >= 1, reward: { coins: 200, medals: 2 } },
   { id: "story",    ch: 5, title: "Win a Story battle",           hint: "The Story is on the run board. Press Go, or turn on Auto and watch.", done: (w) => !!w.story?.cleared?.["1-1"], reward: { coins: 200 } },
-  { id: "market",   ch: 5, title: "Play Market Rush",             hint: "On the run board: serve customers from your storage.", done: (w, u, q) => n(q, "market") >= 1, reward: { coins: 200, medals: 2 } },
 
   { id: "dummy",    ch: 6, title: "Build the Training Dummy",     hint: "The empty spot next to the RUNS signpost. Defenders practise Fight there.", done: (w) => !!w.buildings?.dummy, reward: { coins: 250 } },
   { id: "yard",     ch: 6, title: "Build the Sparring Yard",      hint: "The big empty spot above the hatcheries.", done: (w) => !!w.buildings?.yard, reward: { coins: 300 } },

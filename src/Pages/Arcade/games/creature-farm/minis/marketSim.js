@@ -8,7 +8,7 @@
 //   Rush    every 10 happy customers a crowd shows up at once
 // Tap a bin to hand one over: to the customer you tapped, or whoever needs it most.
 // Haulers working on the farm come and help at the counter.
-import { ITEMS } from "../ranch";
+import { ITEMS, WORKSHOPS } from "../ranch";
 import { SPECIES } from "../species";
 import { mulberry } from "./rng";
 
@@ -18,13 +18,17 @@ export const MR_MARKUP = 1.1;
 export const MR_HEARTS = 3;
 const SPECIES_IDS = Object.keys(SPECIES).filter(k => !SPECIES[k].locked);
 
-// Building stuff stays home unless you put it out yourself.
-export const MR_KEEP = ["brick", "blanket", "lantern", "cake", "crystal"];
+// The counter starts empty: you pick everything you want to sell.
 export const sellable = (world) => Object.entries(world.food || {}).filter(([k, n]) => ITEMS[k] && Math.floor(n) >= 1).map(([k]) => k);
-export function pickStock(world) {
-  const have = Object.entries(world.food || {}).filter(([k, n]) => ITEMS[k] && Math.floor(n) >= 1 && !MR_KEEP.includes(k));
-  have.sort((a, b) => b[1] - a[1]);
-  return Object.fromEntries(have.slice(0, MR_KINDS).map(([k, n]) => [k, Math.min(MR_STOCK, Math.floor(n))]));
+// What an item gets made into: "Kiln (bricks)", "Bakery (cake)"... so nobody sells
+// the pebbles they were saving for bricks without knowing.
+// A short heads-up for the lobby, or null if nothing needs it.
+export function keepNote(k, world) {
+  const name = ITEMS[k]?.name || k;
+  if (k === "brick" || k === "blanket") return `${name} are used to build and upgrade buildings.`;
+  const uses = Object.entries(WORKSHOPS).filter(([, ws]) => ws.needs[k]);
+  if (!uses.length) return null;
+  return `${name} are used to make ${uses.map(([key, ws]) => `${ITEMS[ws.makes].name.toLowerCase()} at the ${ws.name}${world?.workshops?.[key]?.level ? "" : " (once you build it)"}`).join(" and ")}.`;
 }
 export function helpersFrom(world) {
   return Object.values(world.creatures || {}).filter(c => c.job === "hauler" && !c.away && c.housed && !c.resting).slice(0, 3)
@@ -35,7 +39,7 @@ export function newMarket(world, seed) {
   return {
     v: 2, phase: "lobby", seed, t: 0,
     players: [{ sel: null, served: 0, round: 0 }, null],
-    stock: pickStock(world), start: {}, sold: {}, coins: 0, tips: 0, served: 0, angry: 0,
+    stock: {}, start: {}, sold: {}, coins: 0, tips: 0, served: 0, angry: 0,
     hearts: MR_HEARTS, level: 1, combo: 0, best: 0, rush: 0, vips: 0,
     customers: [], nextId: 1, spawnIn: 0.4, helpers: helpersFrom(world), fx: [],
   };

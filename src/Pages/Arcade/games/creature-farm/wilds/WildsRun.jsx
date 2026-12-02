@@ -28,7 +28,7 @@ import { useArcadeEvent } from "../../../net/useArcadeRoom";
 import { C } from "../../../ui";
 import { SPECIES } from "../species";
 import { drawCreature } from "../drawFarm";
-import { ITEMS, PEACE_BOOST, DEFEND_FIRST } from "../ranch";
+import { ITEMS, PEACE_BOOST, DEFEND_FIRST, LOOT_FOCUS } from "../ranch";
 import { ItemIcon, EggIcon } from "../RanchPanel";
 import { RARITY_INFO } from "../eggs";
 import {
@@ -512,6 +512,24 @@ function Lobby({ st, world, W, myId, partnerId, mySlot, tripHost, partnerName, p
               <span style={{ fontWeight: 900 }}>{st.lanterns || 0}</span>
               <button disabled={!tripHost || (st.lanterns || 0) >= Math.min(LANTERN_MAX, Math.floor(world.food?.lantern || 0))} onClick={() => intent({ k: "lantern", d: 1 })} style={btn(false, { padding: "3px 9px" })}>+</button>
             </div>
+          </Section>
+        )}
+        {st.mode !== "defend" && (
+          <Section title={`Looking for · ${LOOT_FOCUS[st.focus || "any"].name}`}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {Object.entries(LOOT_FOCUS).map(([k, F]) => {
+                const on = (st.focus || "any") === k, kinds = F.goods ? [...new Set(F.goods)] : null;
+                return (
+                  <button key={k} data-focus={k} disabled={!tripHost} onClick={() => intent({ k: "focus", v: k })} style={{ ...btn(on, { padding: 8, minWidth: 130, textAlign: "left", opacity: tripHost || on ? 1 : 0.5 }) }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 900 }}>{F.makes && <ItemIcon kind={F.makes} size={20} />}{F.name}</span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10, fontWeight: 600, opacity: 0.8, marginTop: 3 }}>
+                      {kinds ? kinds.map(g => <ItemIcon key={g} kind={g} size={16} />) : "a bit of everything"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: 11, color: C.dim }}>{tripHost ? "Short on something? Most of the goods you find will be the kind you pick." : `${partnerName} picks what to look for.`}</div>
           </Section>
         )}
         <Section title={`${st.mode === "defend" ? "How tough" : "Route"} · ${TIERS[st.tier || 0].name}`}>
