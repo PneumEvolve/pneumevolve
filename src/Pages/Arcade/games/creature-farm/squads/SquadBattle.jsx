@@ -97,7 +97,7 @@ function DeckScreen({ world, W, myId, level, setLevel, onStart, onExit }) {
     <Shell title="Squad Battle · your deck" onLeave={onExit}>
       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ fontSize: 13, color: C.dim, maxWidth: 760 }}>
-          <b style={{ color: C.text }}>Knock down the goop towers and wreck their Nest.</b> Every squad is 3 of one kind, so a card always means one thing. The goop play cards too, with the same energy, so the trick is answering their cards with the squad that beats them. Creatures fight for about 30 seconds, then head home tired and the card comes back.
+          <b style={{ color: C.text }}>Knock down the goop towers and wreck their Nest.</b> Every squad is 3 of one kind, so a card always means one thing. The goop play cards too, with the same energy, so the trick is answering their cards with the squad that beats them. A squad stays out until it's knocked out, then its card comes back.
         </div>
         <Section title={`Your deck · ${deck.length}/${DECK}`}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -387,8 +387,6 @@ function draw(cv, st, t, aim) {
   const { scale, ox, oy } = fit(w, h);
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, ox * dpr, oy * dpr);
   drawFight(ctx, { squad: st.squad, enemies: st.enemies, fx: st.fx, drawUnder: (c, tt) => drawField(c, st, tt, aim) }, t, { selected: null, drag: null, canControl: () => true });
-  // a thin stamina bar under each creature: when it runs out they head home
-  for (const u of st.squad) if (!u.ko && u.maxLife) { ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fillRect(u.x - 14, u.y + 9, 28, 3); ctx.fillStyle = "#e2c8ff"; ctx.fillRect(u.x - 14, u.y + 9, 28 * Math.max(0, u.life / u.maxLife), 3); }
 }
 
 // ── End ──────────────────────────────────────────────────────────────────────

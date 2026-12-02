@@ -12,9 +12,8 @@
 //   Winning   wreck the Nest = win on the spot. Otherwise after 3 minutes, whoever wrecked
 //             more towers wins; still even: 1 minute of overtime, next tower wins; still even:
 //             whoever has more building health left. Energy fills twice as fast in the last minute.
-//   Your squads are real creatures: a squad can't be out twice. Creatures fight for about
-//   30 seconds, then head home tired; the card comes back once the whole squad is home
-//   (tired or knocked out). Goop cards just cycle.
+//   Your squads are real creatures: a squad can't be out twice. They stay on the field until
+//   they're knocked out; the card comes back once the whole squad is down. Goop cards just cycle.
 //   The goop think: they answer your pushes with the card that counters what you sent,
 //   save up for pushes of their own and hit your weaker lane. Easy plays slow and sloppy,
 //   Hard plays fast and sharp. Goop and towers scale with your deck's Fight level.
@@ -33,7 +32,7 @@ export const LEVELS = {
   normal: { name: "Normal", mul: 1,    react: 0.9, sloppy: 0.15, pushAt: 8, coins: 120 },
   hard:   { name: "Hard",   mul: 1.1,  react: 0.45, sloppy: 0,   pushAt: 7, coins: 200 },
 };
-export const TUNE = { towerHp: 1700, kingHp: 2800, towerDmg: 40, kingDmg: 55, towerCd: 1.0, towerRange: 210, kingRange: 190, aggro: 170, unitMul: 1.75, goopDmg: 6.2, life: 32 };
+export const TUNE = { towerHp: 1700, kingHp: 2800, towerDmg: 40, kingDmg: 55, towerCd: 1.0, towerRange: 210, kingRange: 190, aggro: 170, unitMul: 1.75, goopDmg: 6.2 };
 
 // ── Cards ────────────────────────────────────────────────────────────────────
 // What each species is for, in one line, and what it beats (shown on the card). The
@@ -165,7 +164,7 @@ export function deploy(st, sqId, x, y) {
   const units = sq.cids.map((id, i) => {
     const u = makeUnit(st, b.cr[id], 0);
     u.x = x + (u.role === "Tank" || u.role === "Guardian" ? 18 : u.range > 100 ? -18 : 0); u.y = y + (i - (n - 1) / 2) * 30;
-    u.sq = sqId; u.lane = lane; u.life = TUNE.life; u.maxLife = TUNE.life;
+    u.sq = sqId; u.lane = lane;
     const fb = friendBonus(b.cr[id], sq.cids.filter(o => o !== id));
     if (fb) { u.dmg *= 1 + fb; u.friendB = fb; }
     if (b.battlecry) u.dmg *= 1.1;
@@ -343,12 +342,7 @@ export function stepBattle(st, dt) {
   for (const u of [...st.squad, ...st.enemies]) { u.x = Math.max(20, Math.min(FIELD.W - 20, u.x)); u.y = Math.max(50, Math.min(FIELD.H - 14, u.y)); }
   // the fallen leave
   st.enemies = st.enemies.filter(e => e.hp > 0);
-  // creatures only have so much fight in them: after a while they head home tired
-  for (const u of st.squad) {
-    if (u.ko) { u.koT = (u.koT || 0) + dt; continue; }
-    u.life -= dt;
-    if (u.life <= 0) { u.ko = true; u.tired = true; u.koT = 0.6; fx(st, { k: "label", x: u.x, y: u.y - 50, text: "tired!" }); }
-  }
+  for (const u of st.squad) if (u.ko) u.koT = (u.koT || 0) + dt;
   st.squad = st.squad.filter(u => !(u.ko && u.koT > 1.2));
   for (const id of Object.keys(b.out)) if (!st.squad.some(u => u.sq === id)) {
     delete b.out[id];
