@@ -208,6 +208,10 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
   const [food, setFood] = useState(() => [...FOODS].sort((a, b) => stock(b) - stock(a))[0]);
   const [packed, setPacked] = useState(null);
   const [mode, setMode] = useState("hold");
+  // Just sent one: scroll up to it and light it up, and fold the send form away
+  // (so it doesn't look like nothing happened with a fresh team ready to go again).
+  const [sent, setSent] = useState(null);            // { at, known: ids of expeditions before sending }
+  const [fresh, setFresh] = useState(null);          // the new expedition's id, lit up for a few seconds
   const favs = favsOf(world, myId);
   const fillBest = () => {
     // favorites first: the best team you can make from them, then fill the gaps from everyone else
@@ -220,7 +224,7 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
     setSlots([...fighters, ...Array(FIGHTERS - fighters.length).fill(null), hauler]); setSwap(null);
   };
   // first time here: start with the best team already picked (swap from there)
-  useEffect(() => { if (!slots && free.length) fillBest(); }, [free.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!slots && free.length && !sent) fillBest(); }, [free.length]);   // eslint-disable-line react-hooks/exhaustive-deps
   const S = (slots || Array(FIGHTERS + 1).fill(null)).map(id => (id && free.find(c => c.id === id)) || null);
   const fighters = S.slice(0, FIGHTERS).filter(Boolean), hauler = S[FIGHTERS];
   const maxPack = Math.min(PACK_MAX, stock(food));
@@ -237,7 +241,18 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
   const send = () => {
     W.dispatch({ type: "exp_go", zone, fighters: fighters.map(c => c.id), hauler: hauler?.id || null, food, packed: pack, mode, r: Math.random() });
     setSlots(null); setPacked(null); setSwap(null);
+    setSent({ at: Date.now(), known: exps.map(e => e.id) });
   };
+  useEffect(() => {
+    if (!sent) return;
+    const e = exps.find(x => x.by === me && !sent.known.includes(x.id));
+    if (!e) return;
+    setFresh(e.id);
+    requestAnimationFrame(() => document.querySelector(`[data-out="${e.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    const t = setTimeout(() => setFresh(f => (f === e.id ? null : f)), 4000);
+    return () => clearTimeout(t);
+  }, [exps.length, sent]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sendAnother = () => { setSent(null); setFresh(null); fillBest(); };
   const hurt = cs.filter(c => c.hurt > 0);
   const boost = useMemo(() => healBoostOf(world), [world]);
 
@@ -255,7 +270,9 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
             const names = e.fighters.map(id => world.creatures[id]?.name).filter(Boolean);
             const nextIn = Math.max(0, (e.nextAt - now) / 1000);
             return (
-              <div key={e.id} data-out={e.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <div key={e.id} data-out={e.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", position: "relative", borderRadius: 12, transition: "box-shadow 0.4s, background 0.4s",
+                ...(fresh === e.id ? { boxShadow: "0 0 0 2px #8ee69a, 0 0 18px rgba(142,230,154,0.5)", background: "rgba(142,230,154,0.08)" } : {}) }}>
+                {fresh === e.id && <span data-sent-tag style={{ position: "absolute", top: -9, right: 8, fontSize: 11, fontWeight: 900, padding: "1px 8px", borderRadius: 6, background: "#8ee69a", color: "#1d4a22" }}>Sent! They're on their way</span>}
                 <ZonePic zone={e.zone} w={72} h={44} />
                 <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
                   <div style={{ fontSize: 13, fontWeight: 900 }}>{ZONES[e.zone].name} · level {e.depth + 1} <span style={{ fontWeight: 700, color: C.dim, fontSize: 11 }}>{e.mode === "push" ? "going deeper" : "holding"}{mine ? "" : ` · ${nameOf(e.by)}'s team`}</span></div>
@@ -298,6 +315,14 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
         </Card>
       )}
 
+      {sent ? (
+        <Card title="Send an expedition">
+          <div data-sent style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 13, fontWeight: 800, color: "#8ee69a", flex: 1, minWidth: 200 }}>Your team is off exploring! You can see how they're doing up top.</span>
+            {free.length > 0 && <button data-send-another onClick={sendAnother} style={btn(false, { padding: "8px 14px", fontSize: 13 })}>Send another team</button>}
+          </div>
+        </Card>
+      ) : (
       <Card title="Send an expedition">
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {ZONE_KEYS.map(k => (
@@ -387,6 +412,7 @@ export default function ExpeditionsTab({ world, W, myId, now, ui, nameOf = (x) =
           {!fighters.length ? "Pick a team" : pack < fighters.length ? `Pack at least ${fighters.length} food` : `Send them to ${Z.name}`}
         </button>
       </Card>
+      )}
 
       {hurt.length > 0 && (
         <Card title={`Hurt · ${hurt.length}`} accent="#ff9a8a">
