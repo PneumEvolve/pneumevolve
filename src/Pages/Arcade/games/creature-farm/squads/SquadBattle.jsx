@@ -18,7 +18,7 @@ import { drawFight, drawNest, drawBarn } from "../wilds/drawWilds";
 import { drawGoop } from "../stampede/drawStampede";
 import { fightPower } from "../expeditions/expeditionSim";
 import { deckSlots, fillDeck, squadPool, speciesCounts, speciesName, SQUAD_SPECIES } from "./squads";
-import { newBattle, stepBattle, deploy, squadCost, teamFight, cardBeats, goopBeats, LEVELS, ENERGY_MAX, DROP_MAX, FIELD, MATCH, OVERTIME, DOUBLE_AT, GOOP_CARDS, SPECIES_CARD } from "./battleSim";
+import { TERRAIN, newBattle, stepBattle, deploy, squadCost, teamFight, cardBeats, goopBeats, LEVELS, ENERGY_MAX, DROP_MAX, FIELD, MATCH, OVERTIME, DOUBLE_AT, GOOP_CARDS, SPECIES_CARD } from "./battleSim";
 
 const fit = (w, h) => { const scale = Math.min(w / FIELD.W, h / FIELD.H); return { scale, ox: (w - FIELD.W * scale) / 2, oy: (h - FIELD.H * scale) / 2 }; };
 const GOOP_LOOK = { swarm: "mini", gang: "goop", spit: "spitter", brute: "big", bulb: "bulb", rush: "goop" };
@@ -242,7 +242,7 @@ function SwapList({ world, myId, species, slots, current, onPick }) {
 }
 
 // ── Battle ───────────────────────────────────────────────────────────────────
-export function BattleScreen({ stRef, rerender, onDone, onExit }) {
+export function BattleScreen({ stRef, rerender, onDone, onExit, retreat = false }) {
   const canvasRef = useRef(null);
   const [armed, setArmed] = useState(null);
   const drag = useRef(null);
@@ -309,10 +309,11 @@ export function BattleScreen({ stRef, rerender, onDone, onExit }) {
   return (
     <Shell title={st.tile ? "The Frontier" : "Squad Battle"} onLeave={onExit}
       right={<span style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13, fontWeight: 900 }}>
-        {st.tile && <span style={{ color: "#c9a7ff" }}>Level {st.tile}{Number.isFinite(st.g.supply) ? ` · goop cards left ${st.g.supply}` : ""}</span>}
+        {st.tile && <span style={{ color: "#c9a7ff" }}>Level {st.tile}{st.terrain !== "plain" ? ` · ${TERRAIN[st.terrain].name}` : ""}{Number.isFinite(st.g.supply) ? ` · goop cards left ${st.g.supply}` : ""}</span>}
         <span data-crowns style={{ color: "#ffd65a" }}>You {b.crowns[0]} · {b.crowns[1]} Goop</span>
         <span data-clock style={{ color: b.overtime ? "#ff8a8a" : double ? "#e2c8ff" : C.text }}>{b.overtime ? "OT " : ""}{clock}</span>
         <button data-pause onClick={() => { st.paused = !st.paused; rerender(); }} style={btn(st.paused, { padding: "4px 10px", fontSize: 12 })}>{st.paused ? "Go" : "Pause"}</button>
+        {retreat && !b.result && <button data-retreat onClick={onExit} title="Leave this fight: everyone you played rests until next turn, the tile stays goop" style={btn(false, { padding: "4px 10px", fontSize: 12 })}>Retreat</button>}
       </span>}>
       <div style={{ position: "relative", flex: 1, minHeight: 0 }}>
         <canvas data-field ref={canvasRef} onPointerUp={onFieldTap} style={{ width: "100%", height: "100%", display: "block", touchAction: "none" }} />
@@ -381,12 +382,21 @@ function drawField(ctx, st, t, aim) {
   // lanes (dirt paths)
   ctx.save();
   ctx.strokeStyle = "rgba(150,110,60,0.45)"; ctx.lineWidth = 46; ctx.lineCap = "round";
-  for (const y of [top, bot]) { ctx.beginPath(); ctx.moveTo(120, y); ctx.lineTo(840, y); ctx.stroke(); }
+  for (const y of (st.oneLane ? [top] : [top, bot])) { ctx.beginPath(); ctx.moveTo(120, y); ctx.lineTo(840, y); ctx.stroke(); }
   ctx.beginPath(); ctx.moveTo(70, 270); ctx.lineTo(175, top); ctx.moveTo(70, 270); ctx.lineTo(175, bot); ctx.moveTo(890, 270); ctx.lineTo(785, top); ctx.moveTo(890, 270); ctx.lineTo(785, bot); ctx.stroke();
+  // terrain
+  if (st.oneLane) {                                                  // narrow pass: cliffs over the bottom half
+    ctx.fillStyle = "#5e5448"; ctx.fillRect(100, 300, 760, 240);
+    ctx.fillStyle = "#796c5c"; for (let i = 0; i < 16; i++) { const x = 110 + i * 48; ctx.beginPath(); ctx.moveTo(x, 310); ctx.lineTo(x + 24, 290 - (i % 3) * 8); ctx.lineTo(x + 48, 310); ctx.closePath(); ctx.fill(); }
+  }
+  if (st.terrain === "marsh") { ctx.fillStyle = "rgba(70,130,160,0.35)"; for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.ellipse(130 + (i * 173) % 720, 70 + (i * 97) % 420, 34, 14, 0, 0, Math.PI * 2); ctx.fill(); } }
+  if (st.terrain === "rocky") { ctx.fillStyle = "#8e8274"; for (let i = 0; i < 18; i++) { const x = 130 + (i * 151) % 720, y = 70 + (i * 89) % 420; ctx.beginPath(); ctx.moveTo(x - 9, y + 5); ctx.lineTo(x - 2, y - 7); ctx.lineTo(x + 8, y + 5); ctx.closePath(); ctx.fill(); } }
+  if (st.terrain === "burnt") { ctx.fillStyle = "rgba(40,25,15,0.35)"; for (let i = 0; i < 12; i++) { ctx.beginPath(); ctx.ellipse(130 + (i * 167) % 720, 70 + (i * 101) % 420, 40, 20, 0.3, 0, Math.PI * 2); ctx.fill(); } }
+  if (st.terrain === "windy") { ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 2; for (let i = 0; i < 10; i++) { const y = 70 + i * 45, x = ((t * 120 + i * 210) % 1000) - 40; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 60, y); ctx.stroke(); } }
   // the river and two bridges
   ctx.fillStyle = "#4aa3d8"; ctx.fillRect(M - 22, 40, 44, FIELD.H - 40);
   ctx.fillStyle = "rgba(255,255,255,0.25)"; for (let y = 50; y < FIELD.H; y += 34) ctx.fillRect(M - 14 + Math.sin(t * 2 + y) * 4, y, 10, 3);
-  for (const y of [top, bot]) {
+  for (const y of (st.oneLane ? [top] : [top, bot])) {
     ctx.fillStyle = "#8a5a2b"; ctx.fillRect(M - 30, y - 26, 60, 52);
     ctx.strokeStyle = "#5e3b1a"; ctx.lineWidth = 2; for (let x = M - 26; x < M + 30; x += 10) { ctx.beginPath(); ctx.moveTo(x, y - 26); ctx.lineTo(x, y + 26); ctx.stroke(); }
   }
@@ -396,7 +406,7 @@ function drawField(ctx, st, t, aim) {
     ctx.strokeStyle = "rgba(255,214,90,0.9)"; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -t * 16;
     ctx.beginPath(); ctx.moveTo(DROP_MAX, 40); ctx.lineTo(DROP_MAX, FIELD.H); ctx.moveTo(110, FIELD.H / 2); ctx.lineTo(DROP_MAX, FIELD.H / 2); ctx.stroke(); ctx.setLineDash([]);
     if (aim.ax != null && aim.ax <= DROP_MAX + 40) {
-      const lane = aim.ay < FIELD.H / 2 ? top : bot, x = Math.max(110, Math.min(DROP_MAX, aim.ax)), y = Math.max(lane - 70, Math.min(lane + 70, aim.ay));
+      const lane = st.oneLane || aim.ay < FIELD.H / 2 ? top : bot, x = Math.max(110, Math.min(DROP_MAX, aim.ax)), y = Math.max(lane - 70, Math.min(lane + 70, aim.ay));
       ctx.strokeStyle = "#ffd65a"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(x, y, 34, 46, 0, 0, Math.PI * 2); ctx.stroke();
     }
   }

@@ -553,7 +553,7 @@ export function damage(st, target, amount, src) {
 export function heal(st, target, amount) {
   if (!target || target.ko || target.hp <= 0) return;
   const before = target.hp;
-  target.hp = Math.min(target.maxHp, target.hp + amount * (st.phase === "fight" ? healMul(st) : 1));
+  target.hp = Math.min(target.maxHp, target.hp + amount * (st.phase === "fight" ? healMul(st) : 1) * (st.healX || 1));   // (healX: Squad Battle terrain)
   if (target.hp - before >= 1) fx(st, { k: "heal", x: target.x, y: target.y - 34, n: Math.round(target.hp - before) });
 }
 export const living = (list) => list.filter(u => (u.side === 0 ? !u.ko : u.hp > 0));

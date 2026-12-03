@@ -41,7 +41,7 @@ import { withTogether, partWays, forget, migrateBuddies, TEAM_SECS } from "./fri
 import { ZONES, FIGHTERS, FOODS, PACK_MAX, FIGHTS_PER_TICK, newExpedition, advanceExpedition, applyFight, endExpedition, settle, postcardLine } from "./expeditions/expeditionSim";
 import { cleanSquads } from "./squads/squads";
 import * as FR from "./squads/frontier";
-const FRONTIER_TILE_COINS = 6, FRONTIER_WIN_COINS = 500;
+const FRONTIER_TILE_COINS = 6;
 import { LEVELS as SB_LEVELS } from "./squads/battleSim";
 import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, STORY_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby, genesOf } from "./eggs";
@@ -1659,8 +1659,9 @@ function farmRules(w0, a) {
     // the 2 moves a creature brings to every battle, from the ones its genes allow (wildsSim.movePool)
     // The Frontier (squads/frontier.js): each player's own map of goop around the farm
     case "frontier_new": {
-      if (!by) return w;
-      return { ...w, frontier: { ...(w.frontier || {}), [by]: FR.newMap(w, by, (Number(a.seed) >>> 0) || 1) } };
+      const level = Number(a.level) || 1;
+      if (!by || !FR.unlockOf(w, by, level).ok) return w;
+      return { ...w, frontier: { ...(w.frontier || {}), [by]: FR.newMap(w, by, (Number(a.seed) >>> 0) || 1, level) } };
     }
     case "frontier_quit": {
       if (!by || !w.frontier?.[by]) return w;
@@ -1693,13 +1694,21 @@ function farmRules(w0, a) {
       }
       const out = { ...w, creatures, frontier: { ...w.frontier, [by]: x } };
       if (won) {
-        const coins = FRONTIER_TILE_COINS * lv + (x.over === "won" ? FRONTIER_WIN_COINS : 0);
+        const f = m.tiles[a.key].f;
+        const ML = FR.mapLevel(m);
+        const coins = FRONTIER_TILE_COINS * lv + (x.over === "won" ? ML.coins : 0) + (f?.k === "spawn" ? 40 : 0);
         out.coins = Math.round((w.coins + coins) * 100) / 100;
         if (x.over === "won") {
-          const rng = rngFrom(((Number(a.r) || 0.5) * 2.9 + nextId * 0.13) % 1);
-          out.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg("rare", rng, openSpecies(w)), by, name: freshName(rng, w) }];
+          const lvl = x.level || 2, best = w.frontierBest?.[by]?.[lvl];
+          out.frontierBest = { ...(w.frontierBest || {}), [by]: { ...(w.frontierBest?.[by] || {}), [lvl]: best ? Math.min(best, x.turn) : x.turn } };
         }
-        log = addLog(log, a, x.over === "won" ? `cleared the Frontier! Every goop nest is down (+${coins} coins and a rare egg)` : m.tiles[a.key].nest ? `wrecked a goop nest on the Frontier (+${coins} coins)` : `took a level ${lv} tile on the Frontier (+${coins} coins)`, "visit");
+        const eggs = [...(x.over === "won" ? [ML.egg] : []), ...(f?.k === "egg" ? [lv >= 4 ? "rare" : "uncommon"] : [])];
+        for (const rar of eggs) {
+          const rng = rngFrom(((Number(a.r) || 0.5) * 2.9 + nextId * 0.13) % 1);
+          out.eggs = [...(out.eggs || w.eggs || []), { id: `e${nextId++}`, ...wildEgg(rar, rng, openSpecies(w)), by, name: freshName(rng, w) }];
+        }
+        if (f?.k === "egg") log = addLog(log, a, `found a lost egg on the Frontier`, "visit");
+        log = addLog(log, a, x.over === "won" ? `cleared ${ML.name} in ${x.turn} turns! Every goop nest is down (+${coins} coins and ${/^[aeiou]/.test(ML.egg) ? "an" : "a"} ${ML.egg} egg)` : m.tiles[a.key].nest ? `wrecked a goop nest on the Frontier (+${coins} coins)` : `took a level ${lv} tile on the Frontier (+${coins} coins)`, "visit");
       }
       return { ...out, nextId, log };
     }
@@ -1708,7 +1717,10 @@ function farmRules(w0, a) {
       if (!by || !m) return w;
       const x = FR.goopTurn(w, m, by);
       if (!x) return w;
-      return { ...w, frontier: { ...w.frontier, [by]: x }, log: x.over === "lost" ? addLog(w.log, a, "lost the farm to the goop on the Frontier", "visit") : w.log };
+      // resource tiles you still hold send their goods home
+      const food = { ...w.food };
+      for (const [item, n] of Object.entries(x.report?.income || {})) food[item] = (food[item] || 0) + n;
+      return { ...w, food, frontier: { ...w.frontier, [by]: x }, log: x.over === "lost" ? addLog(w.log, a, "lost the farm to the goop on the Frontier", "visit") : w.log };
     }
 
     // Squads (squads/squads.js): the whole list, checked (your creatures, each in one squad)

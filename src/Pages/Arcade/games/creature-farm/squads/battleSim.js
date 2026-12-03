@@ -74,7 +74,7 @@ const GOOP_VS = {
 };
 
 // Counters are real: hitting something you beat does COUNTER_MUL damage (both ways).
-export const COUNTER_MUL = 2.5;
+export const COUNTER_MUL = 1.5;
 export const goopBeats = (card, sp) => (GOOP_VS[card]?.[sp] || 0) >= 2;
 function counterHook(src, target, a) {
   if (src.side === 0 && target.side === 1 && target.card && cardBeats(src.species).includes(target.card)) return a * COUNTER_MUL;
@@ -118,17 +118,18 @@ const building = (st, side, kind, lane, x, y) => {
 };
 function shuffle(st, list) { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand(st) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-// ── Frontier tiles: a tile's level (1-8) sets the whole fight ────────────────
-// You bring as many squads as its level; the goop's cards unlock as the level goes up; lane
-// towers show up from level 4; level 8 is a goop nest: the full battle. Little fights are
-// shorter and the goop think slower in them.
+// ── Frontier tiles: a tile's level (1-8) sets how tough the GOOP are ─────────
+// You always bring your whole rested deck (hand of 4). The level sets the goop: which cards
+// they have, how strong they are, how many cards they get to play (a nest never runs out),
+// towers from level 4, and how big their nest is. Little fights are short on their own:
+// beat the cards they have and push the nest down.
 export const GOOP_UNLOCK = ["swarm", "gang", "spit", "rush", "bulb", "brute"];
-export const TILE_TUNE = { base: 0.5, per: 0.095, supply0: 2, supply: 2 };
+export const TILE_TUNE = { base: 0.5, per: 0.065, supply0: 2, supply: 2 };
 export function tileRules(lv) {
   const L = Math.max(1, Math.min(8, Math.round(lv)));
   const cards = GOOP_UNLOCK.slice(0, Math.min(6, L + 1));
   return {
-    level: L, squads: L, hand: Math.min(HAND, L), cards, ghand: Math.min(HAND, cards.length),
+    level: L, cards, ghand: Math.min(HAND, cards.length),
     towers: L >= 4, nest: L <= 3 ? 0.06 + 0.05 * L : 0.2 + 0.8 * (L / 8), towerHp: 0.6 + 0.4 * (L / 8),
     brain: L <= 3 ? "easy" : "normal", mul: TILE_TUNE.base + TILE_TUNE.per * L,
     match: L <= 3 ? 90 : 180, nest8: L >= 8,
@@ -136,7 +137,7 @@ export function tileRules(lv) {
   };
 }
 
-export function newBattle(world, uid, level = "normal", seed = Math.floor(Math.random() * 1e9), deck = null, tile = null) {
+export function newBattle(world, uid, level = "normal", seed = Math.floor(Math.random() * 1e9), deck = null, tile = null, terrain = "plain") {
   const squads = (deck || deckOf(world, uid)).filter(s => s.cids.length);
   const R = tile ? tileRules(tile) : null;
   const L = R ? R.brain : LEVELS[level] ? level : "normal";
@@ -145,17 +146,20 @@ export function newBattle(world, uid, level = "normal", seed = Math.floor(Math.r
     tier: 0, depth: 0, bless: { claws: 0, fur: 0, paws: 0, luck: 0 }, squad: [], enemies: [], fx: [], log: [], level: L,
   };
   st.dmgHook = counterHook;
+  const T = TERRAIN[terrain] || TERRAIN.plain;
+  st.terrain = TERRAIN[terrain] ? terrain : "plain"; st.spdX = T.spd || 1; st.healX = T.heal || 1; st.oneLane = !!T.oneLane;
   const f = teamFight(world, squads), k = statScale(f), kb = towerScale(f);
   // (goop health grows like creature damage does, with all its moves; goop damage grows like creature health)
   const mul = R ? R.mul : LEVELS[L].mul;
   st.gScale = { hp: k * mul * TUNE.unitMul, dmg: kb * mul * TUNE.goopDmg };
   st.bScale = { hp: kb, dmg: kb };                                  // towers: the same on both sides
-  st.tile = R ? R.level : null; st.match = R ? R.match : MATCH; st.handSize = R ? R.hand : HAND;
+  st.tile = R ? R.level : null; st.match = R ? R.match : MATCH; st.handSize = HAND;
   const [top, bot] = FIELD.LANES;
   st.bld = (!R || R.towers)
     ? [building(st, 0, "king", null, 70, 270), building(st, 0, "tower", 0, 175, top), building(st, 0, "tower", 1, 175, bot),
        building(st, 1, "king", null, 890, 270), building(st, 1, "tower", 0, 785, top), building(st, 1, "tower", 1, 785, bot)]
     : [building(st, 0, "king", null, 70, 270), building(st, 1, "king", null, 890, 270)];
+  if (st.oneLane) st.bld = st.bld.filter(b => b.lane !== 1);   // narrow pass: no bottom lane
   if (R) for (const b of st.bld) { const m = b.side === 1 && b.kind === "king" ? R.nest : R.towerHp; b.maxHp = b.hp = Math.round(b.maxHp * m); }
   const cr = {};
   for (const s of squads) for (const id of s.cids) cr[id] = world.creatures[id];
@@ -166,7 +170,7 @@ export function newBattle(world, uid, level = "normal", seed = Math.floor(Math.r
     uid: String(uid), squads: Object.fromEntries(squads.map(s => [s.id, { id: s.id, name: s.name, species: s.species, cids: s.cids }])), cr,
     battlecry: hasPerk(world, uid, "battlecry"),
     hand: order.slice(0, st.handSize), queue: order.slice(st.handSize), out: {},
-    energy: ENERGY_START, crowns: [0, 0], deployed: [], drops: 0, result: null, overtime: false,
+    energy: ENERGY_START, crowns: [0, 0], deployed: [], played: [], downed: [], drops: 0, result: null, overtime: false,
   };
   const gh = R ? R.ghand : HAND;
   st.g = { hand: gOrder.slice(0, gh), queue: gOrder.slice(gh), energy: ENERGY_START, think: 2, plays: 0, supply: R ? R.supply : Infinity };
@@ -174,17 +178,29 @@ export function newBattle(world, uid, level = "normal", seed = Math.floor(Math.r
 }
 
 // ── Playing cards ────────────────────────────────────────────────────────────
-export const laneOf = (y) => (y < FIELD.H / 2 ? 0 : 1);
-const snapY = (y) => { const l = FIELD.LANES[laneOf(y)]; return Math.max(l - 70, Math.min(l + 70, y)); };
+export const laneOf = (y, st) => (st?.oneLane ? 0 : y < FIELD.H / 2 ? 0 : 1);
+const snapY = (y, st) => { const l = FIELD.LANES[laneOf(y, st)]; return Math.max(l - 70, Math.min(l + 70, y)); };
+
+// ── Terrain (Frontier tiles) ─────────────────────────────────────────────────
+// One kind gets +25% health and damage there, and each terrain has one twist.
+export const TERRAIN = {
+  plain: { name: "Open field", boost: null, desc: "Nothing special." },
+  marsh: { name: "Marsh", boost: "puddlet", desc: "Puddlets +25%. Everyone moves slower in the mud.", spd: 0.75 },
+  rocky: { name: "Rocky ground", boost: "pebblet", desc: "Pebblets +25%. Tiny gooplings trip on the rocks (Swarms are weaker).", swarm: 0.7 },
+  burnt: { name: "Burnt forest", boost: "emberpup", desc: "Emberpups +25%. Dry ground: all healing is 40% weaker.", heal: 0.6 },
+  windy: { name: "Windy hills", boost: "fluffwing", desc: "Fluffwings +25%. The wind pushes everyone along faster.", spd: 1.25 },
+  pass:  { name: "Narrow pass", boost: "snowpuff", desc: "Snowpuffs +25%. Only one lane: everything goes up the top.", oneLane: true },
+};
+export const TERRAIN_BOOST = 0.25;
 
 export function deploy(st, sqId, x, y) {
   const b = st.b;
   if (b.result || !b.hand.includes(sqId)) return false;
   const sq = b.squads[sqId], cost = squadCost(sq);
   if (b.energy < cost - 1e-9) return false;
-  x = Math.max(110, Math.min(DROP_MAX, x)); y = snapY(Math.max(40, Math.min(FIELD.H - 30, y)));
+  x = Math.max(110, Math.min(DROP_MAX, x)); y = snapY(Math.max(40, Math.min(FIELD.H - 30, y)), st);
   b.energy -= cost;
-  const lane = laneOf(y), n = sq.cids.length;
+  const lane = laneOf(y, st), n = sq.cids.length;
   const units = sq.cids.map((id, i) => {
     const u = makeUnit(st, b.cr[id], 0);
     u.x = x + (u.role === "Tank" || u.role === "Guardian" ? 18 : u.range > 100 ? -18 : 0); u.y = y + (i - (n - 1) / 2) * 30;
@@ -192,6 +208,8 @@ export function deploy(st, sqId, x, y) {
     const fb = friendBonus(b.cr[id], sq.cids.filter(o => o !== id));
     if (fb) { u.dmg *= 1 + fb; u.friendB = fb; }
     if (b.battlecry) u.dmg *= 1.1;
+    if (b.shrine) u.dmg *= 1 + 0.1 * b.shrine;                       // Frontier shrines you hold
+    if (TERRAIN[st.terrain]?.boost === u.species) { u.dmg *= 1 + TERRAIN_BOOST; u.maxHp = Math.round(u.maxHp * (1 + TERRAIN_BOOST)); u.hp = u.maxHp; }
     const M = SPECIES_MUL[u.species] || {};
     if (M.hp) { u.maxHp = Math.round(u.maxHp * M.hp); u.hp = u.maxHp; }
     if (M.dmg) u.dmg *= M.dmg;
@@ -202,6 +220,7 @@ export function deploy(st, sqId, x, y) {
   b.hand = b.hand.filter(id => id !== sqId);
   if (b.queue.length) b.hand.push(b.queue.shift());
   for (const id of sq.cids) if (!b.deployed.includes(id)) b.deployed.push(id);
+  if (!b.played.includes(sqId)) b.played.push(sqId);
   b.drops++;
   say(st, `${sq.name} into the ${lane ? "bottom" : "top"} lane!`);
   return true;
@@ -211,13 +230,13 @@ export function goopDeploy(st, card, x, y) {
   const g = st.g, C = GOOP_CARDS[card];
   if (st.b.result || !g.hand.includes(card) || g.energy < C.cost - 1e-9 || !(g.supply > 0)) return false;
   g.supply--;
-  x = Math.max(FIELD.MID + 40, Math.min(850, x)); y = snapY(y);
+  x = Math.max(FIELD.MID + 40, Math.min(850, x)); y = snapY(y, st);
   g.energy -= C.cost;
-  const lane = laneOf(y);
+  const lane = laneOf(y, st);
   let i = 0;
   for (const [kind, m] of C.units) for (let k = 0; k < m; k++, i++) {
     const e = spawnFoe(st, kind, x + (kind === "bulb" || kind === "spitter" ? 22 : 0) + (rand(st) - 0.5) * 16, y + ((i % 5) - 2) * 18);
-    e.maxHp = Math.round(e.maxHp * st.gScale.hp * (C.hp || 1)); e.hp = e.maxHp; e.dmg *= st.gScale.dmg * (C.dmg || 1); e.heals *= st.gScale.dmg;
+    e.maxHp = Math.round(e.maxHp * st.gScale.hp * (C.hp || 1) * (kind === "swarm" && TERRAIN[st.terrain]?.swarm || 1)); e.hp = e.maxHp; e.dmg *= st.gScale.dmg * (C.dmg || 1); e.heals *= st.gScale.dmg;
     e.lane = lane; e.card = card;
   }
   g.hand = g.hand.filter((c, j) => j !== g.hand.indexOf(card));
@@ -230,38 +249,59 @@ export function goopDeploy(st, card, x, y) {
 function say(st, text) { st.log = [text, ...st.log].slice(0, 6); }
 
 // ── The goop's brain ─────────────────────────────────────────────────────────
-// Every so often (faster on Hard): defend a lane your creatures are pushing with the card
-// that best answers them; otherwise, with enough energy saved, push the lane where your
-// tower is weakest: a Brute up front, then support behind it.
+// Every so often (faster on Hard):
+//   1. defend: any lane your creatures have pushed into, if their goop there can't hold it,
+//      with the card that best answers what you sent (never one your creatures beat, unless
+//      the tower's about to go), dropped by their tower so it helps
+//   2. punish: you just spent your energy? push the lane you're not in
+//   3. push: with enough saved up, a Brute (or their toughest card) in front, then the card
+//      that's best against whatever's waiting in that lane behind it
+// Otherwise they save up. Easy is slow and sometimes picks at random.
+const cardVs = (c, units) => units.reduce((n, u) => n + (GOOP_VS[c]?.[u.species] || 0) - (cardBeats(u.species).includes(c) ? 2 : 0), 0);
 function goopThink(st) {
-  const g = st.g, L = LEVELS[st.level], [top, bot] = FIELD.LANES;
-  const myB = (lane) => st.bld.find(b => b.side === 1 && b.kind === "tower" && b.lane === lane && b.hp > 0);
-  const can = g.hand.filter(c => GOOP_CARDS[c].cost <= g.energy);
+  const g = st.g, L = LEVELS[st.level], lanes = FIELD.LANES;
+  const can = g.hand.filter(c => GOOP_CARDS[c].cost <= g.energy && g.supply > 0);
   if (!can.length) return;
   const sloppy = () => rand(st) < L.sloppy;
-  // threats: creatures on (or close to) the goop's side, per lane
-  const threat = [0, 1].map(lane => living(st.squad).filter(u => u.lane === lane && u.x > FIELD.MID - 40));
-  const guard = [0, 1].map(lane => living(st.enemies).filter(e => e.lane === lane && e.x > FIELD.MID - 60).reduce((n, e) => n + e.hp, 0));
-  const lane = [0, 1].sort((a, b) => threat[b].reduce((n, u) => n + u.hp, 0) - threat[a].reduce((n, u) => n + u.hp, 0))[0];
-  const tHp = threat[lane].reduce((n, u) => n + u.hp, 0);
-  if (tHp > 0 && guard[lane] < tHp * 0.6) {
-    const score = (c) => threat[lane].reduce((n, u) => n + (GOOP_VS[c]?.[u.species] || 0), 0) + GOOP_CARDS[c].cost * 0.15;
-    const pick = sloppy() ? can[Math.floor(rand(st) * can.length)] : [...can].sort((a, b) => score(b) - score(a))[0];
-    const front = Math.max(FIELD.MID + 60, Math.min(...threat[lane].map(u => u.x)) + 60);
-    const tw = myB(lane);
-    goopDeploy(st, pick, Math.min(tw ? tw.x - 40 : 820, front + 40), lane ? bot : top);
+  const myTower = (lane) => st.bld.find(b => b.side === 1 && b.kind === "tower" && b.lane === lane && b.hp > 0);
+  const king = st.bld.find(b => b.side === 1 && b.kind === "king");
+  const hp = (list) => list.reduce((n, u) => n + u.hp, 0);
+  // 1. defend
+  const threat = [0, 1].map(l => living(st.squad).filter(u => u.lane === l && u.x > FIELD.MID - 40));
+  const guard = [0, 1].map(l => hp(living(st.enemies).filter(e => e.lane === l && e.x > FIELD.MID - 60)));
+  const danger = (l) => hp(threat[l]) * (threat[l].some(u => u.x > (myTower(l) || king).x - 160) ? 1.6 : 1);
+  for (const l of [0, 1].sort((a, b) => danger(b) - danger(a))) {
+    const tHp = hp(threat[l]);
+    if (!tHp || guard[l] >= tHp * 0.7) continue;
+    const near = threat[l].some(u => u.x > (myTower(l) || king).x - 160);
+    let options = can.filter(c => cardVs(c, threat[l]) >= 0);
+    if (!options.length && near) options = can;                    // the tower's going: anything will do
+    if (!options.length) continue;
+    const score = (c) => cardVs(c, threat[l]) * 2 + GOOP_CARDS[c].cost * 0.2;
+    const pick = sloppy() ? can[Math.floor(rand(st) * can.length)] : [...options].sort((a, b) => score(b) - score(a))[0];
+    const tw = myTower(l);
+    goopDeploy(st, pick, tw ? tw.x - 55 : king.x - 90, lanes[l]);
     return;
   }
-  // push
-  if (g.energy >= L.pushAt || g.energy >= ENERGY_MAX - 0.3) {
-    const theirs = (l) => st.bld.find(b => b.side === 0 && b.kind === "tower" && b.lane === l);
-    const pl = sloppy() ? Math.floor(rand(st) * 2) : [0, 1].sort((a, b) => (theirs(a)?.hp ?? 0) - (theirs(b)?.hp ?? 0))[0];
-    const pushing = living(st.enemies).filter(e => e.lane === pl && e.x < FIELD.MID + 160);
-    let pick = null;
-    if (!pushing.length && can.includes("brute")) pick = "brute";
-    else if (pushing.length) pick = ["bulb", "spit", "rush", "gang", "swarm"].find(c => can.includes(c));
-    else if (g.energy >= ENERGY_MAX - 0.3) pick = can.sort((a, b) => GOOP_CARDS[b].cost - GOOP_CARDS[a].cost)[0];
-    if (pick) goopDeploy(st, pick, pushing.length ? 840 : 830, pl ? bot : top);
+  const theirs = (l) => st.bld.find(b => b.side === 0 && b.kind === "tower" && b.lane === l && b.hp > 0);
+  const mineIn = (l) => living(st.squad).filter(u => u.lane === l);
+  const push = (l) => {
+    const pushing = living(st.enemies).filter(e => e.lane === l && e.x < FIELD.MID + 200);
+    const waiting = mineIn(l);
+    const tank = ["brute", "bulb", "gang"].find(c => can.includes(c));
+    const pick = !pushing.length ? (tank || can[0]) : [...can].sort((a, b) => cardVs(b, waiting) - cardVs(a, waiting) || GOOP_CARDS[b].cost - GOOP_CARDS[a].cost)[0];
+    return goopDeploy(st, pick, pushing.length ? 845 : 830, lanes[l]);
+  };
+  // 2. punish
+  if (!sloppy() && st.b.energy < 3 && g.energy >= 6) {
+    const l = [0, 1].sort((a, b) => mineIn(a).length - mineIn(b).length || (theirs(a)?.hp ?? 0) - (theirs(b)?.hp ?? 0))[0];
+    if (push(l)) return;
+  }
+  // 3. push
+  const late = st.t >= st.match - (MATCH - DOUBLE_AT);
+  if (g.energy >= L.pushAt - (late ? 1 : 0) || g.energy >= ENERGY_MAX - 0.3) {
+    const l = sloppy() ? Math.floor(rand(st) * 2) : [0, 1].sort((a, b) => (theirs(a)?.hp ?? 1e9) - (theirs(b)?.hp ?? 1e9) || mineIn(a).length - mineIn(b).length)[0];
+    push(l);
   }
 }
 
@@ -312,7 +352,7 @@ function act(st, u, dt) {
   if (u.kind === "bulb" && !target) { const pal = nearest(u, allies.filter(a => a !== u)); if (pal && dist(pal, u) > 60 && !stuck) stepTo(u, pal, u.spd, dt); return; }
   if (!target) return;
   const d = dist(u, target), reach = u.range + (target.isBase ? 40 : 10);
-  if (!stuck && d > reach) stepTo(u, waypoint(u, target), u.spd * (mine ? spdMul(st, u) : 1) * (s.wind > 0 ? 1.3 : 1), dt);
+  if (!stuck && d > reach) stepTo(u, waypoint(u, target), u.spd * (mine ? spdMul(st, u) : 1) * (s.wind > 0 ? 1.3 : 1) * (st.spdX || 1), dt);
   else if (!stuck && u.kind === "spitter" && d < u.range * 0.5 && !target.isBase) stepTo(u, { x: u.x + (u.x - target.x), y: u.y + (u.y - target.y) }, u.spd * 0.6, dt);
   u.face = target.x >= u.x ? 1 : -1;
   if (d <= reach + 6 && !s.stun && u.atkT <= 0) {
@@ -372,6 +412,7 @@ export function stepBattle(st, dt) {
   st.squad = st.squad.filter(u => !(u.ko && u.koT > 1.2));
   for (const id of Object.keys(b.out)) if (!st.squad.some(u => u.sq === id)) {
     delete b.out[id];
+    if (!b.downed.includes(id)) b.downed.push(id);
     if (b.hand.length < st.handSize) b.hand.push(id); else b.queue.push(id);
   }
   // buildings falling
@@ -396,7 +437,7 @@ export function stepBattle(st, dt) {
 
 function end(st, won) {
   const b = st.b;
-  b.result = { won, crowns: [...b.crowns], secs: Math.round(st.t), drops: b.drops, cids: b.deployed.slice(0, 40), level: st.level, tile: st.tile, overtime: b.overtime };
+  b.result = { won, crowns: [...b.crowns], secs: Math.round(st.t), drops: b.drops, cids: b.deployed.slice(0, 40), squads: [...b.played], downed: [...b.downed], level: st.level, tile: st.tile, overtime: b.overtime };
   say(st, won ? "You win!" : "The goop win this one.");
 }
 
@@ -409,6 +450,8 @@ export function botTurn(st, kind) {
   const can = b.hand.filter(id => squadCost(b.squads[id]) <= b.energy);
   if (!can.length) return;
   if (kind === "spam") { deploy(st, can[Math.floor(rand(st) * can.length)], 380, FIELD.LANES[Math.floor(rand(st) * 2)]); return; }
+  // "tight": like smart, but only plays when it has to (goop on its side) or when nobody's out
+  if (kind === "tight" && !living(st.enemies).some(e => e.x < FIELD.MID + 40) && living(st.squad).length) return;
   const sp = (id) => b.squads[id].species;
   const beatsScore = (id, cards) => cards.reduce((n, c) => n + (cardBeats(sp(id)).includes(c) ? 2 : 0) - (goopBeats(c, sp(id)) ? 2 : 0), 0);
   // 1. defend: goop over the river, and not enough of us there to stop them
