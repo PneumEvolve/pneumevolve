@@ -121,6 +121,7 @@ function MapScreen({ world, W, myId, m, sel, setSel, onExit, onDeck, onFight }) 
       right={<span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, fontWeight: 900, flexWrap: "wrap", justifyContent: "flex-end" }}>
         <span>Turn {m.turn}</span>
         <span>{FR.mapLevel(m).name}</span>
+        <span data-goop-power style={{ color: "#ffb0b0" }} title="Every goop level hits this hard on this map (it's set by how strong your holders are)">Goop power ×{m.A}</span>
         <span style={{ color: "#c49bff" }}>Nests {FR.nestsTotal(m) - FR.nestsLeft(m)}/{FR.nestsTotal(m)}</span>
         <span data-surge style={{ color: FR.turnsToSurge(m) === 1 ? "#ff8a8a" : C.dim }} title={`Every ${FR.SURGE_EVERY} turns, every goop tile grows by 1`}>{FR.turnsToSurge(m) === 1 ? "Surge this turn!" : `Surge in ${FR.turnsToSurge(m)}`}</span>
         <span data-ready style={{ color: ready.length ? "#9ee6a8" : C.dim }}>Squads ready {ready.length}/{deck.length}</span>
@@ -206,6 +207,7 @@ function MapPerks({ m }) {
       <span style={{ fontSize: 12, fontWeight: 800, color: C.text }}>Every turn you get:</span>
       <span style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>{inc.length ? inc.map(([it, n]) => <span key={it} style={{ display: "inline-flex", alignItems: "center", gap: 3, fontWeight: 800, color: C.text }}><ItemIcon kind={it} size={18} />+{n}</span>) : <span>nothing yet: take resource spots (the coloured dots)</span>}</span>
       {sh > 0 && <span style={{ color: "#ffd65a", fontWeight: 800 }}>Shrine{sh === 1 ? "" : "s"}: your squads hit {sh * 10}% harder</span>}
+      <span style={{ fontSize: 11 }}>Goop power ×{m.A}: every goop level hits your tiles that hard (a level 3 tile next to yours attacks it for {Math.ceil(3 * m.A)}). It's set by how strong your holders are.</span>
       <span style={{ fontSize: 11 }}>Map marks: coloured dot = resource, egg = lost egg, gold star = shrine, green spikes = goop spawner. The little sketch under a number is its terrain (mud, rocks, fire, wind, a narrow pass): tap the tile to see what it does.</span>
     </div>
   );
@@ -293,8 +295,13 @@ function Garrison({ k, m, world, W, myId, free }) {
       <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, fontWeight: 900 }}>
         <span style={{ padding: "4px 10px", borderRadius: 10, background: short ? "rgba(255,90,90,0.2)" : "rgba(126,224,129,0.15)", color: short ? "#ffb0b0" : "#9ee6a8" }}>{atk ? `Goop attack ${atk} vs your defense ${def}` : `Defense ${def}: nothing touching it`}</span>
       </div>
-      <div style={{ fontSize: 11, color: C.dim }}>{wave ? `${near} from the goop touching it + a wave of ${wave} from a nest.` : atk ? "From the goop touching it." : ""}
-      </div>
+      {atk > 0 && (
+        <div data-attack-math style={{ fontSize: 11, color: C.dim, lineHeight: 1.5 }}>
+          <b style={{ color: C.text }}>Where the {atk} comes from</b> (goop power ×{m.A} on this map):<br />
+          {FR.neighbors(k).filter(n => FR.isGoop(m, n)).map(n => `level ${m.tiles[n].lv}${m.tiles[n].nest ? " nest" : ""} × ${m.A} = ${FR.tileAttack(m, n)}`).join(" · ") || "no goop touching it"}
+          {wave ? <><br />+ a wave of {wave} from a nest</> : null}
+        </div>
+      )}
       <span style={{ fontSize: 12, color: short ? "#ffb0b0" : C.dim }}>{short ? `It falls on the goop's turn unless you add ${atk - def} more Fight here.` : atk ? "It holds (a tie holds too)." : "Safe for now."}{farm ? ` The farmhouse adds ${FR.FARM_DEF}.` : ""}</span>
       {short && free.length > 0 && <button data-add-enough onClick={addEnough} style={btn(true, { alignSelf: "flex-start", padding: "6px 12px" })}>Add enough</button>}
       <span style={{ fontSize: 12, fontWeight: 800 }}>Holding it ({here.length}):</span>
