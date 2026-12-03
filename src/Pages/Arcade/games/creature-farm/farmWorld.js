@@ -40,6 +40,8 @@ import { collectStickers, claimable, STICKERS, stickerName } from "./stickers";
 import { withTogether, partWays, forget, migrateBuddies, TEAM_SECS } from "./friends";
 import { ZONES, FIGHTERS, FOODS, PACK_MAX, FIGHTS_PER_TICK, newExpedition, advanceExpedition, applyFight, endExpedition, settle, postcardLine } from "./expeditions/expeditionSim";
 import { cleanSquads } from "./squads/squads";
+import * as FR from "./squads/frontier";
+const FRONTIER_TILE_COINS = 6, FRONTIER_WIN_COINS = 500;
 import { LEVELS as SB_LEVELS } from "./squads/battleSim";
 import { GAUNTLET_COINS, BONUS_COINS, FIGHT_XP_SECS, STORY_XP_SECS, MEDALS_FOR_WIN, gauntletEgg, MEDAL_SHOP } from "./gauntlet/gauntletSim";
 import { wildEgg, hatcheryCost, HATCHERY_MAX, RARITY_INFO, RARITY, startEgg, hatcheryUpgrade, PET_GROW, WARM_TAP, roomForBaby, genesOf } from "./eggs";
@@ -1655,6 +1657,60 @@ function farmRules(w0, a) {
       return { ...w, coins: Math.round((w.coins - total) * 100) / 100, creatures, trainResult, log: addLog(log, a, `hired trainers for ${plan.length} creature${plan.length === 1 ? "" : "s"} (${total} coins)${ups.length ? `: ${ups.length} leveled up` : ""}`, "info") };
     }
     // the 2 moves a creature brings to every battle, from the ones its genes allow (wildsSim.movePool)
+    // The Frontier (squads/frontier.js): each player's own map of goop around the farm
+    case "frontier_new": {
+      if (!by) return w;
+      return { ...w, frontier: { ...(w.frontier || {}), [by]: FR.newMap(w, by, (Number(a.seed) >>> 0) || 1) } };
+    }
+    case "frontier_quit": {
+      if (!by || !w.frontier?.[by]) return w;
+      const { [by]: _gone, ...rest } = w.frontier;
+      return { ...w, frontier: rest };
+    }
+    case "frontier_gar": {
+      const m = w.frontier?.[by];
+      if (!by || !m) return w;
+      const was = m.tiles[a.key]?.mine;
+      const x = FR.setGarrison(w, m, by, String(a.key), a.cids);
+      if (!x) return w;
+      return { ...w, frontier: { ...w.frontier, [by]: x }, log: was ? w.log : addLog(w.log, a, "claimed a tile of the Frontier", "visit") };
+    }
+    case "frontier_fight": {
+      const m = w.frontier?.[by];
+      if (!by || !m) return w;
+      const lv = m.tiles[a.key]?.lv || 0, won = !!a.won;
+      const x = FR.afterFight(w, m, by, String(a.key), a.squads, won);
+      if (!x) return w;
+      const secs = Math.max(0, Math.min(600, Number(a.secs) || 0));
+      const creatures = { ...w.creatures };
+      let log = w.log, nextId = w.nextId;
+      for (const id of [...new Set(a.cids || [])].slice(0, 30)) {
+        const c0 = creatures[id];
+        if (!c0 || !canManage(c0, by)) continue;
+        const c = { ...c0, skills: { ...c0.skills }, xp: { ...(c0.xp || {}) } };
+        for (const line of addSkillXp(c, "fight", Math.min(1200, secs * 1.5 * (won ? 1 : 0.5)) * (1 + townBonus(w, "arena")))) log = addLog(log, a, line, "catch");
+        creatures[id] = c;
+      }
+      const out = { ...w, creatures, frontier: { ...w.frontier, [by]: x } };
+      if (won) {
+        const coins = FRONTIER_TILE_COINS * lv + (x.over === "won" ? FRONTIER_WIN_COINS : 0);
+        out.coins = Math.round((w.coins + coins) * 100) / 100;
+        if (x.over === "won") {
+          const rng = rngFrom(((Number(a.r) || 0.5) * 2.9 + nextId * 0.13) % 1);
+          out.eggs = [...(w.eggs || []), { id: `e${nextId++}`, ...wildEgg("rare", rng, openSpecies(w)), by, name: freshName(rng, w) }];
+        }
+        log = addLog(log, a, x.over === "won" ? `cleared the Frontier! Every goop nest is down (+${coins} coins and a rare egg)` : m.tiles[a.key].nest ? `wrecked a goop nest on the Frontier (+${coins} coins)` : `took a level ${lv} tile on the Frontier (+${coins} coins)`, "visit");
+      }
+      return { ...out, nextId, log };
+    }
+    case "frontier_end": {
+      const m = w.frontier?.[by];
+      if (!by || !m) return w;
+      const x = FR.goopTurn(w, m, by);
+      if (!x) return w;
+      return { ...w, frontier: { ...w.frontier, [by]: x }, log: x.over === "lost" ? addLog(w.log, a, "lost the farm to the goop on the Frontier", "visit") : w.log };
+    }
+
     // Squads (squads/squads.js): the whole list, checked (your creatures, each in one squad)
     case "squads_set": {
       if (!by) return w;

@@ -12,7 +12,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { C } from "../../../ui";
 import { Shell, btn, bigBtn, Section, Pic } from "../minis/MiniShell";
-import { ROLES } from "../wilds/wildsSim";
+import { ROLES, ABILITIES, movePool, pickedMoves, superOf } from "../wilds/wildsSim";
+import { bestMoves, hasBestMoves, moveStars } from "./moveValues";
 import { drawFight, drawNest, drawBarn } from "../wilds/drawWilds";
 import { drawGoop } from "../stampede/drawStampede";
 import { fightPower } from "../expeditions/expeditionSim";
@@ -48,7 +49,7 @@ export default function SquadBattle({ world, W, myId, onExit }) {
 }
 
 // ── little pictures ──────────────────────────────────────────────────────────
-function GoopPic({ card, size = 30 }) {
+export function GoopPic({ card, size = 30 }) {
   const ref = useRef(null);
   useEffect(() => {
     const cv = ref.current; if (!cv) return;
@@ -65,12 +66,12 @@ function GoopPic({ card, size = 30 }) {
   }, [card, size]);
   return <canvas ref={ref} style={{ width: size, height: size, flexShrink: 0 }} />;
 }
-function Tag({ children, col = "#9ee6a8", bg = "rgba(126,224,129,0.14)" }) {
+export function Tag({ children, col = "#9ee6a8", bg = "rgba(126,224,129,0.14)" }) {
   return <span style={{ fontSize: 10, fontWeight: 900, padding: "1px 6px", borderRadius: 6, background: bg, color: col, whiteSpace: "nowrap" }}>{children}</span>;
 }
 
 // ── Deck ─────────────────────────────────────────────────────────────────────
-function DeckScreen({ world, W, myId, level, setLevel, onStart, onExit }) {
+export function DeckScreen({ world, W, myId, level, setLevel, onStart, onExit, frontier = false }) {
   const slots = deckSlots(world, myId);
   const counts = speciesCounts(world, myId);
   const [open, setOpen] = useState(null);              // { slot, what: "kind" | member index }
@@ -91,13 +92,20 @@ function DeckScreen({ world, W, myId, level, setLevel, onStart, onExit }) {
     save(list); setOpen(null);
   };
   const ready = slots.filter(s => s.cids.length).length;
+  // "Best moves": once the deck is set, one tap gives everyone the 2 moves that test best
+  const inDeck = slots.flatMap(s => s.cids).map(id => world.creatures[id]).filter(c => c && c.owner === String(myId));
+  const notBest = inDeck.filter(c => !hasBestMoves(c));
+  const bestAll = () => { for (const c of notBest) W.dispatch({ type: "set_loadout", cid: c.id, moves: bestMoves(c) }); };
   const f = teamFight(world, slots.filter(s => s.cids.length));
   return (
-    <Shell title="Squad Battle · your deck" onLeave={onExit}>
+    <Shell title={frontier ? "The Frontier · your deck" : "Squad Battle · your deck"} onLeave={onExit}>
       <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <span style={{ fontSize: 13, color: C.dim, flex: 1, minWidth: 240 }}><b style={{ color: C.text }}>Your 8 squads.</b> Each is 3 of one kind. Tap a kind to change it, or a creature to swap it. Fill best puts your strongest of each kind in.</span>
           <button data-fill-best disabled={!W.canAct} onClick={fillBest} style={btn(true, { padding: "8px 14px" })}>Fill best</button>
+          {ready > 0 && (notBest.length
+            ? <button data-best-moves disabled={!W.canAct} onClick={bestAll} title="Gives everyone in your deck the 2 moves that did best in our test battles" style={btn(true, { padding: "8px 14px", background: "#b07ae8", color: "#fff" })}>Best moves ({notBest.length})</button>
+            : <Tag>Everyone has their best moves</Tag>)}
           <button data-help onClick={() => setHelp(v => !v)} style={btn(help, { padding: "8px 12px" })}>{help ? "Hide goop cards" : "How to beat the goop"}</button>
         </div>
         {help && <GoopGuide />}
@@ -110,7 +118,8 @@ function DeckScreen({ world, W, myId, level, setLevel, onStart, onExit }) {
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span style={{ width: 22, height: 22, borderRadius: 11, background: "#7a4fc0", color: "#fff", fontWeight: 900, fontSize: 12, display: "grid", placeItems: "center", flex: "none" }}>{squadCost(s)}</span>
                   <button data-kind={si} onClick={() => setOpen(kindOpen ? null : { slot: si, what: "kind" })} style={btn(kindOpen, { padding: "3px 10px", fontSize: 13 })}>{speciesName(s.species)}s ▾</button>
-                  <span style={{ fontSize: 11, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(SPECIES_CARD[s.species]?.job || "").split(":")[0]}</span>
+                  <span style={{ fontSize: 11, color: C.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{(SPECIES_CARD[s.species]?.job || "").split(":")[0]}</span>
+                  {s.cids.length > 0 && <button data-empty={si} onClick={() => save(slots.map((x, i) => (i === si ? { ...x, cids: [] } : x)))} title="Leave this squad empty (its creatures are free to hold Frontier tiles)" style={btn(false, { padding: "2px 7px", fontSize: 10 })}>Empty</button>}
                 </div>
                 {kindOpen && (
                   <div data-kind-list style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
@@ -125,17 +134,19 @@ function DeckScreen({ world, W, myId, level, setLevel, onStart, onExit }) {
                     return (
                       <button key={mi} data-member={id || "empty"} onClick={() => setOpen(on ? null : { slot: si, what: mi })}
                         style={{ ...btn(on, { padding: 5, flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 1, fontSize: 11 }), borderStyle: c ? "solid" : "dashed" }}>
-                        {c ? <><Pic c={c} size={32} /><span style={{ fontWeight: 900, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span><span style={{ fontSize: 10, opacity: 0.8 }}>Fight {c.skills?.fight || 1}</span></>
+                        {c ? <><Pic c={c} size={32} /><span style={{ fontWeight: 900, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span><span style={{ fontSize: 10, opacity: 0.8 }}>Fight {c.skills?.fight || 1}</span>
+                          <span style={{ fontSize: 9, opacity: 0.7, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pickedMoves(c).map(m => ABILITIES[m.k]?.name).join(" · ")}</span></>
                           : <span style={{ padding: "14px 0", opacity: 0.7 }}>+ add</span>}
                       </button>
                     );
                   })}
                 </div>
+                {mOpen != null && s.cids[mOpen] && <MovePicker c={world.creatures[s.cids[mOpen]]} W={W} myId={myId} />}
                 {mOpen != null && <SwapList world={world} myId={myId} species={s.species} slots={slots} current={s.cids[mOpen]} onPick={(cid) => swapIn(si, mOpen, cid)} />}
                 <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center", fontSize: 10 }}>
                   {beats.length > 0 && <><Tag>Beats</Tag>{beats.map(c => <GoopPic key={c} card={c} size={18} />)}</>}
                   {weak.length > 0 && <><span style={{ width: 4 }} /><Tag col="#ffb3a0" bg="rgba(255,120,100,0.14)">Weak to</Tag>{weak.map(c => <GoopPic key={c} card={c} size={18} />)}</>}
-                  {!s.cids.length && <span style={{ color: "#ffcf8a", fontWeight: 800 }}>No {speciesName(s.species)}s free: pick another kind</span>}
+                  {!s.cids.length && <span style={{ color: "#ffcf8a", fontWeight: 800 }}>Empty squad: tap + add, pick another kind, or Fill best</span>}
                 </div>
               </div>
             );
@@ -144,15 +155,53 @@ function DeckScreen({ world, W, myId, level, setLevel, onStart, onExit }) {
         <div style={{ fontSize: 11, color: C.dim }}>The goop grow with your deck (average Fight {f.toFixed(1)}). Harder goop also think faster and pick better answers. Everyone you play gets Fight practice, win or lose.</div>
       </div>
       <div style={{ display: "flex", gap: 6, padding: 10, borderTop: "1px solid rgba(255,255,255,0.08)", alignItems: "center", flexWrap: "wrap" }}>
-        <span style={{ fontSize: 11, color: C.dim, fontWeight: 800 }}>Goop:</span>
-        {Object.entries(LEVELS).map(([k, L]) => (
+        {!frontier && <span style={{ fontSize: 11, color: C.dim, fontWeight: 800 }}>Goop:</span>}
+        {!frontier && Object.entries(LEVELS).map(([k, L]) => (
           <button key={k} data-level={k} onClick={() => setLevel(k)} style={btn(level === k, { padding: "6px 10px", fontSize: 12 })}>{L.name} <span style={{ fontSize: 10, opacity: 0.75 }}>{L.coins}c</span></button>
         ))}
         <span style={{ flex: 1 }} />
-        {ready < 4 && <span style={{ fontSize: 12, color: "#ffcf8a", fontWeight: 800 }}>Fill at least 4 squads</span>}
-        <button data-go disabled={ready < 4} onClick={onStart} style={bigBtn(ready >= 4)}>Battle!</button>
+        {frontier && <span style={{ fontSize: 11, color: C.dim }}>Everyone NOT in these squads can hold Frontier tiles.</span>}
+        {!frontier && ready < 4 && <span style={{ fontSize: 12, color: "#ffcf8a", fontWeight: 800 }}>Fill at least 4 squads</span>}
+        {frontier ? <button data-go onClick={onStart} style={bigBtn(true)}>Back to the map</button>
+          : <button data-go disabled={ready < 4} onClick={onStart} style={bigBtn(ready >= 4)}>Battle!</button>}
       </div>
     </Shell>
+  );
+}
+
+// Pick the 2 moves a creature brings (saved on it: every battle uses them). Stars come from
+// our test battles; "best" marks the 2 we'd pick.
+function MovePicker({ c, W, myId }) {
+  if (!c) return null;
+  const mine = c.owner === String(myId);
+  const pool = movePool(c), picks = pickedMoves(c).map(m => m.k), best = bestMoves(c), sup = superOf(c);
+  const toggle = (k) => {
+    let next = picks.includes(k) ? picks.filter(x => x !== k) : [...picks, k];
+    if (next.length > 2) next = [picks[1], k];                      // a 3rd pick swaps out the older one
+    W.dispatch({ type: "set_loadout", cid: c.id, moves: next });
+  };
+  return (
+    <div data-move-picker style={{ display: "flex", flexDirection: "column", gap: 4, padding: 6, borderRadius: 10, background: "rgba(176,122,232,0.1)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
+        <b>{c.name}'s moves</b><span style={{ color: C.dim }}>pick 2{mine ? "" : " (only its owner can change them)"}</span>
+        <span style={{ flex: 1 }} />
+        {mine && [...best].sort().join() !== [...picks].sort().join() && <button data-best-one onClick={() => W.dispatch({ type: "set_loadout", cid: c.id, moves: best })} style={btn(false, { padding: "2px 8px", fontSize: 10 })}>Use best</button>}
+      </div>
+      <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+        {pool.map(m => {
+          const A = ABILITIES[m.k] || {}, on = picks.includes(m.k);
+          return (
+            <button key={m.k} data-move={m.k} disabled={!m.open || !mine} onClick={() => toggle(m.k)} title={A.desc}
+              style={btn(on, { padding: "4px 7px", fontSize: 11, textAlign: "left", maxWidth: 170, opacity: m.open ? 1 : 0.4 })}>
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>{A.name}{best.includes(m.k) && m.open && <span style={{ fontSize: 9, fontWeight: 900, color: on ? "#3a1f66" : "#c9a7ff" }}>best</span>}
+                <span style={{ marginLeft: "auto", letterSpacing: -1, color: on ? "#3a1f66" : "#ffd65a" }}>{m.open ? "★".repeat(moveStars(c, m.k)) : `Fight ${m.unlock}`}</span></span>
+              <span style={{ display: "block", fontSize: 9, fontWeight: 600, opacity: 0.8, whiteSpace: "normal" }}>{A.desc}</span>
+            </button>
+          );
+        })}
+      </div>
+      <span style={{ fontSize: 10, color: C.dim }}>Super: {ABILITIES[sup.k]?.name} {sup.open ? "(comes along on its own)" : "(opens at Fight 8)"}</span>
+    </div>
   );
 }
 
@@ -193,7 +242,7 @@ function SwapList({ world, myId, species, slots, current, onPick }) {
 }
 
 // ── Battle ───────────────────────────────────────────────────────────────────
-function BattleScreen({ stRef, rerender, onDone, onExit }) {
+export function BattleScreen({ stRef, rerender, onDone, onExit }) {
   const canvasRef = useRef(null);
   const [armed, setArmed] = useState(null);
   const drag = useRef(null);
@@ -207,7 +256,7 @@ function BattleScreen({ stRef, rerender, onDone, onExit }) {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       const st = stRef.current; if (!st) return;
-      stepBattle(st, dt);
+      for (let i = 0, n = window.__SB_FAST || 1; i < n; i++) stepBattle(st, dt);   // (tests can run it faster)
       draw(canvasRef.current, st, now / 1000, drag.current?.over ? drag.current : armedRef.current ? {} : null);
       if (now - lastHud > 150) { lastHud = now; rerender(); }
       if (st.b.result && !doneRef.current) { doneRef.current = true; setTimeout(onDone, 2200); }
@@ -253,12 +302,14 @@ function BattleScreen({ stRef, rerender, onDone, onExit }) {
   const st = stRef.current;
   if (!st) return null;
   const b = st.b, d = drag.current;
-  const left = b.overtime ? MATCH + OVERTIME - st.t : MATCH - st.t;
+  const len = st.match || MATCH;
+  const left = b.overtime ? len + OVERTIME - st.t : len - st.t;
   const clock = `${Math.floor(Math.max(0, left) / 60)}:${String(Math.floor(Math.max(0, left) % 60)).padStart(2, "0")}`;
-  const double = st.t >= DOUBLE_AT;
+  const double = st.t >= len - (MATCH - DOUBLE_AT);
   return (
-    <Shell title="Squad Battle" onLeave={onExit}
+    <Shell title={st.tile ? "The Frontier" : "Squad Battle"} onLeave={onExit}
       right={<span style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13, fontWeight: 900 }}>
+        {st.tile && <span style={{ color: "#c9a7ff" }}>Level {st.tile}{Number.isFinite(st.g.supply) ? ` · goop cards left ${st.g.supply}` : ""}</span>}
         <span data-crowns style={{ color: "#ffd65a" }}>You {b.crowns[0]} · {b.crowns[1]} Goop</span>
         <span data-clock style={{ color: b.overtime ? "#ff8a8a" : double ? "#e2c8ff" : C.text }}>{b.overtime ? "OT " : ""}{clock}</span>
         <button data-pause onClick={() => { st.paused = !st.paused; rerender(); }} style={btn(st.paused, { padding: "4px 10px", fontSize: 12 })}>{st.paused ? "Go" : "Pause"}</button>

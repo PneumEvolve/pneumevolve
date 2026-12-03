@@ -32,7 +32,8 @@ export function defaultSpecies(w, uid) {
   const n = speciesCounts(w, uid);
   const have = SQUAD_SPECIES.filter(sp => n[sp]).sort((a, b) => n[b] - n[a]);
   const out = [...have];
-  for (let k = 1; out.length < DECK && have.length; k++) for (const sp of have) if (out.length < DECK && n[sp] > k * SQUAD_SIZE) out.push(sp);
+  const most = Math.max(0, ...have.map(sp => n[sp]));
+  for (let k = 1; out.length < DECK && k * SQUAD_SIZE < most; k++) for (const sp of have) if (out.length < DECK && n[sp] > k * SQUAD_SIZE) out.push(sp);
   while (out.length < DECK) out.push(SQUAD_SPECIES[out.length % SQUAD_SPECIES.length]);
   return out.slice(0, DECK);
 }

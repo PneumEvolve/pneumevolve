@@ -44,6 +44,7 @@ import {
 } from "./drawFarm";
 import StampedeRun from "./stampede/StampedeRun";
 import SquadBattle from "./squads/SquadBattle";
+import FrontierRun from "./squads/FrontierRun";
 import { RARITY_INFO, eggPreview, canAfford, typeLabel, comboKey, roomForBaby } from "./eggs";
 import { ItemIcon, EggIcon, EggCostList, clock as fmtClock } from "./RanchPanel";
 import { Postcard } from "./expeditions/ExpeditionsTab";
@@ -113,6 +114,10 @@ const RUNS = [
     pitch: "Pick 4 creatures between you, choose a route, and fight in real time.",
     loot: ["Coins every fight (more the deeper you go), 160 from the Goop King", "Goods and wild crystals", "The Goop King always guards an egg (Meadow Trail: uncommon to legendary … The Wild Heart: epic or legendary); big goop sometimes has one", "New friends: wild creatures that want to join your farm", "Fight practice"],
     how: "Mix a Tank, a Healer and some damage, and pack food for the road. Either of you can pause." },
+  { id: "frontier", name: "The Frontier", ready: true, mini: true, group: "Adventures", time: "an evening, save any time", who: "Solo", play: "Open the map",
+    pitch: "NEW (test version): take back the land around the farm, one hex at a time. Every creature you have helps.",
+    loot: ["Coins for every goop tile you take (6 × its level)", "500 coins and a rare egg for wrecking both goop nests", "Fight practice for every creature in your fights"],
+    how: "Goop tiles have a level 0-8: that's how many of your squads the fight takes (level 0 is free, 8 is a nest). Your 8 deck squads can each fight once a turn. Everyone else holds the tiles you take: a tile's defense is the total Fight of the creatures on it, and you can only reach goop next to a tile someone holds. When you end the turn, every tile you hold is attacked by the goop touching it; if their attack is bigger than your defense, it falls. Lose the farm and the map is over." },
   { id: "squads", name: "Squad Battle", ready: true, mini: true, group: "Adventures", time: "3–4 min", who: "Solo", play: "Build your deck",
     pitch: "NEW (test version): like Clash Royale with your creatures. Two lanes, towers, and goop who play cards back.",
     loot: ["Coins: 70 / 120 / 200 for a win on Easy / Normal / Hard (a quarter for a loss)", "Fight practice for every creature you play, win or lose"],
@@ -958,6 +963,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       {myRun?.kind === "story" && <StoryRun net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "gauntlet" && <Gauntlet net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
       {myRun?.kind === "squads" && <SquadBattle world={world} W={W} myId={myId} onExit={exitRun} />}
+      {myRun?.kind === "frontier" && <FrontierRun world={world} W={W} myId={myId} onExit={exitRun} />}
       {myRun?.kind === "hill" && (
         <HillClimb net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
@@ -1126,7 +1132,7 @@ function CrewPicker({ world, myId, dispatch, canAct, leader }) {
 }
 
 // what the shared loot (runLoot.js) comes to for a run, in words
-const RUN_MIN = { squads: 3, market: 2, fair: 2, races: 1.5, hill: 1.5, story: 1.5, skirmish: 2, gauntlet: 10, wilds: 12, defend: 5, stampede: 7 };
+const RUN_MIN = { frontier: 3, squads: 3, market: 2, fair: 2, races: 1.5, hill: 1.5, story: 1.5, skirmish: 2, gauntlet: 10, wilds: 12, defend: 5, stampede: 7 };
 const runShare = (r) => {
   const m = RUN_MIN[r.id] || 5;
   if (m >= 10) return `${Math.round(m / 10)} Medal and ${Math.round(m / 5)} crystals a run`;

@@ -118,9 +118,28 @@ const building = (st, side, kind, lane, x, y) => {
 };
 function shuffle(st, list) { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand(st) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-export function newBattle(world, uid, level = "normal", seed = Math.floor(Math.random() * 1e9), deck = null) {
+// ── Frontier tiles: a tile's level (1-8) sets the whole fight ────────────────
+// You bring as many squads as its level; the goop's cards unlock as the level goes up; lane
+// towers show up from level 4; level 8 is a goop nest: the full battle. Little fights are
+// shorter and the goop think slower in them.
+export const GOOP_UNLOCK = ["swarm", "gang", "spit", "rush", "bulb", "brute"];
+export const TILE_TUNE = { base: 0.5, per: 0.095, supply0: 2, supply: 2 };
+export function tileRules(lv) {
+  const L = Math.max(1, Math.min(8, Math.round(lv)));
+  const cards = GOOP_UNLOCK.slice(0, Math.min(6, L + 1));
+  return {
+    level: L, squads: L, hand: Math.min(HAND, L), cards, ghand: Math.min(HAND, cards.length),
+    towers: L >= 4, nest: L <= 3 ? 0.06 + 0.05 * L : 0.2 + 0.8 * (L / 8), towerHp: 0.6 + 0.4 * (L / 8),
+    brain: L <= 3 ? "easy" : "normal", mul: TILE_TUNE.base + TILE_TUNE.per * L,
+    match: L <= 3 ? 90 : 180, nest8: L >= 8,
+    supply: L >= 8 ? Infinity : TILE_TUNE.supply0 + TILE_TUNE.supply * L,      // goop cards they can play (a nest never runs out)
+  };
+}
+
+export function newBattle(world, uid, level = "normal", seed = Math.floor(Math.random() * 1e9), deck = null, tile = null) {
   const squads = (deck || deckOf(world, uid)).filter(s => s.cids.length);
-  const L = LEVELS[level] ? level : "normal";
+  const R = tile ? tileRules(tile) : null;
+  const L = R ? R.brain : LEVELS[level] ? level : "normal";
   const st = {
     v: 2, mode: "battle", phase: "fight", rng: (seed >>> 0) || 1, nextId: 1, t: 0, wait: 1.5, paused: false,
     tier: 0, depth: 0, bless: { claws: 0, fur: 0, paws: 0, luck: 0 }, squad: [], enemies: [], fx: [], log: [], level: L,
@@ -128,24 +147,29 @@ export function newBattle(world, uid, level = "normal", seed = Math.floor(Math.r
   st.dmgHook = counterHook;
   const f = teamFight(world, squads), k = statScale(f), kb = towerScale(f);
   // (goop health grows like creature damage does, with all its moves; goop damage grows like creature health)
-  st.gScale = { hp: k * LEVELS[L].mul * TUNE.unitMul, dmg: kb * LEVELS[L].mul * TUNE.goopDmg };
+  const mul = R ? R.mul : LEVELS[L].mul;
+  st.gScale = { hp: k * mul * TUNE.unitMul, dmg: kb * mul * TUNE.goopDmg };
   st.bScale = { hp: kb, dmg: kb };                                  // towers: the same on both sides
+  st.tile = R ? R.level : null; st.match = R ? R.match : MATCH; st.handSize = R ? R.hand : HAND;
   const [top, bot] = FIELD.LANES;
-  st.bld = [
-    building(st, 0, "king", null, 70, 270), building(st, 0, "tower", 0, 175, top), building(st, 0, "tower", 1, 175, bot),
-    building(st, 1, "king", null, 890, 270), building(st, 1, "tower", 0, 785, top), building(st, 1, "tower", 1, 785, bot),
-  ];
+  st.bld = (!R || R.towers)
+    ? [building(st, 0, "king", null, 70, 270), building(st, 0, "tower", 0, 175, top), building(st, 0, "tower", 1, 175, bot),
+       building(st, 1, "king", null, 890, 270), building(st, 1, "tower", 0, 785, top), building(st, 1, "tower", 1, 785, bot)]
+    : [building(st, 0, "king", null, 70, 270), building(st, 1, "king", null, 890, 270)];
+  if (R) for (const b of st.bld) { const m = b.side === 1 && b.kind === "king" ? R.nest : R.towerHp; b.maxHp = b.hp = Math.round(b.maxHp * m); }
   const cr = {};
   for (const s of squads) for (const id of s.cids) cr[id] = world.creatures[id];
   const order = shuffle(st, squads.map(s => s.id));
-  const gOrder = shuffle(st, GOOP_DECK);
+  const gDeck = R ? Array.from({ length: 8 }, (_, i) => R.cards[i % R.cards.length]) : GOOP_DECK;
+  const gOrder = shuffle(st, gDeck);
   st.b = {
     uid: String(uid), squads: Object.fromEntries(squads.map(s => [s.id, { id: s.id, name: s.name, species: s.species, cids: s.cids }])), cr,
     battlecry: hasPerk(world, uid, "battlecry"),
-    hand: order.slice(0, HAND), queue: order.slice(HAND), out: {},
+    hand: order.slice(0, st.handSize), queue: order.slice(st.handSize), out: {},
     energy: ENERGY_START, crowns: [0, 0], deployed: [], drops: 0, result: null, overtime: false,
   };
-  st.g = { hand: gOrder.slice(0, HAND), queue: gOrder.slice(HAND), energy: ENERGY_START, think: 2, plays: 0 };
+  const gh = R ? R.ghand : HAND;
+  st.g = { hand: gOrder.slice(0, gh), queue: gOrder.slice(gh), energy: ENERGY_START, think: 2, plays: 0, supply: R ? R.supply : Infinity };
   return st;
 }
 
@@ -185,7 +209,8 @@ export function deploy(st, sqId, x, y) {
 
 export function goopDeploy(st, card, x, y) {
   const g = st.g, C = GOOP_CARDS[card];
-  if (st.b.result || !g.hand.includes(card) || g.energy < C.cost - 1e-9) return false;
+  if (st.b.result || !g.hand.includes(card) || g.energy < C.cost - 1e-9 || !(g.supply > 0)) return false;
+  g.supply--;
   x = Math.max(FIELD.MID + 40, Math.min(850, x)); y = snapY(y);
   g.energy -= C.cost;
   const lane = laneOf(y);
@@ -310,10 +335,11 @@ export function stepBattle(st, dt) {
   if (b.result || st.paused) return;
   if (st.wait > 0) { st.wait = Math.max(0, st.wait - dt); return; }
   st.t += dt;
-  const rate = ENERGY_PER_SEC * (st.t >= DOUBLE_AT ? 2 : 1);
+  const dbl = st.match - (MATCH - DOUBLE_AT);
+  const rate = ENERGY_PER_SEC * (st.t >= dbl ? 2 : 1);
   b.energy = Math.min(ENERGY_MAX, b.energy + rate * dt);
   g.energy = Math.min(ENERGY_MAX, g.energy + rate * dt);
-  if (st.t - dt < DOUBLE_AT && st.t >= DOUBLE_AT) say(st, "Last minute: double energy!");
+  if (st.t - dt < dbl && st.t >= dbl) say(st, "Last minute: double energy!");
   // the goop's turn to think
   g.think -= dt;
   if (g.think <= 0) { g.think = LEVELS[st.level].react * (0.75 + rand(st) * 0.5); goopThink(st); }
@@ -346,7 +372,7 @@ export function stepBattle(st, dt) {
   st.squad = st.squad.filter(u => !(u.ko && u.koT > 1.2));
   for (const id of Object.keys(b.out)) if (!st.squad.some(u => u.sq === id)) {
     delete b.out[id];
-    if (b.hand.length < HAND) b.hand.push(id); else b.queue.push(id);
+    if (b.hand.length < st.handSize) b.hand.push(id); else b.queue.push(id);
   }
   // buildings falling
   for (const bd of st.bld) if (bd.hp <= 0 && !bd.down) {
@@ -358,11 +384,11 @@ export function stepBattle(st, dt) {
     if (b.overtime) return end(st, bd.side === 1);           // overtime: next tower wins
   }
   // the clock
-  if (!b.overtime && st.t >= MATCH) {
+  if (!b.overtime && st.t >= st.match) {
     if (b.crowns[0] !== b.crowns[1]) return end(st, b.crowns[0] > b.crowns[1]);
     b.overtime = true; say(st, "Overtime! Next tower wins.");
   }
-  if (b.overtime && st.t >= MATCH + OVERTIME) {
+  if (b.overtime && st.t >= st.match + OVERTIME) {
     const share = (side) => st.bld.filter(x => x.side === side).reduce((n, x) => n + x.hp / x.maxHp, 0);
     return end(st, share(0) >= share(1));
   }
@@ -370,7 +396,7 @@ export function stepBattle(st, dt) {
 
 function end(st, won) {
   const b = st.b;
-  b.result = { won, crowns: [...b.crowns], secs: Math.round(st.t), drops: b.drops, cids: b.deployed.slice(0, 40), level: st.level, overtime: b.overtime };
+  b.result = { won, crowns: [...b.crowns], secs: Math.round(st.t), drops: b.drops, cids: b.deployed.slice(0, 40), level: st.level, tile: st.tile, overtime: b.overtime };
   say(st, won ? "You win!" : "The goop win this one.");
 }
 
