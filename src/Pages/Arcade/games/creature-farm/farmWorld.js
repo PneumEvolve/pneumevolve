@@ -1676,6 +1676,12 @@ function farmRules(w0, a) {
       if (!x) return w;
       return { ...w, frontier: { ...w.frontier, [by]: x }, log: was ? w.log : addLog(w.log, a, "claimed a tile of the Frontier", "visit") };
     }
+    case "frontier_garall": {
+      const m = w.frontier?.[by];
+      if (!by || !m) return w;
+      const x = FR.setAll(w, m, by, a.plan);
+      return x ? { ...w, frontier: { ...w.frontier, [by]: x } } : w;
+    }
     case "frontier_fight": {
       const m = w.frontier?.[by];
       if (!by || !m) return w;
@@ -1821,6 +1827,41 @@ function farmRules(w0, a) {
         hatcheries: w.hatcheries.map(x => (x.id === h.id ? { ...x, egg: { ...e, stage: "hatching", progress: 0, by: e.by || by } } : x)),
         log: addLog(w.log, a, `put a ${RARITY_INFO[e.rarity].name.toLowerCase()} wild egg in a Hatchery`, "info"),
       };
+    }
+
+    // Give one of your creatures to the other farmer on this farm (a present!).
+    // It leaves your Stampede crew, your Squad Battle deck and your Frontier holders.
+    case "give_creature": {
+      const c = w.creatures[a.cid], to = a.to != null ? String(a.to) : null;
+      if (!c || !by || c.owner !== by || !to || to === by || !(w.starters || {})[to]) return w;
+      if (c.away || Object.values(w.starters || {}).includes(c.id)) return w;   // not while out on a trip; starters stay put
+      const x = {
+        ...w,
+        creatures: { ...w.creatures, [c.id]: { ...c, owner: to, follow: c.follow === by ? null : c.follow, bond: { ...c.bond, [to]: Math.max(c.bond?.[to] || 0, 30) } } },
+      };
+      const drop = (list) => (Array.isArray(list) ? list.filter(id => id !== c.id) : list);
+      if (w.crew?.[by]) x.crew = { ...w.crew, [by]: drop(w.crew[by]) };
+      if (Array.isArray(w.squads?.[by])) x.squads = { ...w.squads, [by]: w.squads[by].map(sq => (sq && Array.isArray(sq.cids) ? { ...sq, cids: drop(sq.cids) } : sq)) };
+      const fm = w.frontier?.[by];
+      if (fm?.gar) {
+        const gar = {};
+        for (const [k, list] of Object.entries(fm.gar)) { const left = drop(list); if (left.length) gar[k] = left; }
+        x.frontier = { ...w.frontier, [by]: { ...fm, gar } };
+      }
+      return { ...x, log: addLog(w.log, a, `gave ${c.name} the ${c.traits?.rare ? "golden " : ""}${SPECIES[c.species]?.name || "creature"} to the other farmer`, "catch") };
+    }
+    // Whose baby an egg will be: the egg's farmer can hand it to the other farmer.
+    case "give_egg": {
+      const to = a.to != null ? String(a.to) : null;
+      if (!by || !to || to === by || !(w.starters || {})[to]) return w;
+      const h = (w.hatcheries || []).find(x => x.id === a.hid);
+      if (h?.egg) {
+        if ((h.egg.by || by) !== by) return w;
+        return { ...w, hatcheries: w.hatcheries.map(x => (x.id === h.id ? { ...x, egg: { ...x.egg, by: to } } : x)), log: addLog(w.log, a, "gave an egg (and the baby inside) to the other farmer", "info") };
+      }
+      const e = (w.eggs || []).find(x => x.id === a.eid);
+      if (!e || (e.by || by) !== by) return w;
+      return { ...w, eggs: w.eggs.map(x => (x.id === e.id ? { ...x, by: to } : x)), log: addLog(w.log, a, "gave a wild egg to the other farmer", "info") };
     }
 
     case "rehome": {

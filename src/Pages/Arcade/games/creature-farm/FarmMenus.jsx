@@ -9,6 +9,7 @@
 //   building   Training Dummy, Crafting Station, Market Stall, Hat Maker, Sanctuary, Sparring Yard
 //   trough · storage · hatchery · plot
 //   patch      an empty spot: what it would be, and Build
+import GiveTo from "./GiveTo";
 import BattleCard from "./BattleCard";
 import ReadyBadge from "./ReadyBadge";
 import React from "react";
@@ -111,7 +112,7 @@ export default function FarmMenu({ target, world, W, myId, nameOf, colorOf, onCl
       case "patch": return <PatchMenu id={target.id} world={world} W={W} />;
       case "trough": return <TroughMenu world={world} W={W} myId={myId} />;
       case "storage": return <StorageMenu world={world} W={W} myId={myId} openRanch={openRanch} />;
-      case "hatchery": return <HatcheryMenu hid={target.id} world={world} W={W} openEggPick={openEggPick} openRanch={openRanch} />;
+      case "hatchery": return <HatcheryMenu hid={target.id} world={world} W={W} myId={myId} nameOf={nameOf} openEggPick={openEggPick} openRanch={openRanch} />;
       case "plot": return <PlotMenu i={target.i} world={world} W={W} seed={seed} />;
       default: return null;
     }
@@ -208,6 +209,11 @@ function CreatureMenu({ c, world, W, myId, nameOf, colorOf, openRanch }) {
         </div>
       </Section>
       {mine && <TrainerRow c={c} world={world} W={W} can={can} />}
+      {c.owner === String(myId) && !c.away && !Object.values(world.starters || {}).includes(c.id) && (
+        <Section title="Give it away">
+          <GiveTo what="creature" c={c} world={world} W={W} myId={myId} nameOf={nameOf} style={small} />
+        </Section>
+      )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button onClick={() => openRanch?.("creatures")} style={small(false)}>More (moves, friends, looks) in the Ranch</button>
       </div>
@@ -467,7 +473,7 @@ function StorageMenu({ world, W, myId, openRanch }) {
 }
 
 // ── Hatchery ──
-function HatcheryMenu({ hid, world, W, openEggPick, openRanch }) {
+function HatcheryMenu({ hid, world, W, myId, nameOf, openEggPick, openRanch }) {
   const i = (world.hatcheries || []).findIndex(h => h.id === hid), h = world.hatcheries?.[i];
   if (!h) return null;
   const e = h.egg;
@@ -482,6 +488,8 @@ function HatcheryMenu({ hid, world, W, openEggPick, openRanch }) {
           {parents.length > 0 && <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: C.dim }}>Parents: {parents.map(p => <span key={p.id} style={{ display: "inline-flex", alignItems: "center", gap: 3, fontWeight: 800, color: C.text }}><Portrait species={p.species} traits={p.traits} size={22} />{p.name}</span>)}</div>}
           <button data-menu-warm disabled={!W.canAct} onClick={() => W.dispatch({ type: "warm_egg", hid })} style={big(W.canAct, { alignSelf: "flex-start" })}>Keep it warm (E)</button>
           <div style={{ fontSize: 11, color: C.faint }}>Every warm-up speeds it along, and gives you a little farmer XP. When it hatches, both farmers get XP.</div>
+          {e.by && <div style={{ fontSize: 13 }}>The baby will be <b>{e.by === String(myId) ? "yours" : `${nameOf?.(e.by) || "your partner"}'s`}</b>.</div>}
+          {(e.by || String(myId)) === String(myId) && <GiveTo what="egg" hid={hid} world={world} W={W} myId={myId} nameOf={nameOf} style={small} label={(n) => `Make it ${n}'s baby`} />}
         </>
       ) : (
         <>

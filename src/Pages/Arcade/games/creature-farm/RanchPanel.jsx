@@ -13,6 +13,7 @@
 //   layout="drawer"   Walk mode: the "Ranch" button opens it as a drawer
 // No emojis: icons are drawn in code.
 
+import GiveTo from "./GiveTo";
 import BattleCard from "./BattleCard";
 import FavStar from "./FavStar";
 import { searchTest, searchSummary } from "./creatureSearch";
@@ -103,7 +104,7 @@ export default function RanchPanel({ world, W, myId, nameOf, colorOf, layout = "
         {tab === "town" && <TownTab world={world} W={W} ui={{ Card }} />}
         {tab === "yard" && <YardTab world={world} W={W} myId={myId} now={now} nameOf={nameOf} ui={{ Card, Portrait }} />}
         {tab === "workshops" && <Workshops world={world} W={W} myId={myId} />}
-        {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} />}
+        {tab === "hatchery" && <Hatchery world={world} W={W} myId={myId} now={now} nameOf={nameOf} />}
         {tab === "market" && <>
           <MedalShop world={world} W={W} />
           <Storage world={world} W={W} />
@@ -667,7 +668,7 @@ function CreatureCard({ c, world, W, myId, nameOf, colorOf, onFollow, open, onTo
             })()}
             {!built.length && <div style={{ fontSize: 11, color: C.faint, marginTop: 4 }}>Crafter unlocks once you build a workshop.</div>}
           </div>
-          <Housing c={c} world={world} W={W} mine={mine} myId={myId} />
+          <Housing c={c} world={world} W={W} mine={mine} myId={myId} nameOf={nameOf} />
           {onFollow && mine && (
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <button disabled={!W.canAct} onClick={() => onFollow(c.id)} style={btn(c.follow === myId, { padding: "6px 10px", fontSize: 12 })}>
@@ -739,7 +740,7 @@ function FriendsTab({ c, world, W, can }) {
 }
 
 // Pen spot + "Find a new home" for one creature.
-function Housing({ c, world, W, mine, myId }) {
+function Housing({ c, world, W, mine, myId, nameOf }) {
   const [confirm, setConfirm] = useState(false);
   const full = housedCount(world) >= homeSpots(world);
   const starter = Object.values(world.starters || {}).includes(c.id);
@@ -777,6 +778,9 @@ function Housing({ c, world, W, mine, myId }) {
                 <button onClick={() => setConfirm(false)} style={btn(false, { padding: "5px 10px", fontSize: 12 })}>Keep</button>
               </>}
         </div>
+      )}
+      {c.owner === myId && !starter && !confirm && !c.away && (
+        <div style={{ marginTop: 8 }}><GiveTo what="creature" c={c} world={world} W={W} myId={myId} nameOf={nameOf} style={(on, extra) => btn(on, { padding: "5px 10px", fontSize: 12, ...extra })} /></div>
       )}
       {starter && c.owner === myId && <div style={{ fontSize: 11, color: C.faint, marginTop: 6 }}>Starters stay on the farm forever.</div>}
     </div>
@@ -1079,7 +1083,7 @@ function CostChips({ cost, world }) {
     </span>
   );
 }
-function Hatchery({ world, W, myId, now }) {
+function Hatchery({ world, W, myId, now, nameOf }) {
   const hs = world.hatcheries || [];
   const cs = Object.values(world.creatures || {});
   const n = hs.length, next = n < HATCHERY_MAX ? hatcheryCost(n) : null;
@@ -1108,6 +1112,8 @@ function Hatchery({ world, W, myId, now }) {
               <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
                 <EggIcon rarity={e.rarity} size={28} />
                 <span style={{ flex: 1 }}><b style={{ color: RARITY_INFO[e.rarity].color }}>{RARITY_INFO[e.rarity].name}</b> wild egg · hatches in about {clock(RARITY_INFO[e.rarity].hatch)} with a Care 1 Carer</span>
+                {e.by && <span style={{ fontSize: 11, color: C.dim }}>{e.by === myId ? "yours" : `${nameOf?.(e.by) || "partner"}'s`}</span>}
+                {(e.by || myId) === myId && <GiveTo what="egg" eid={e.id} world={world} W={W} myId={myId} nameOf={nameOf} style={(on, extra) => btn(on, { padding: "4px 8px", fontSize: 11, ...extra })} label={(n) => `Give to ${n}`} />}
                 <button disabled={!free || !W.canAct || !roomForBaby(world)} onClick={() => W.dispatch({ type: "place_egg", hid: free.id, eid: e.id })} style={btn(!!free && roomForBaby(world), { padding: "4px 10px", fontSize: 12 })}>{!free ? "All Hatcheries busy" : !roomForBaby(world) ? "Needs a free pen spot" : "Put in a Hatchery"}</button>
               </div>
             );
