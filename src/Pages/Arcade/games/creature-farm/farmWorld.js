@@ -1368,13 +1368,23 @@ function farmRules(w0, a) {
         c.ribbons[rb] = (c.ribbons[rb] || 0) + 1;
         for (const line of addSkillXp(c, "haul", 10 * 60)) log = addLog(log, a, line, "catch");
         creatures[c.id] = c;
-        coins += Math.max(0, Math.min(Number(e.coins) || 0, 300));
+        coins += Math.max(0, Math.min(Number(e.coins) || 0, 450));
         const time = Number(e.time);
         if (Number.isFinite(time) && time > 10 && (!hillBest[map] || time < hillBest[map])) hillBest[map] = Math.round(time * 10) / 10;
         if (e.place === 1) wins++;
         log = addLog(log, a, e.place === 1 ? `${c.name} won the Hill Climb Rally!` : `${c.name} came ${e.place === 2 ? "2nd" : e.place === 3 ? "3rd" : e.place + "th"} in the Hill Climb Rally`, "catch");
       }
-      return { ...w, creatures, coins: Math.round((w.coins + coins) * 100) / 100, hillBest, hillWins: (w.hillWins || 0) + wins, log };
+      // finishing a track (any place) opens the next one, for both farmers
+      const finished = (a.entries || []).slice(0, 2).some(e => creatures[e.cid] && Number.isFinite(Number(e.time)) && Number(e.time) > 10);
+      const top = w.hillTop || 0, hillTop = finished && map === top ? Math.min(4, map + 1) : top;   // (only the newest open track counts)
+      if (hillTop > top) log = addLog(log, a, `opened a new Hill Climb track!`, "catch");
+      return { ...w, creatures, coins: Math.round((w.coins + coins) * 100) / 100, hillBest, hillTop, hillWins: (w.hillWins || 0) + wins, log };
+    }
+    // Buy a Hill Climb vehicle for the farm's garage (both farmers can drive it).
+    case "hill_buy": {
+      const cost = { six: 200 }[a.v];
+      if (!by || !cost || w.hillCars?.[a.v] || (w.coins || 0) < cost) return w;
+      return { ...w, coins: Math.round((w.coins - cost) * 100) / 100, hillCars: { ...(w.hillCars || {}), [a.v]: true }, log: addLog(w.log, a, "bought a 6-Wheeler for Hill Climb Rally!", "catch") };
     }
 
     case "wilds_end": {

@@ -5,9 +5,10 @@ import { useMini } from "../minis/useMini";
 import { Shell, btn, bigBtn, Section, Pic, CreaturePick, Ribbon, P_COLORS } from "../minis/MiniShell";
 import {
   MAPS, makeTerrain, makeCoins, newCart, stepCart, cartStats, newHill, hillAct, hillTick, npcX, DT, COUNTDOWN, RACE_MAX, CART_TRAIT,
-  cartStats as rankCart,
+  cartStats as rankCart, VEHICLES, VEHICLE_IDS, hasVehicle, mapOpen, PLACE_COINS,
 } from "./hillSim";
-import { drawHill, drawProgress, makeCamera, moveCamera } from "./drawHill";
+import { drawHill, drawProgress, makeCamera, moveCamera, drawCart } from "./drawHill";
+import { canvasDpr } from "../perf";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const ORD = ["", "1st", "2nd", "3rd", "4th", "5th"];
@@ -17,7 +18,7 @@ export default function HillClimb({ net, host, world, W, myId, partnerId, partne
   const m = useMini({
     net, host, prefix: "hc", partnerHere, hz: 15,
     make: () => newHill(Math.floor(Math.random() * 1e9)),
-    onAct: hillAct,
+    onAct: (st, slot, i) => hillAct(st, slot, i, worldRef.current),
     onTick: (st, dt) => hillTick(st, dt, worldRef.current),
     onEnd: (st) => { if (!st.result?.quit) W.dispatch({ type: "hill_end", map: st.result.map, entries: st.result.entries.filter(e => !e.npc).map(e => ({ cid: e.cid, place: e.place, coins: e.prize, time: e.time, ribbon: e.ribbon })) }); },
   });
@@ -36,17 +37,35 @@ export default function HillClimb({ net, host, world, W, myId, partnerId, partne
       <Shell title="Hill Climb Rally" onLeave={onExit} bg="#12202a">
         <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 14, color: C.dim, maxWidth: 680 }}>
-            Race your creature's cart over the hills to the finish! <b style={{ color: C.text }}>Hold GAS</b> to go (Right / D / W), <b style={{ color: C.text }}>BRAKE</b> to slow down or back up (Left / A / S).
+            Race your creature over the hills to the finish! <b style={{ color: C.text }}>Hold GAS</b> to go (Right / D / W), <b style={{ color: C.text }}>BRAKE</b> to slow down or back up (Left / A / S).
             <b style={{ color: C.text }}> In the air, GAS tips your nose up and BRAKE tips it down</b>: land on your wheels! Bump your head and you crash: you'll be put back a little way and keep going.
           </div>
           <Section title="Pick your driver">
             <CreaturePick world={world} W={W} userId={myId} picked={me?.cid} taken={other?.cid ? [other.cid] : []} onPick={(cid) => act({ k: "pick", cid })}
-              sub={(c) => `Cart: ${CART_TRAIT[c.species] || ""}`} rank={(c) => { const s = rankCart(c); return s.vmax + (s.engine / s.mass) * 0.5 + s.grip * 30; }} />
+              sub={(c) => `Driving: ${CART_TRAIT[c.species] || ""}`} rank={(c) => { const s = rankCart(c); return s.vmax + (s.engine / s.mass) * 0.5 + s.grip * 30; }} />
           </Section>
-          <Section title={`Track · ${M.name}`}>
-            <div style={{ fontSize: 13, color: C.dim }}>{M.desc} {world.hillBest?.[st.map] ? `Your best: ${world.hillBest[st.map].toFixed(1)}s.` : ""}</div>
+          <Section title="Pick your ride">
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              {VEHICLE_IDS.map(v => <VehicleCard key={v} v={v} world={world} W={W} picked={(me?.veh || "truck") === v} onPick={() => act({ k: "veh", v })} color={P_COLORS[mySlot]} c={myC} />)}
+            </div>
+          </Section>
+          <Section title="Pick a track">
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {MAPS.map((mp, i) => {
+                const open = mapOpen(world, i), on = st.map === i;
+                return (
+                  <button key={mp.id} data-map={i} disabled={!host || !open} onClick={() => act({ k: "map", map: i })}
+                    style={{ ...btn(on, { padding: "8px 10px", textAlign: "left", width: 150, opacity: open ? 1 : 0.5 }), display: "flex", flexDirection: "column", gap: 4 }}>
+                    <TrackPic i={i} />
+                    <span style={{ fontWeight: 900, fontSize: 13 }}>{i + 1}. {mp.name}</span>
+                    <span style={{ fontSize: 11, color: on ? "inherit" : C.dim }}>{open ? (world.hillBest?.[i] ? `Best ${world.hillBest[i].toFixed(1)}s` : "Not raced yet") : `Finish ${MAPS[i - 1].name} to open`}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: 13, color: C.dim }}>{M.desc} {!host ? `(${pName} picks the track)` : ""}</div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 12, color: C.dim, alignItems: "center" }}>Racing against: {st.npcs.map((n, i) => <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 800, color: C.text }}><Pic c={n} size={28} />{n.name}</span>)}</div>
-            <div style={{ fontSize: 11, color: C.dim }}>1st place: 90 coins, plus {M.coinsPer} for every coin you grab on the way.</div>
+            <div style={{ fontSize: 11, color: C.dim }}>1st place: {Math.round(PLACE_COINS[0] * (M.pay || 1))} coins, plus {M.coinsPer} for every coin you grab on the way.</div>
           </Section>
           {st.players[1] && <div style={{ fontSize: 13, color: other?.cid ? C.good : C.dim }}>{pName} {other?.cid ? "is in the cart and ready" : "is picking a driver…"}. Race each other!</div>}
         </div>
@@ -97,7 +116,7 @@ function Drive({ st, mySlot, me, myC, world, update, leave, pName }) {
   const canvasRef = useRef(null), barRef = useRef(null);
   const T = useMemo(() => makeTerrain(st.map), [st.map]);
   const coins = useMemo(() => makeCoins(st.map, st.seed), [st.map, st.seed]);
-  const stats = useMemo(() => cartStats(myC), [myC?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const stats = useMemo(() => cartStats(myC, me?.veh, st.map), [myC?.id, me?.veh, st.map]);   // eslint-disable-line react-hooks/exhaustive-deps
   const cart = useRef(null);
   if (!cart.current) cart.current = newCart(T);
   const cam = useRef(makeCamera());
@@ -137,7 +156,7 @@ function Drive({ st, mySlot, me, myC, world, update, leave, pName }) {
       }
       const cv = canvasRef.current;
       if (cv) moveCamera(cam.current, c, cv.clientWidth, cv.clientHeight, dt);
-      const others = L.st.players.map((p, slot) => (p && slot !== mySlot ? { ...p, c: L.world.creatures[p.cid], color: P_COLORS[slot] } : null)).filter(Boolean);
+      const others = L.st.players.map((p, slot) => (p && slot !== mySlot ? { ...p, c: L.world.creatures[p.cid], color: P_COLORS[slot] } : null)).filter(Boolean);   // (p.veh: what they drive)
       drawHill(cv, { T, cam: cam.current, me: c, meStats: stats, myC: L.myC, others, npcs: L.st.npcs, coins, t, phase: L.st.phase, color: P_COLORS[mySlot] });
       drawProgress(barRef.current, T, [
         ...L.st.npcs.map(nn => ({ x: L.st.phase === "race" ? npcX(nn, Math.max(0, t)) : 0, color: "rgba(201,160,255,0.9)" })),
@@ -157,7 +176,7 @@ function Drive({ st, mySlot, me, myC, world, update, leave, pName }) {
   );
   const recent = (k) => c.fx.some(f => f.k === k && t - f.at < 1.2);
   return (
-    <Shell title={`Hill Climb Rally · ${MAPS[st.map].name}`} onLeave={leave} bg="#12202a"
+    <Shell title={`Hill Climb Rally · ${MAPS[st.map].name} · ${VEHICLES[me?.veh]?.name || "Pickup Truck"}`} onLeave={leave} bg="#12202a"
       right={<span style={{ display: "flex", gap: 12, fontWeight: 900 }}>
         <span style={{ color: "#ffd65a" }}>{c.coins} coins</span>
         <span style={{ color: c.crashes ? "#ff9aa8" : C.dim }}>{c.crashes} crash{c.crashes === 1 ? "" : "es"}</span>
@@ -190,4 +209,55 @@ function Big({ text, color, sub, small }) {
       {sub && <div style={{ fontSize: 15, fontWeight: 800, color: "#fff", textShadow: "0 2px 3px rgba(0,0,0,0.6)" }}>{sub}</div>}
     </div>
   );
+}
+
+// ── Lobby pieces ──────────────────────────────────────────────────────────────
+// how each ride compares (out of 5), for the cards
+const RIDE_BARS = { truck: { Speed: 3, "Won't flip": 5, Grip: 3 }, quad: { Speed: 5, "Won't flip": 2, Grip: 3 }, six: { Speed: 4, "Won't flip": 5, Grip: 5 } };
+function VehicleCard({ v, world, W, picked, onPick, color, c }) {
+  const V = VEHICLES[v], own = hasVehicle(world, v), afford = (world.coins || 0) >= (V.cost || 0);
+  return (
+    <div data-veh={v} style={{ width: 200, padding: 8, borderRadius: 14, background: picked ? "rgba(255,214,90,0.12)" : "rgba(255,255,255,0.04)", border: `2px solid ${picked ? "#ffd65a" : "transparent"}`, display: "flex", flexDirection: "column", gap: 6 }}>
+      <VehiclePic v={v} c={c} color={color} />
+      <div style={{ fontWeight: 900, fontSize: 15 }}>{V.name}</div>
+      <div style={{ fontSize: 12, color: C.dim, minHeight: 32 }}>{V.desc}</div>
+      {Object.entries(RIDE_BARS[v] || {}).map(([k, n]) => (
+        <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
+          <span style={{ width: 66, color: C.dim }}>{k}</span>
+          {[1, 2, 3, 4, 5].map(i => <span key={i} style={{ width: 14, height: 8, borderRadius: 3, background: i <= n ? "#7fdc8a" : "rgba(255,255,255,0.1)" }} />)}
+        </div>
+      ))}
+      {own
+        ? <button disabled={picked} onClick={onPick} style={btn(picked, { padding: "6px 10px" })}>{picked ? "Driving this" : "Drive this"}</button>
+        : <button data-buy={v} disabled={!afford || !W.canAct} onClick={() => W.dispatch({ type: "hill_buy", v })} style={btn(afford, { padding: "6px 10px" })}>{afford ? `Unlock for ${V.cost} coins` : `Needs ${V.cost} coins`}</button>}
+    </div>
+  );
+}
+function VehiclePic({ v, c, color, w = 184, h = 84 }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    const dpr = canvasDpr(2); cv.width = w * dpr; cv.height = h * dpr;
+    const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(111,191,74,0.5)"; ctx.fillRect(0, h - 8, w, 8);
+    const z = 1, SX = (x) => w / 2 + x * z, SY = (y) => h - 8 - y * z, wr = VEHICLES[v].wr;
+    drawCart(ctx, v, { x: 0, y: 20 + wr, a: 0, spin: 0, comp: [0, 0, 0] }, c?.species || "mossling", c?.traits || { hue: 0 }, color, SX, SY, z, 0, 1);
+  }, [v, c?.id, color, w, h]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return <canvas ref={ref} style={{ width: w, height: h, display: "block" }} />;
+}
+// a tiny picture of a track: its sky and the shape of its hills
+function TrackPic({ i, w = 130, h = 40 }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    const M = MAPS[i], T = makeTerrain(i), dpr = canvasDpr(2);
+    cv.width = w * dpr; cv.height = h * dpr;
+    const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, M.sky[0]); g.addColorStop(1, M.sky[1]); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    let lo = 1e9, hi = -1e9; for (let k = 0; k < T.h.length; k++) { lo = Math.min(lo, T.h[k]); hi = Math.max(hi, T.h[k]); }
+    ctx.beginPath(); ctx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 2) { const v = T.h[Math.floor((x / w) * (T.h.length - 1))]; ctx.lineTo(x, h - 6 - ((v - lo) / (hi - lo || 1)) * (h * 0.55)); }
+    ctx.lineTo(w, h); ctx.closePath(); ctx.fillStyle = M.dirt; ctx.fill(); ctx.strokeStyle = M.grass; ctx.lineWidth = 2; ctx.stroke();
+  }, [i, w, h]);
+  return <canvas ref={ref} style={{ width: w, height: h, display: "block", borderRadius: 6 }} />;
 }
