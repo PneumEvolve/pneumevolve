@@ -285,6 +285,18 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
     setMyRun({ kind: partnerRun.kind, host: false, level: partnerRun.level });
     setPartnerRun(null);
   };
+  // "Run again": the same run, fresh (the screen starts over). Only whoever started it
+  // can; a partner who was along gets bumped back to the farm with a chance to join the new one.
+  const [runKey, setRunKey] = useState(0);
+  const againRun = () => {
+    const r = live.current.myRun;
+    if (!r?.host) return;
+    runEndAt.current = Date.now();
+    keysRef.current = {};
+    net.send("run_end");
+    setTimeout(() => net.send("run_go", { kind: r.kind, level: r.level }), 400);   // (after the partner has left the old one)
+    setRunKey(k => k + 1);
+  };
   const exitRun = () => {
     runEndAt.current = Date.now();                              // level-ups that land right after a run still get celebrated
     if (myRun?.host) net.send("run_end");
@@ -952,31 +964,31 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
       )}
 
       {(myRun?.kind === "wilds" || myRun?.kind === "defend") && (
-        <WildsRun net={net} tripHost={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline}
+        <WildsRun key={runKey} onAgain={myRun.host ? againRun : undefined} net={net} tripHost={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline}
           nameOf={nameOf} onExit={exitRun} mode={myRun.kind} />
       )}
 
       {myRun?.kind === "market" && (
-        <MarketRush net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
+        <MarketRush key={runKey} onAgain={myRun.host ? againRun : undefined} net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
       {myRun?.kind === "fair" && (
-        <CreatureFair net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
+        <CreatureFair key={runKey} onAgain={myRun.host ? againRun : undefined} net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
-      {myRun?.kind === "skirmish" && <SkirmishRun net={net} host={myRun.host} mode={myRun.level === "rival" ? "rival" : "versus"} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
-      {myRun?.kind === "story" && <StoryRun net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
-      {myRun?.kind === "gauntlet" && <Gauntlet net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
-      {myRun?.kind === "squads" && <SquadBattle world={world} W={W} myId={myId} onExit={exitRun} />}
+      {myRun?.kind === "skirmish" && <SkirmishRun key={runKey} onAgain={myRun.host ? againRun : undefined} net={net} host={myRun.host} mode={myRun.level === "rival" ? "rival" : "versus"} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
+      {myRun?.kind === "story" && <StoryRun key={runKey} net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
+      {myRun?.kind === "gauntlet" && <Gauntlet key={runKey} onAgain={myRun.host ? againRun : undefined} net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />}
+      {myRun?.kind === "squads" && <SquadBattle key={runKey} world={world} W={W} myId={myId} onExit={exitRun} />}
       {myRun?.kind === "frontier" && <FrontierRun world={world} W={W} myId={myId} onExit={exitRun} />}
       {myRun?.kind === "hill" && (
-        <HillClimb net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
+        <HillClimb key={runKey} onAgain={myRun.host ? againRun : undefined} net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
       {myRun?.kind === "races" && (
-        <CritterRaces net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
+        <CritterRaces key={runKey} onAgain={myRun.host ? againRun : undefined} net={net} host={myRun.host} world={world} W={W} myId={myId} partnerId={partnerId} partnerHere={!!net.partnerOnline} nameOf={nameOf} onExit={exitRun} />
       )}
       {myRun?.kind === "stampede" && (() => {
         const leader = myLeader();
         return (
-          <StampedeRun net={net} runHost={myRun.host} level={myRun.level} species={leader?.species || "mossling"} hue={leader?.traits?.hue ?? 0} pens={world.penSlots || 4}
+          <StampedeRun key={runKey} net={net} runHost={myRun.host} level={myRun.level} species={leader?.species || "mossling"} hue={leader?.traits?.hue ?? 0} pens={world.penSlots || 4}
             myName={cap(nameOf(myId))}
             crews={{ 0: crewOf(world, myRun.host ? myId : partnerId), 1: crewOf(world, myRun.host ? partnerId : myId) }}
             onCrewGo={(cids) => cids.length && W.dispatch({ type: "stampede_go", cids })}

@@ -253,6 +253,21 @@ const BODY = {
     ctx.fillStyle = color; ctx.fillRect(-12, -18, 26, 3);                                        // stripe
     ctx.fillStyle = "#ffe68a"; ctx.beginPath(); ctx.arc(31, -18, 2.6, 0, TAU); ctx.fill();
   },
+  // a green rally car: low and long, a big spoiler, a racing number on the door
+  rally(ctx, species, traits, color) {
+    ctx.fillStyle = "rgba(190,230,255,0.55)"; ctx.beginPath(); ctx.moveTo(-10, -18); ctx.lineTo(-4, -32); ctx.lineTo(18, -32); ctx.lineTo(28, -18); ctx.closePath(); ctx.fill();   // glass
+    driver(ctx, 4, -12, species, traits, 0, 0.42);
+    ctx.fillStyle = "#2fa85a";
+    ctx.beginPath(); ctx.moveTo(-44, -8); ctx.lineTo(-42, -20); ctx.lineTo(-14, -20); ctx.lineTo(-6, -36); ctx.lineTo(20, -36); ctx.lineTo(32, -20); ctx.lineTo(46, -16); ctx.lineTo(48, -6); ctx.lineTo(-44, -6); ctx.closePath();
+    ctx.moveTo(-10, -18); ctx.lineTo(28, -18); ctx.lineTo(18, -32); ctx.lineTo(-4, -32); ctx.closePath();   // (the window is cut out)
+    ctx.fill("evenodd");
+    ctx.fillStyle = "#1f7a40"; ctx.fillRect(-48, -30, 12, 4); ctx.fillRect(-44, -27, 3, 8);   // spoiler
+    ctx.fillStyle = color; ctx.fillRect(-42, -12, 88, 4);                                    // stripe in your colour
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(-24, -13, 6, 0, TAU); ctx.fill();        // racing number
+    ctx.fillStyle = "#1a1a1a"; ctx.font = "900 8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("7", -24, -12.5);
+    ctx.fillStyle = "#ffe68a"; ctx.beginPath(); ctx.arc(45, -12, 2.6, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#c0c6ce"; ctx.fillRect(-48, -8, 5, 3);                                  // exhaust
+  },
   // a big blue 6-wheeler: a cab at the front and a long open bed
   six(ctx, species, traits, color) {
     ctx.fillStyle = "#2c5f9e"; ctx.beginPath(); ctx.roundRect(-56, -18, 112, 22, 5); ctx.fill();

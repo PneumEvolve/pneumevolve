@@ -23,7 +23,7 @@ import { makeRoom, roomAct, roomTick, pickLimit, canOrder, cantStart, rivalHere,
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const free = (c, myId) => canManage(c, myId) && !c.away && !c.nest && c.grow == null;
 
-export default function SkirmishRun({ net, host = true, mode = "versus", world, W, myId, partnerId, partnerHere = false, nameOf = (x) => x, onExit }) {
+export default function SkirmishRun({ net, host = true, mode = "versus", world, W, myId, partnerId, partnerHere = false, nameOf = (x) => x, onExit, onAgain }) {
   const worldRef = useRef(world); worldRef.current = world;
   const partnerRef = useRef(partnerHere); partnerRef.current = partnerHere;
   const ctxOf = () => ({ world: worldRef.current, users: [String(myId), String(partnerId)], partnerHere: partnerRef.current, save: (a) => W.dispatch(a) });
@@ -55,7 +55,7 @@ export default function SkirmishRun({ net, host = true, mode = "versus", world, 
           opts={{
             heading, tip, foeWord: "team",
             canOrder: (u) => canOrder(room, mySlot, real(u), partnerHere || !host),
-            after: <After room={room} rv={rv} mySlot={mySlot} act={act} host={host} pName={pName} onExit={onExit} />,
+            after: <After room={room} rv={rv} mySlot={mySlot} act={act} host={host} pName={pName} onExit={onExit} onAgain={onAgain} />,
           }} />
       )}
     </Shell>
@@ -135,7 +135,7 @@ function Lobby({ room, rv, world, W, myId, partnerId, mySlot, host, act, pName, 
   );
 }
 
-function After({ room, mySlot, act, host, pName, onExit }) {
+function After({ room, mySlot, act, host, pName, onExit, onAgain }) {
   const o = room.outcome || {};
   const mineWon = (sideOf(room, mySlot) === "A") === !!o.aWins;
   const versus = room.mode === "versus";
@@ -154,7 +154,8 @@ function After({ room, mySlot, act, host, pName, onExit }) {
           <button data-sk-lobby onClick={() => act({ k: "lobby" })} style={btn(false)}>Change teams</button>
         </>}
         {versus && !host && <span style={{ fontSize: 12, color: C.dim }}>{pName} picks what's next.</span>}
-        {!versus && <button data-sk-home onClick={onExit} style={bigBtn(true)}>Back to the farm</button>}
+        {!versus && onAgain && <button data-again onClick={onAgain} style={bigBtn(true)}>Run again</button>}
+        {!versus && <button data-sk-home onClick={onExit} style={btn(false)}>Back to the farm</button>}
       </div>
     </div>
   );

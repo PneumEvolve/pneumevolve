@@ -10,7 +10,7 @@
 // through farm actions: story_at and story_done (farmWorld.js).
 import { canManage } from "../ranch";
 import { newBattle, resolveRound, setPlan, setAuto, alive } from "./storySim";
-import { chapterOf, findBattle, replayScale } from "./story";
+import { chapterOf, findBattle, replayScale, storyPos, hasChapter, nextBattleId } from "./story";
 
 export const PICKS_SOLO = 4, PICKS_COOP = 2;
 export const AUTO_GAP = 0.6;            // seconds of pause after a round's events have played, on Auto
@@ -41,8 +41,8 @@ export function roomAct(st, slot, i, ctx) {
   }
   // Continue the story from where the farm is up to (host)
   if (i.k === "continue" && slot === 0 && st.phase === "lobby") {
-    const prog = W.story || {};
-    st.ch = prog.ch || 1; st.at = prog.at || 0; st.replay = false;
+    const prog = storyPos(W);                                         // (a finished chapter rolls on to the next)
+    st.ch = prog.ch; st.at = prog.at; st.replay = false; st.note = null;
     if (!stepOf(st)) return false;                                    // chapter's done
     return enterStep(st, ctx);
   }
@@ -89,6 +89,21 @@ export function roomAct(st, slot, i, ctx) {
       if (st.replay) { st.phase = "lobby"; st.battle = null; st.outcome = null; return true; }
       return nextStep(st, ctx);
     }
+    // replays: play the same battle again, or move on to the next one
+    if (i.k === "again" && slot === 0) return startBattle(st, ctx);
+    if (i.k === "replayNext" && slot === 0 && st.replay) {
+      const nx = afterReplay(st, ctx.world);
+      if (!nx) return false;
+      if (nx.story) {                                                  // the next battle hasn't been beaten yet: carry on with the story itself
+        const prog = storyPos(ctx.world);
+        st.ch = prog.ch; st.at = prog.at; st.replay = false; st.battle = null; st.outcome = null;
+        if (!stepOf(st)) { st.phase = "lobby"; return true; }
+        return enterStep(st, ctx);
+      }
+      const f = findBattle(nx.bid);
+      st.ch = f.ch.n; st.at = f.ch.steps.findIndex(x => x.battle?.id === nx.bid);
+      return startBattle(st, ctx);
+    }
     return false;
   }
   return false;
@@ -122,7 +137,11 @@ function enterStep(st, ctx) {
 function nextStep(st, ctx) {
   st.at++;
   if (!st.replay) ctx.save?.({ type: "story_at", ch: st.ch, at: st.at });
-  if (!stepOf(st)) { st.phase = "lobby"; st.battle = null; st.outcome = null; st.note = "chapter"; return true; }
+  if (!stepOf(st)) {
+    st.phase = "lobby"; st.battle = null; st.outcome = null; st.note = "chapter"; st.done = st.ch;
+    if (!st.replay && hasChapter(st.ch + 1)) ctx.save?.({ type: "story_at", ch: st.ch + 1, at: 0 });   // the next chapter opens
+    return true;
+  }
   return enterStep(st, ctx);
 }
 function startBattle(st, ctx) {
@@ -145,4 +164,13 @@ function finishBattle(st, ctx, won) {
   ctx.save?.({ type: "story_done", bid: st.bid, won, replay: st.replay, cids: (b?.me || []).map(u => u.cid), r: Math.random() });
 }
 function trim(st) { const p = st.players[0]; if (p && p.picks.length > PICKS_COOP) p.picks = p.picks.slice(0, PICKS_COOP); }
+// After a replay, what "Next battle" does: replay the next beaten battle, or (if the next
+// one isn't beaten yet) carry on with the story. null after the very last battle.
+export function afterReplay(st, world) {
+  const nx = nextBattleId(st.bid);
+  if (!nx) return null;
+  if (world?.story?.cleared?.[nx]) return { bid: nx, story: false, name: findBattle(nx).b.name };
+  const prog = storyPos(world);
+  return { bid: nx, story: true, name: findBattle(nx).b.name, ch: prog.ch };
+}
 export const battleOver = (st) => st.battle && (st.battle.phase === "end" || !alive(st.battle.foes).length);

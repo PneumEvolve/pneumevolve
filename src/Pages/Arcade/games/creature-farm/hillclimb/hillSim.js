@@ -98,9 +98,21 @@ export const VEHICLES = {
   six: {
     name: "6-Wheeler", desc: "Six big tyres: grips like glue, steady as a rock, and still quick.", cost: 200,
     wheels: [{ x: -38, y: -8 }, { x: 0, y: -8 }, { x: 38, y: -8 }], bumpers: [{ x: -56, y: 2 }, { x: 56, y: 2 }, { x: -52, y: 20 }, { x: 52, y: 24 }], head: { x: 26, y: 38 }, wr: 13,
-    mass: 1.5, inertia: 2.8, engine: 1.25, vmax: 1.14, grip: 1.35, air: 0.7, right: 2400, spin: 2,
+    mass: 1.5, inertia: 2.8, engine: 1.2, vmax: 1.07, grip: 1.35, air: 0.7, right: 2400, spin: 2,
+  },
+  rally: {
+    name: "Rally Car", desc: "The fastest thing on wheels, low and fairly steady. Grip is so-so on slippery tracks.", cost: 200,
+    wheels: [{ x: -28, y: -8 }, { x: 28, y: -8 }], bumpers: [{ x: -44, y: 2 }, { x: 44, y: 2 }, { x: -38, y: 14 }, { x: 36, y: 16 }], head: { x: 2, y: 32 }, wr: 12,
+    mass: 1, inertia: 1.1, engine: 1.25, vmax: 1.32, grip: 1.05, air: 1, right: 350, spin: 0.4,
   },
 };
+// How tough the neighbours are, picked for each race. Hard pays more.
+export const DIFFS = {
+  easy:   { name: "Easy",   npc: 0.93, pay: 0.75, desc: "The neighbours take it slow." },
+  normal: { name: "Normal", npc: 1.03, pay: 1,    desc: "A fair race." },
+  hard:   { name: "Hard",   npc: 1.08, pay: 1.5,  desc: "The neighbours drive like the wind. Pays 1.5×." },
+};
+export const DIFF_IDS = Object.keys(DIFFS);
 export const VEHICLE_IDS = Object.keys(VEHICLES);
 export const hasVehicle = (world, v) => !!VEHICLES[v] && (!VEHICLES[v].cost || !!world?.hillCars?.[v]);
 
@@ -298,9 +310,10 @@ export const wheelCenters = (c, veh = "truck") => { const ws = (VEHICLES[veh] ||
 
 // ── Neighbours' racers: a steady pace that slows on climbs (same on both screens) ──
 const NPC_NAMES = ["Rusty", "Clover", "Turbo", "Maple", "Bolt", "Pip", "Biscuit", "Nova"];
-export function makeNpcs(seed, mapIdx) {
-  const r = mulberry(seed * 17 + 5), sp = Object.keys(SPECIES).filter(k => !SPECIES[k].locked);
-  return MAPS[mapIdx].npc.map(v => ({ npc: true, name: NPC_NAMES[Math.floor(r() * NPC_NAMES.length)], species: sp[Math.floor(r() * sp.length)], hue: Math.floor(r() * 360), v: v * (0.97 + r() * 0.06), ph: r() * 6, veh: r() < 0.5 ? "truck" : "quad" }));
+export function makeNpcs(seed, mapIdx, diff = "normal") {
+  const r = mulberry(seed * 17 + 5), sp = Object.keys(SPECIES).filter(k => !SPECIES[k].locked), k = (DIFFS[diff] || DIFFS.normal).npc;
+  const rides = ["truck", "quad", "rally", "six"];
+  return MAPS[mapIdx].npc.map(v => ({ npc: true, name: NPC_NAMES[Math.floor(r() * NPC_NAMES.length)], species: sp[Math.floor(r() * sp.length)], hue: Math.floor(r() * 360), v: v * k * (0.97 + r() * 0.06), ph: r() * 6, veh: rides[Math.floor(r() * rides.length)] }));
 }
 // distance after t seconds: starts a little slow, wobbles
 export const npcX = (n, t) => (t <= 0 ? 0 : n.v * (t - 1.2 * (1 - Math.exp(-t / 1.2))) + 40 * Math.sin(t * 0.21 + n.ph) - 40 * Math.sin(n.ph));
@@ -309,7 +322,7 @@ export function npcTime(n, len) { let lo = 0, hi = RACE_MAX * 3; for (let i = 0;
 // ── Race flow (host) ──────────────────────────────────────────────────────────
 export const PLACE_COINS = [90, 50, 30, 12];
 export function newHill(seed) {
-  return { v: 1, phase: "lobby", seed, map: 0, t: 0, players: [blank(), null], npcs: makeNpcs(seed, 0) };
+  return { v: 1, phase: "lobby", seed, map: 0, diff: "normal", t: 0, players: [blank(), null], npcs: makeNpcs(seed, 0) };
 }
 const blank = () => ({ cid: null, veh: "truck", round: 0, x: 0, y: 0, a: 0, done: false, time: null, crashes: 0, coins: 0, crashed: 0 });
 export function hillAct(st, slot, i, world) {
@@ -318,7 +331,8 @@ export function hillAct(st, slot, i, world) {
   if (!p) return false;
   if (i.k === "pick" && st.phase === "lobby") { if (st.players[1 - slot]?.cid === i.cid) return false; st.players[slot] = { ...p, cid: i.cid }; return true; }
   if (i.k === "veh" && st.phase === "lobby") { if (!hasVehicle(world, i.v)) return false; st.players[slot] = { ...p, veh: i.v }; return true; }
-  if (i.k === "map" && slot === 0 && st.phase === "lobby") { const mi = Number(i.map); if (!MAPS[mi] || !mapOpen(world, mi)) return false; st.map = mi; st.npcs = makeNpcs(st.seed, mi); return true; }
+  if (i.k === "map" && slot === 0 && st.phase === "lobby") { const mi = Number(i.map); if (!MAPS[mi] || !mapOpen(world, mi)) return false; st.map = mi; st.npcs = makeNpcs(st.seed, mi, st.diff); return true; }
+  if (i.k === "diff" && slot === 0 && st.phase === "lobby") { if (!DIFFS[i.d]) return false; st.diff = i.d; st.npcs = makeNpcs(st.seed, st.map, i.d); return true; }
   if (i.k === "start" && slot === 0 && st.phase === "lobby" && st.players.every(x => !x || x.cid)) { st.phase = "count"; st.t = 0; return true; }
   if (i.k === "quit" && slot === 0) { st.phase = "end"; st.result = { quit: true, entries: [] }; return true; }
   return false;
@@ -340,6 +354,6 @@ function finishHill(st, world) {
   });
   for (const n of st.npcs) entries.push({ npc: true, name: n.name, species: n.species, traits: { hue: n.hue, size: 1 }, time: npcTime(n, len) });
   entries.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || (b.x || 0) - (a.x || 0));
-  entries.forEach((e, i) => { e.place = i + 1; e.ribbon = ["gold", "silver", "bronze"][i] || "green"; if (!e.npc) { e.prize = Math.round(PLACE_COINS[Math.min(3, i)] * (MAPS[st.map].pay || 1)) + e.coins * MAPS[st.map].coinsPer; } });
-  st.result = { entries, map: st.map };
+  entries.forEach((e, i) => { e.place = i + 1; e.ribbon = ["gold", "silver", "bronze"][i] || "green"; if (!e.npc) { e.prize = Math.round(PLACE_COINS[Math.min(3, i)] * (MAPS[st.map].pay || 1) * (DIFFS[st.diff]?.pay || 1)) + e.coins * MAPS[st.map].coinsPer; } });
+  st.result = { entries, map: st.map, diff: st.diff || "normal" };
 }

@@ -14,7 +14,7 @@ import { canvasDpr } from "../perf";
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const ORD = ["", "1st", "2nd", "3rd", "4th", "5th"];
 
-export default function CritterRaces({ net, host, world, W, myId, partnerId, partnerHere, nameOf, onExit }) {
+export default function CritterRaces({ net, host, world, W, myId, partnerId, partnerHere, nameOf, onExit, onAgain }) {
   const worldRef = useRef(world); worldRef.current = world;
   const m = useMini({
     net, host, prefix: "cr", partnerHere, hz: 15,
@@ -90,7 +90,8 @@ export default function CritterRaces({ net, host, world, W, myId, partnerId, par
               </div>
             ))}
           </div>
-          <button onClick={onExit} style={bigBtn(true)}>Back to the farm</button>
+          {onAgain && <button data-again onClick={onAgain} style={bigBtn(true)}>Run again</button>}
+          <button onClick={onExit} style={btn(false, { padding: "12px 18px" })}>Back to the farm</button>
         </div>
       </Shell>
     );

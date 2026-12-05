@@ -40,7 +40,7 @@ import { canvasDpr } from "../perf";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-export default function WildsRun({ net, tripHost, world, W, myId, partnerId, partnerHere, nameOf, onExit, mode = "wilds" }) {
+export default function WildsRun({ net, tripHost, world, W, myId, partnerId, partnerHere, nameOf, onExit, onAgain, mode = "wilds" }) {
   const mySlot = tripHost ? 0 : 1;
   const stRef = useRef(null);                       // host: the real state · guest: latest snapshot
   const [, setTick] = useState(0);
@@ -211,7 +211,7 @@ export default function WildsRun({ net, tripHost, world, W, myId, partnerId, par
   }
   const pName = cap(nameOf(partnerId));
   if (st.phase === "lobby") return <Lobby st={st} world={world} W={W} myId={myId} partnerId={partnerId} mySlot={mySlot} tripHost={tripHost} partnerName={pName} partnerHere={partnerHere} intent={intent} onLeave={leave} />;
-  if (st.phase === "end") return <EndScreen st={st} onLeave={onExit} tripHost={tripHost} />;
+  if (st.phase === "end") return <EndScreen st={st} onLeave={onExit} onAgain={onAgain} tripHost={tripHost} />;
 
   return (
     <Shell onLeave={leave} title={(stRef.current?.mode || mode) === "defend" ? "Defend the Farm" : "The Wilds"} right={<LootChip st={st} />}>
@@ -607,7 +607,7 @@ function Section({ title, children }) {
 }
 
 // ── End ───────────────────────────────────────────────────────────────────────
-function EndScreen({ st, onLeave }) {
+function EndScreen({ st, onLeave, onAgain }) {
   const r = st.result;
   const defend = st.mode === "defend";
   const goods = Object.entries(r.goods || {}).filter(([, n]) => n > 0);
@@ -633,7 +633,10 @@ function EndScreen({ st, onLeave }) {
           })}
         </div>
         <div style={{ fontSize: 12, color: C.dim, maxWidth: 420 }}>Everything above has gone into your farm's storage (anything that doesn't fit is sold by the stall, or lost without one). The squad is home and will rest before getting back to work.</div>
-        <button onClick={onLeave} style={btn(true, { padding: "10px 20px", fontSize: 15 })}>Back to the farm</button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+          {onAgain && <button data-again onClick={onAgain} style={btn(true, { padding: "10px 20px", fontSize: 15 })}>Run again</button>}
+          <button onClick={onLeave} style={btn(!onAgain, { padding: "10px 20px", fontSize: 15 })}>Back to the farm</button>
+        </div>
       </div>
     </Shell>
   );

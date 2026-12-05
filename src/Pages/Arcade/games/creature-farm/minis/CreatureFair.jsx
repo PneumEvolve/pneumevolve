@@ -9,7 +9,7 @@ import { Shell, btn, bigBtn, Section, Pic, CreaturePick, Ribbon, P_COLORS } from
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-export default function CreatureFair({ net, host, world, W, myId, partnerId, partnerHere, nameOf, onExit }) {
+export default function CreatureFair({ net, host, world, W, myId, partnerId, partnerHere, nameOf, onExit, onAgain }) {
   const worldRef = useRef(world); worldRef.current = world;
   const m = useMini({
     net, host, prefix: "cf", partnerHere,
@@ -106,7 +106,8 @@ export default function CreatureFair({ net, host, world, W, myId, partnerId, par
         <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
           {entries.map(e => <EntryRow key={(e.cid || e.name) + e.place} e={e} you={e.slot === mySlot} pName={pName} small />)}
         </div>
-        <button onClick={onExit} style={bigBtn(true)}>Back to the farm</button>
+        {onAgain && <button data-again onClick={onAgain} style={bigBtn(true)}>Run again</button>}
+          <button onClick={onExit} style={btn(false, { padding: "12px 18px" })}>Back to the farm</button>
       </div>
     </Shell>
   );

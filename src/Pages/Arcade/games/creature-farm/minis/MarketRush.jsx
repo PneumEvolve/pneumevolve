@@ -20,7 +20,7 @@ const CSS = `
 @keyframes mrHuff { 0% { transform: none; opacity: 1 } 100% { transform: translateX(80px) rotate(10deg); opacity: 0 } }
 `;
 
-export default function MarketRush({ net, host, world, W, myId, partnerId, partnerHere, nameOf, onExit }) {
+export default function MarketRush({ net, host, world, W, myId, partnerId, partnerHere, nameOf, onExit, onAgain }) {
   const m = useMini({
     net, host, prefix: "mr", partnerHere,
     make: () => newMarket(world, Math.floor(Math.random() * 1e9)),
@@ -108,7 +108,8 @@ export default function MarketRush({ net, host, world, W, myId, partnerId, partn
           </div>
           {sold.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>{sold.map(([k, n]) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "4px 8px", borderRadius: 8, background: "rgba(255,255,255,0.06)", fontSize: 13 }}><ItemIcon kind={k} size={18} /> {n} {ITEMS[k].name.toLowerCase()}</span>)}</div>}
           <div style={{ fontSize: 12, color: C.dim }}>Sold items came out of storage; the coins are in the farm's purse.</div>
-          <button onClick={onExit} style={bigBtn(true)}>Back to the farm</button>
+          {onAgain && <button data-again onClick={onAgain} style={bigBtn(true)}>Run again</button>}
+          <button onClick={onExit} style={btn(false, { padding: "12px 18px" })}>Back to the farm</button>
         </div>
       </Shell>
     );

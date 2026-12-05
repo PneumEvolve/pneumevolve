@@ -27,7 +27,7 @@ import { movePool } from "./wilds/wildsSim";
 import { townBonus, cropHeadStart, townCost, townLevel, TOWN, lookChange, trainerCost, trainedToday, TRAINER_SECS, TRAIN_SKILLS, canTrainSkill, planTrainAll } from "./shop";
 import { QUESTS, CHAPTERS as QCHAPTERS, questById, questState, countQuests, rewardText } from "./quests";
 import { tickYard, settle as settleYard, yardOf, rivalFor, rivalName, whyNot as yardWhyNot, okForTeam, YARD_TEAM, CALL_SECS, SESSION_SECS, RIVALS, bestTeam } from "./yard/yard";
-import { chapterOf, findBattle, replayScale, replayPay } from "./story/story";
+import { chapterOf, findBattle, replayScale, replayPay, hasChapter } from "./story/story";
 import { SPECIES, CROPS, PERSONALITIES, NAMES } from "./species";
 import {
   ranchDefaults, ranchify, jobSkills, SKILL_NAMES, simulateRanch, CATCHUP_MAX, JOBS, canManage, nextUpgrade, troughCap, STORE_ITEMS,
@@ -942,7 +942,9 @@ function farmRules(w0, a) {
     case "story_at": {
       if (!by) return w;
       const ch = Math.max(1, Math.floor(Number(a.ch) || 1)), at = Math.max(0, Math.floor(Number(a.at) || 0));
+      if (!hasChapter(ch)) return w;
       const cur = w.story || { ch: 1, at: 0, cleared: {} };
+      if (ch > (cur.ch || 1) + 1 || (ch > (cur.ch || 1) && (cur.at || 0) < chapterOf(cur.ch || 1).steps.length)) return w;   // a new chapter opens only after the last one's done
       if (ch < (cur.ch || 1) || (ch === (cur.ch || 1) && at <= (cur.at || 0))) return w;
       const steps = chapterOf(ch).steps.length;
       return { ...w, story: { ...cur, ch, at: Math.min(at, steps) } };
@@ -1382,9 +1384,9 @@ function farmRules(w0, a) {
     }
     // Buy a Hill Climb vehicle for the farm's garage (both farmers can drive it).
     case "hill_buy": {
-      const cost = { six: 200 }[a.v];
-      if (!by || !cost || w.hillCars?.[a.v] || (w.coins || 0) < cost) return w;
-      return { ...w, coins: Math.round((w.coins - cost) * 100) / 100, hillCars: { ...(w.hillCars || {}), [a.v]: true }, log: addLog(w.log, a, "bought a 6-Wheeler for Hill Climb Rally!", "catch") };
+      const car = { six: [200, "6-Wheeler"], rally: [200, "Rally Car"] }[a.v];
+      if (!by || !car || w.hillCars?.[a.v] || (w.coins || 0) < car[0]) return w;
+      return { ...w, coins: Math.round((w.coins - car[0]) * 100) / 100, hillCars: { ...(w.hillCars || {}), [a.v]: true }, log: addLog(w.log, a, `bought a ${car[1]} for Hill Climb Rally!`, "catch") };
     }
 
     case "wilds_end": {

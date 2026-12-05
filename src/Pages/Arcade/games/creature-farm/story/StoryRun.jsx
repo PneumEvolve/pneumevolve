@@ -14,10 +14,10 @@ import { favPick, favsOf } from "../favorites";
 import { bestFighters } from "../expeditions/expeditionSim";
 import { drawCreature, drawFarmer } from "../drawFarm";
 import { drawGoop } from "../stampede/drawStampede";
-import { makeRoom, roomAct, roomTick, pickLimit, stepOf, canOrder, ACT_SECS, PICKS_SOLO, PICKS_COOP } from "./storyRoom";
+import { makeRoom, roomAct, roomTick, pickLimit, stepOf, canOrder, afterReplay, ACT_SECS, PICKS_SOLO, PICKS_COOP } from "./storyRoom";
 import { SMOVES, INTENT_TEXT, alive, unitById, loadoutOf, superReady } from "./storySim";
 import Loadout from "./Loadout";
-import { CAST, CHAPTERS, chapterOf, replayScale, replayPay } from "./story";
+import { CAST, CHAPTERS, chapterOf, replayScale, replayPay, storyPos, hasChapter } from "./story";
 import { canvasDpr } from "../perf";
 
 const TAU = Math.PI * 2;
@@ -50,17 +50,18 @@ export default function StoryRun({ net, host = true, world, W, myId, partnerId, 
     <Shell title={room.phase === "lobby" ? "The Story: Goop Happens" : title} onLeave={onExit} bg="#171320">
       {room.phase === "lobby" && <Lobby room={room} world={world} W={W} myId={myId} mySlot={mySlot} host={host} act={act} pName={pName} />}
       {room.phase === "scene" && <Scene room={room} world={world} act={act} host={host} />}
-      {(room.phase === "battle" || room.phase === "after") && <Battle room={room} world={world} mySlot={mySlot} host={host} act={act} partnerHere={partnerHere} pName={pName} />}
+      {(room.phase === "battle" || room.phase === "after") && <Battle room={room} world={world} mySlot={mySlot} host={host} act={act} partnerHere={partnerHere} pName={pName} onExit={onExit} />}
     </Shell>
   );
 }
 
 // ── Lobby ────────────────────────────────────────────────────────────────────
 function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
-  const prog = world.story || { ch: 1, at: 0, cleared: {} };
+  const prog = storyPos(world);                                      // (a finished chapter rolls on to the next)
   const ch = chapterOf(prog.ch || 1), done = (prog.at || 0) >= ch.steps.length;
   const battles = ch.steps.filter(s => s.battle).map(s => s.battle);
   const beaten = battles.filter(b => prog.cleared?.[b.id]);
+  const beatenAll = CHAPTERS.map(c => ({ c, list: c.steps.filter(s => s.battle && prog.cleared?.[s.battle.id]).map(s => s.battle) })).filter(g => g.list.length);
   const next = ch.steps.slice(prog.at || 0).find(s => s.battle)?.battle || null;   // the next battle in the chapter
   const me = room.players[mySlot] || { picks: [] }, other = room.players[1 - mySlot];
   const limit = pickLimit(room);
@@ -90,7 +91,7 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
             <ReadyBadge team={allPicks.map(id => world.creatures?.[id])} forFight={next.fight || 1} />
           </div>
         )}
-        {room.note === "chapter" && <div style={{ fontSize: 13, color: C.good, fontWeight: 800 }}>Chapter {ch.n} complete! Chapter {ch.n + 1} is coming soon.</div>}
+        {room.note === "chapter" && room.done && <div style={{ fontSize: 13, color: C.good, fontWeight: 800 }}>Chapter {room.done} complete! {hasChapter(room.done + 1) ? `Chapter ${room.done + 1} is open.` : "That's the end of the story... for now!"}</div>}
         {room.note === "team" && <div style={{ fontSize: 13, color: "#ffcf8a", fontWeight: 800 }}>Pick a team first.</div>}
         <div style={{ fontSize: 12, color: C.dim }}>
           How battles work: every creature already has a plan (over its head). Press <b style={{ color: C.text }}>Go</b>, or turn on <b style={{ color: C.text }}>Auto</b> and watch. Tap one of your creatures to change its plan or switch its moves' Auto on and off.
@@ -116,18 +117,23 @@ function Lobby({ room, world, W, myId, mySlot, host, act, pName }) {
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         {!done
           ? <button data-story-go disabled={!canGo} onClick={() => act({ k: "continue" })} style={bigBtn(canGo)}>{(prog.at || 0) === 0 ? `Start Chapter ${ch.n}` : `Continue Chapter ${ch.n}`}</button>
-          : <span style={{ fontSize: 14, fontWeight: 800, color: C.good }}>Chapter {ch.n} done. More chapters on the way!</span>}
+          : <span style={{ fontSize: 14, fontWeight: 800, color: C.good }}>You finished the whole story! You're Royal Duck Knights now. Replay any battle below.</span>}
         {!host && <span style={{ fontSize: 12, color: C.dim }}>{pName} starts it.</span>}
       </div>
-      {beaten.length > 0 && (
+      {beatenAll.length > 0 && (
         <Section title="Replay a battle">
           <div style={{ fontSize: 12, color: C.dim }}>Good for Fight practice. Replays keep up with your team: the goop get tougher as your team gets stronger, and pay half the coins and goods, more for tougher goop (no egg).</div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {beaten.map(b => { const sc = replayScale(allPicks.map(id => world.creatures?.[id]), b); return (
-              <button key={b.id} data-replay={b.id} disabled={!canGo} onClick={() => act({ k: "replay", bid: b.id })} style={btn(false, { fontSize: 12, textAlign: "left" })}>
-                {b.name}{sc > 1 && <span style={{ display: "block", fontSize: 10, fontWeight: 700, opacity: 0.8 }}>goop ×{sc} tougher · pays {Math.round(replayPay(sc) * 100)}%</span>}
-              </button>); })}
-          </div>
+          {beatenAll.map(({ c, list }) => (
+            <div key={c.n} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 900, color: "#c9a7ff", letterSpacing: "0.06em" }}>CHAPTER {c.n} · {c.title.toUpperCase()}</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {list.map(b => { const sc = replayScale(allPicks.map(id => world.creatures?.[id]), b); return (
+                  <button key={b.id} data-replay={b.id} disabled={!canGo} onClick={() => act({ k: "replay", bid: b.id })} style={btn(false, { fontSize: 12, textAlign: "left" })}>
+                    {b.name}{sc > 1 && <span style={{ display: "block", fontSize: 10, fontWeight: 700, opacity: 0.8 }}>goop ×{sc} tougher · pays {Math.round(replayPay(sc) * 100)}%</span>}
+                  </button>); })}
+              </div>
+            </div>
+          ))}
         </Section>
       )}
     </div>
@@ -162,6 +168,7 @@ function Scene({ room, act, host }) {
 }
 
 // Speaker pictures (drawn in code).
+const BOSS_LOOK = { lily: { body: "#3f9a5a", hat: "lily" }, snowgoop: { body: "#e4eefa", hat: "ice" }, count: { body: "#3a1a4a", hat: "cape" }, thunder: { body: "#47577f", hat: "storm" }, king: { hat: "king" } };
 function Portrait({ who, size = 100 }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -181,6 +188,7 @@ function Portrait({ who, size = 100 }) {
       if (who === "dot") { ctx.save(); ctx.translate(50, 94); ctx.scale(1.9, 1.9); drawFarmer(ctx, 0, 0, "#ffb36b", 1, t, false, null); ctx.restore(); }
       else if (who === "gooey") drawGoop(ctx, { kind: "mini", x: 50, y: 70, id: 3, scale: 2.6, body: "#9b6ad8" }, t);
       else if (who === "barnaby") drawGoop(ctx, { kind: "boss", x: 50, y: 82, id: 7, scale: 0.75 }, t);
+      else if (BOSS_LOOK[who]) drawGoop(ctx, { kind: "boss", x: 50, y: 84, id: 7, scale: 0.7, ...BOSS_LOOK[who] }, t);
       else if (who === "team") { drawCreature(ctx, 34, 72, "pebblet", { hue: 30, size: 1 }, { t, scale: 1.1 }); drawCreature(ctx, 68, 74, "puddlet", { hue: 200, size: 1 }, { t: t + 1, scale: 1.1 }); }
       ctx.restore();
     };
@@ -209,7 +217,7 @@ const posOf = (b, u) => {
 
 // opts (Skirmishes use this screen too): heading, tip, foeWord ("goop"), canOrder(u),
 // after (element shown when it's over), showGoTeam (label for waiting)
-export function Battle({ room, world, mySlot, host, act, partnerHere, pName, opts = {} }) {
+export function Battle({ room, world, mySlot, host, act, partnerHere, pName, opts = {}, onExit }) {
   const b = room.battle;
   const foeWord = opts.foeWord || "goop";
   const canvasRef = useRef(null);
@@ -229,6 +237,7 @@ export function Battle({ room, world, mySlot, host, act, partnerHere, pName, opt
     A.current.seen = sig;
   }
   const busy = A.current.q.length > 0 || !!A.current.cur;
+  const storyBg = !opts.heading;                  // Skirmishes fight at the barn; the Story fights where the chapter is
 
   useEffect(() => {
     let raf = 0, last = performance.now();
@@ -259,11 +268,11 @@ export function Battle({ room, world, mySlot, host, act, partnerHere, pName, opt
       for (const id in S.flash) S.flash[id] -= dt;
       for (const f of S.fx) f.age += dt;
       S.fx = S.fx.filter(f => f.age < f.life);
-      drawBattle(cv, bb, S, ms / 1000, { sel, mySlot, aim: !!aimMove });
+      drawBattle(cv, bb, S, ms / 1000, { sel, mySlot, aim: !!aimMove, ch: storyBg ? R.ch : 1 });
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [sel, mySlot, aimMove]);
+  }, [sel, mySlot, aimMove, storyBg]);
 
   if (!b) return null;
   const step = opts.heading ? { name: opts.heading, tip: opts.tip } : stepOf(room)?.battle;
@@ -314,7 +323,7 @@ export function Battle({ room, world, mySlot, host, act, partnerHere, pName, opt
             </button>
           </div>
         )}
-        {room.phase === "after" && (opts.after || <After room={room} step={step} act={act} host={host} pName={pName} />)}
+        {room.phase === "after" && (opts.after || <After room={room} world={world} step={step} act={act} host={host} pName={pName} onExit={onExit} />)}
         {room.phase === "battle" && selU && <MovePanel u={selU} b={b} canOrder={mine(selU)} planning={planning} aimMove={aimMove} choose={choose} act={act} foeWord={foeWord} close={() => { setSel(null); setAimMove(null); }} />}
       </div>
     </div>
@@ -371,10 +380,11 @@ function MovePanel({ u, b, canOrder: can, planning, aimMove, choose, act, close,
   );
 }
 
-function After({ room, step, act, host, pName }) {
+function After({ room, world, step, act, host, pName, onExit }) {
   const o = room.outcome || {};
   const R = step?.reward || {};
   const share = o.first ? 1 : replayPay(o.scale);
+  const nx = room.replay ? afterReplay(room, world) : null;            // replays: what "Next battle" leads to
   return (
     <div data-after style={afterBox(o.won)}>
       <div style={{ flex: 1, minWidth: 220 }}>
@@ -385,13 +395,22 @@ function After({ room, step, act, host, pName }) {
           : <>Your team still got some Fight practice. Try changing a plan or two: stun the goop that's winding up, heal before it gets bad, or bring a different team.</>}
       </div>
       </div>
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        {host
-          ? <>
-              <button data-after-next onClick={() => act({ k: "next" })} style={bigBtn(true)}>{o.won ? (room.replay ? "Back to the Story" : "Continue") : "Try again"}</button>
-              {!o.won && <button onClick={() => act({ k: "lobby" })} style={btn(false)}>Change team</button>}
-            </>
-          : <span style={{ fontSize: 12, color: C.dim }}>{pName} picks what's next.</span>}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        {!host && <span style={{ fontSize: 12, color: C.dim }}>{pName} picks what's next.</span>}
+        {host && room.replay && (
+          <>
+            <button data-replay-again onClick={() => act({ k: "again" })} style={btn(!o.won)}>{o.won ? "Replay this battle" : "Try again"}</button>
+            {nx && <button data-replay-next onClick={() => act({ k: "replayNext" })} style={bigBtn(true)}>{nx.story ? `Next: carry on the Story` : `Next battle: ${nx.name}`}</button>}
+            {!o.won && <button onClick={() => act({ k: "lobby" })} style={btn(false)}>Change team</button>}
+          </>
+        )}
+        {host && !room.replay && (
+          <>
+            <button data-after-next onClick={() => act({ k: "next" })} style={bigBtn(true)}>{o.won ? "Continue" : "Try again"}</button>
+            {!o.won && <button onClick={() => act({ k: "lobby" })} style={btn(false)}>Change team</button>}
+          </>
+        )}
+        {onExit && <button data-after-farm onClick={onExit} style={btn(false)}>Back to the farm</button>}
       </div>
     </div>
   );
@@ -401,25 +420,84 @@ function After({ room, step, act, host, pName }) {
 export const afterBox = (won) => ({ padding: "8px 12px", borderRadius: 14, background: won ? "rgba(126,224,129,0.1)" : "rgba(255,120,120,0.1)", border: `1px solid ${won ? "rgba(126,224,129,0.4)" : "rgba(255,120,120,0.4)"}`, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" });
 
 // ── drawing the battle ───────────────────────────────────────────────────────
-let bg = null;
-function background() {
-  if (bg || typeof document === "undefined") return bg;
+// Each chapter has its own place to fight in: the barn, the swamp, the mountain,
+// the woods, the sky and the castle. Painted once each, then copied.
+const BG = {};
+function background(ch = 1) {
+  const key = THEME[ch] ? ch : 1;
+  if (BG[key] || typeof document === "undefined") return BG[key] || null;
   const R = 2, cv = document.createElement("canvas"); cv.width = VW * R; cv.height = VH * R;
   const ctx = cv.getContext("2d"); ctx.scale(R, R);
-  const sky = ctx.createLinearGradient(0, 0, 0, VH); sky.addColorStop(0, "#7fc6e8"); sky.addColorStop(0.35, "#bfe6c9"); sky.addColorStop(0.36, "#78b85a"); sky.addColorStop(1, "#4f8e3e");
-  ctx.fillStyle = sky; ctx.fillRect(0, 0, VW, VH);
-  // the barn and a fence in the distance
-  ctx.fillStyle = "#b3443a"; ctx.fillRect(560, 40, 120, 80);
-  ctx.fillStyle = "#8e2f29"; ctx.beginPath(); ctx.moveTo(548, 44); ctx.lineTo(620, 6); ctx.lineTo(692, 44); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#f4ead8"; ctx.fillRect(600, 74, 40, 46); ctx.strokeStyle = "#f4ead8"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(600, 74); ctx.lineTo(640, 120); ctx.moveTo(640, 74); ctx.lineTo(600, 120); ctx.stroke();
-  ctx.fillStyle = "#a7774a"; for (let x = 0; x < 520; x += 26) { ctx.fillRect(x, 104, 5, 22); } ctx.fillRect(0, 110, 520, 4); ctx.fillRect(0, 119, 520, 3);
-  // grass tufts
-  let s = 99; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  ctx.strokeStyle = "rgba(40,90,30,0.6)"; ctx.lineWidth = 1.2;
-  for (let i = 0; i < 500; i++) { const x = r() * VW, y = 130 + r() * (VH - 130); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (r() - 0.5) * 3, y - 3 - r() * 4); ctx.stroke(); }
+  let s = 99 + key; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  THEME[key](ctx, r);
   ctx.fillStyle = "rgba(255,255,255,0.08)"; ctx.beginPath(); ctx.ellipse(VW / 2, VH - 40, 330, 50, 0, 0, TAU); ctx.fill();
-  bg = cv; return cv;
+  BG[key] = cv; return cv;
 }
+const skyGround = (ctx, top, mid, ground, deep, horizon = 0.36) => {
+  const g = ctx.createLinearGradient(0, 0, 0, VH); g.addColorStop(0, top); g.addColorStop(horizon - 0.01, mid); g.addColorStop(horizon, ground); g.addColorStop(1, deep);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
+};
+const tufts = (ctx, r, color, n = 500) => { ctx.strokeStyle = color; ctx.lineWidth = 1.2; for (let i = 0; i < n; i++) { const x = r() * VW, y = 130 + r() * (VH - 130); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (r() - 0.5) * 3, y - 3 - r() * 4); ctx.stroke(); } };
+const THEME = {
+  1(ctx, r) {                                           // Farmer Dot's barn
+    skyGround(ctx, "#7fc6e8", "#bfe6c9", "#78b85a", "#4f8e3e");
+    ctx.fillStyle = "#b3443a"; ctx.fillRect(560, 40, 120, 80);
+    ctx.fillStyle = "#8e2f29"; ctx.beginPath(); ctx.moveTo(548, 44); ctx.lineTo(620, 6); ctx.lineTo(692, 44); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#f4ead8"; ctx.fillRect(600, 74, 40, 46); ctx.strokeStyle = "#f4ead8"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(600, 74); ctx.lineTo(640, 120); ctx.moveTo(640, 74); ctx.lineTo(600, 120); ctx.stroke();
+    ctx.fillStyle = "#a7774a"; for (let x = 0; x < 520; x += 26) { ctx.fillRect(x, 104, 5, 22); } ctx.fillRect(0, 110, 520, 4); ctx.fillRect(0, 119, 520, 3);
+    tufts(ctx, r, "rgba(40,90,30,0.6)");
+  },
+  2(ctx, r) {                                           // the Soggy Swamp: murky water, reeds, Lady Lilypad's log palace
+    skyGround(ctx, "#8fb59a", "#c9dcb4", "#4a7a4e", "#2f5a3e");
+    ctx.fillStyle = "rgba(40,90,80,0.55)"; ctx.beginPath(); ctx.ellipse(380, 128, 400, 18, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#6b4a2e"; ctx.beginPath(); ctx.roundRect(540, 70, 150, 46, 20); ctx.fill();
+    ctx.fillStyle = "#4e3520"; for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(560 + i * 28, 92, 7, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = "#3f9a4a"; ctx.beginPath(); ctx.ellipse(615, 68, 52, 10, 0, 0.3, TAU - 0.3); ctx.lineTo(615, 68); ctx.fill();
+    ctx.fillStyle = "#ff9ad5"; ctx.beginPath(); ctx.arc(615, 58, 7, 0, TAU); ctx.fill();
+    for (let i = 0; i < 9; i++) { const x = 20 + i * 58 + r() * 20; ctx.fillStyle = "#3f9a4a"; ctx.beginPath(); ctx.ellipse(x, 128 + r() * 6, 14, 4, 0, 0.3, TAU - 0.3); ctx.lineTo(x, 130); ctx.fill(); }
+    ctx.strokeStyle = "#5a7a3a"; ctx.lineWidth = 2;
+    for (let i = 0; i < 26; i++) { const x = r() * VW, y = 110 + r() * 20; ctx.beginPath(); ctx.moveTo(x, y + 16); ctx.lineTo(x + (r() - 0.5) * 6, y - 8); ctx.stroke(); ctx.fillStyle = "#7a5230"; ctx.fillRect(x - 2 + (r() - 0.5) * 6, y - 14, 4, 9); }
+    tufts(ctx, r, "rgba(20,60,40,0.55)", 420);
+  },
+  3(ctx, r) {                                           // Frosty Mountain: snowy peaks and pines
+    skyGround(ctx, "#9cc6ec", "#e6f2ff", "#eef5ff", "#c9dcf0");
+    ctx.fillStyle = "#b9cde4"; ctx.beginPath(); ctx.moveTo(0, 122); for (const [x, y] of [[90, 40], [180, 100], [290, 20], [400, 104], [520, 34], [640, 96], [760, 50]]) ctx.lineTo(x, y); ctx.lineTo(VW, 122); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#fff"; for (const [x, y] of [[90, 40], [290, 20], [520, 34], [760, 50]]) { ctx.beginPath(); ctx.moveTo(x - 22, y + 24); ctx.lineTo(x, y); ctx.lineTo(x + 22, y + 24); ctx.lineTo(x + 8, y + 18); ctx.lineTo(x, y + 26); ctx.lineTo(x - 8, y + 18); ctx.closePath(); ctx.fill(); }
+    for (let i = 0; i < 12; i++) { const x = r() * VW, y = 112 + r() * 12, k = 0.6 + r() * 0.6; ctx.fillStyle = "#3a6a5a"; ctx.beginPath(); ctx.moveTo(x - 10 * k, y); ctx.lineTo(x, y - 30 * k); ctx.lineTo(x + 10 * k, y); ctx.closePath(); ctx.fill(); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(x - 4 * k, y - 18 * k); ctx.lineTo(x, y - 30 * k); ctx.lineTo(x + 4 * k, y - 18 * k); ctx.closePath(); ctx.fill(); }
+    ctx.fillStyle = "rgba(255,255,255,0.8)"; for (let i = 0; i < 60; i++) { ctx.beginPath(); ctx.arc(r() * VW, r() * VH, 1 + r() * 1.5, 0, TAU); ctx.fill(); }
+    tufts(ctx, r, "rgba(150,180,215,0.5)", 300);
+  },
+  4(ctx, r) {                                           // the Whispering Woods: a big moon, dark trees, the Count's castle
+    skyGround(ctx, "#1c1236", "#3d2a5c", "#2e3a2a", "#1c2418");
+    ctx.fillStyle = "#fff3c4"; ctx.beginPath(); ctx.arc(120, 50, 28, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#1a1028";
+    ctx.fillRect(560, 44, 110, 78); for (const x of [550, 610, 660]) { ctx.fillRect(x, 20, 22, 100); ctx.beginPath(); ctx.moveTo(x - 4, 22); ctx.lineTo(x + 11, 0); ctx.lineTo(x + 26, 22); ctx.closePath(); ctx.fill(); }
+    ctx.fillStyle = "#ffe066"; for (const [x, y] of [[575, 70], [630, 60], [668, 40], [600, 92]]) ctx.fillRect(x, y, 6, 8);
+    for (let i = 0; i < 14; i++) { const x = r() * VW, h = 60 + r() * 50; if (x > 530 && x < 700) continue; ctx.fillStyle = "#12091f"; ctx.fillRect(x - 4, 124 - h, 8, h); ctx.beginPath(); ctx.arc(x, 124 - h, 18 + r() * 10, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = "rgba(200,255,180,0.7)"; for (let i = 0; i < 24; i++) { ctx.beginPath(); ctx.arc(r() * VW, 130 + r() * (VH - 140), 1.4, 0, TAU); ctx.fill(); }   // fireflies
+    tufts(ctx, r, "rgba(10,20,10,0.6)", 420);
+  },
+  5(ctx, r) {                                           // Thunder Peaks: up in the clouds, floating islands
+    skyGround(ctx, "#6a8ccf", "#c9d9f5", "#f1f5ff", "#cfdcf2");
+    for (const [x, y, w] of [[90, 60, 70], [330, 34, 90], [600, 70, 80]]) {
+      ctx.fillStyle = "#8a6a4a"; ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x + w / 2, y); ctx.lineTo(x + 8, y + 34); ctx.lineTo(x - 8, y + 30); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#6fbf4a"; ctx.fillRect(x - w / 2, y - 5, w, 7);
+    }
+    ctx.fillStyle = "#fff"; for (let i = 0; i < 9; i++) { const x = r() * VW, y = 100 + r() * 24; for (const [dx, dy, rr] of [[0, 0, 18], [18, -6, 22], [38, 0, 16]]) { ctx.beginPath(); ctx.arc(x + dx, y + dy, rr, 0, TAU); ctx.fill(); } }
+    ctx.strokeStyle = "#fff36a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(480, 6); ctx.lineTo(470, 30); ctx.lineTo(482, 30); ctx.lineTo(468, 60); ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.7)"; for (let i = 0; i < 40; i++) { ctx.beginPath(); ctx.arc(r() * VW, 140 + r() * (VH - 150), 6 + r() * 10, 0, TAU); ctx.fill(); }
+  },
+  6(ctx, r) {                                           // the Goop King's Castle: stone floor, purple walls and banners
+    skyGround(ctx, "#5a2a7a", "#9a5ab8", "#8a8496", "#5e5a68");
+    ctx.fillStyle = "#4a1f66"; ctx.fillRect(0, 40, VW, 84);
+    for (let x = 0; x < VW; x += 40) ctx.fillRect(x, 26, 24, 16);                                        // battlements
+    ctx.strokeStyle = "rgba(0,0,0,0.2)"; ctx.lineWidth = 1; for (let y = 52; y < 124; y += 14) for (let x = (y / 14) % 2 ? 0 : 20; x < VW; x += 40) ctx.strokeRect(x, y, 40, 14);
+    for (const x of [90, 250, 510, 670]) { ctx.fillStyle = "#ffd65a"; ctx.fillRect(x - 2, 44, 4, 8); ctx.fillStyle = "#c2263a"; ctx.beginPath(); ctx.moveTo(x - 16, 52); ctx.lineTo(x + 16, 52); ctx.lineTo(x + 16, 100); ctx.lineTo(x, 90); ctx.lineTo(x - 16, 100); ctx.closePath(); ctx.fill(); ctx.fillStyle = "#ffd65a"; ctx.beginPath(); ctx.arc(x, 68, 6, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = "#2a0f3a"; ctx.beginPath(); ctx.moveTo(350, 124); ctx.lineTo(350, 70); ctx.arc(380, 70, 30, Math.PI, 0); ctx.lineTo(410, 124); ctx.closePath(); ctx.fill();   // the throne room door
+    ctx.strokeStyle = "rgba(0,0,0,0.15)"; for (let y = 140; y < VH; y += 26) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(VW, y); ctx.stroke(); }
+    ctx.fillStyle = "rgba(194,38,58,0.55)"; ctx.fillRect(330, 124, 100, VH - 124);                       // a red carpet to the throne
+  },
+};
 function chip(ctx, x, y, text, fg, bgc) {
   ctx.font = "800 11px ui-rounded, system-ui, sans-serif";
   const w = ctx.measureText(text).width + 12;
@@ -427,11 +505,12 @@ function chip(ctx, x, y, text, fg, bgc) {
   ctx.fillStyle = fg; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, x, y + 0.5);
 }
 function drawBattle(cv, b, S, t, ui) {
+  // (ui.ch: which chapter's place to fight in)
   const dpr = canvasDpr(2), w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext("2d");
   ctx.setTransform(cv.width / VW, 0, 0, cv.height / VH, 0, 0);
-  const B = background(); if (B) ctx.drawImage(B, 0, 0, VW, VH);
+  const B = background(ui.ch || 1); if (B) ctx.drawImage(B, 0, 0, VW, VH);
   // knocked-out units fade away (S.gone counts 1 → 0), then stay gone
   const units = [...b.foes, ...b.me].filter(u => { const g = S.gone[u.id]; if (g == null) return true; if (g <= 0) return false; S.gone[u.id] = g - 0.03; return true; });
   units.sort((a, c) => posOf(b, a).y - posOf(b, c).y);
@@ -450,7 +529,7 @@ function drawBattle(cv, b, S, t, ui) {
       if (!u.look) {                                                  // a creature on the other team (Skirmishes)
         if (u.st.shield > 0) { ctx.fillStyle = "rgba(159,216,255,0.25)"; ctx.beginPath(); ctx.arc(p.x + lx, p.y - 18, 34, 0, TAU); ctx.fill(); }
         drawCreature(ctx, p.x + lx, p.y, u.species, u.traits, { t, face: -1, scale: 1.35 });
-      } else drawGoop(ctx, { kind: u.look, x: p.x + lx, y: p.y, id: Number(u.id.slice(1)) || 1, body: u.body, scale: (u.scale || 1) * (u.boss ? 1.25 : GOOP_SIZE) }, t);
+      } else drawGoop(ctx, { kind: u.look, x: p.x + lx, y: p.y, id: Number(u.id.slice(1)) || 1, body: u.body, hat: u.hat, scale: (u.scale || 1) * (u.boss ? 1.25 : GOOP_SIZE) }, t);
       if (u.st.stun > 0) { ctx.fillStyle = "#ffe066"; for (let k = 0; k < 3; k++) { const a = t * 4 + k * TAU / 3; ctx.beginPath(); ctx.arc(p.x + Math.cos(a) * 16, p.y - (u.boss ? 110 : 44) + Math.sin(a) * 4, 3, 0, TAU); ctx.fill(); } }
     }
     if ((S.flash[u.id] || 0) > 0) { ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.beginPath(); ctx.arc(p.x + lx, p.y - 18, u.boss ? 60 : 26, 0, TAU); ctx.fill(); }
@@ -461,6 +540,7 @@ function drawBattle(cv, b, S, t, ui) {
     ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.beginPath(); ctx.roundRect(p.x - bw / 2, top, bw, 7, 3); ctx.fill();
     ctx.fillStyle = u.side === "me" ? "#7fdc8a" : "#ff6a7a"; ctx.beginPath(); ctx.roundRect(p.x - bw / 2, top, Math.max(0, bw * shown / u.maxHp), 7, 3); ctx.fill();
     ctx.font = "800 10px ui-rounded, system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.textBaseline = "alphabetic";
+    ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.strokeText(`${u.name} ${Math.round(shown)}`, p.x, top - 4);   // (readable on snow and clouds too)
     ctx.fillText(`${u.name} ${Math.round(shown)}`, p.x, top - 4);
     if (u.sup && !u.sup.used) {                                         // the super's charge (gold and glowing when it's ready)
       const full = u.sup.charge >= 100;
@@ -473,7 +553,7 @@ function drawBattle(cv, b, S, t, ui) {
       ctx.font = "800 9px ui-rounded, system-ui, sans-serif"; ctx.textAlign = "left";
       const shown = tags.slice(0, 3), ws = shown.map(k => ctx.measureText(STATUS[k][0]).width), total = ws.reduce((a, c) => a + c, 0) + 6 * Math.max(0, shown.length - 1);
       let x = p.x - total / 2;
-      shown.forEach((k, i) => { ctx.fillStyle = STATUS[k][1]; ctx.fillText(STATUS[k][0], x, p.y + 22); x += ws[i] + 6; });
+      shown.forEach((k, i) => { ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.strokeText(STATUS[k][0], x, p.y + 22); ctx.fillStyle = STATUS[k][1]; ctx.fillText(STATUS[k][0], x, p.y + 22); x += ws[i] + 6; });
       ctx.textAlign = "center";
     }
     // plan / intent

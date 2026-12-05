@@ -23,7 +23,7 @@ const picOf = (m) => ({ species: m.kind || m.species, traits: m.traits && m.trai
 const freshAnim = () => ({ pos: {}, flash: {}, fading: {}, fx: [], seen: 0, busy: false });
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-export default function Gauntlet({ net, host = true, world, W, myId, partnerId, partnerHere = false, nameOf = (x) => x, onExit }) {
+export default function Gauntlet({ net, host = true, world, W, myId, partnerId, partnerHere = false, nameOf = (x) => x, onExit, onAgain }) {
   const worldRef = useRef(world); worldRef.current = world;
   const partnerRef = useRef(partnerHere); partnerRef.current = partnerHere;
   const undoRef = useRef([]);                           // host only: states before each move this turn
@@ -293,7 +293,8 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
             {egg && <span style={{ color: RARITY_INFO[egg]?.color || "#fff" }}>a {RARITY_INFO[egg]?.name.toLowerCase()} egg!</span>}
           </div>
           <div style={{ fontSize: 12, color: C.dim }}>Everyone's home with some Fight practice{run?.team.some(x => x.down) ? "; the ones who went down are worn out and need a rest" : ""}.{egg ? " The egg is waiting for a Hatchery." : ""}</div>
-          <button onClick={onExit} style={bigBtn(true)}>Back to the farm</button>
+          {onAgain && <button data-again onClick={onAgain} style={bigBtn(true)}>Run again</button>}
+          <button onClick={onExit} style={btn(false, { padding: "12px 18px" })}>Back to the farm</button>
         </div>
       </Shell>
     );

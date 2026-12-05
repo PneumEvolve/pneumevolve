@@ -110,10 +110,31 @@ export const FOE_KINDS = {
   bulb:      { name: "Goop Bulb",    hp: 52,  dmg: 0,  look: "splitter",pattern: ["heal"], heal: 0.22 },
   embergoop: { name: "Ember Goop",   hp: 70,  dmg: 11, look: "goop",    pattern: ["bonk", "bonk", "slam"], body: "#c8562a", weak: ["puddlet", "snowpuff"] },
   barnaby:   { name: "Big Barnaby",  hp: 400, dmg: 14, look: "boss",    pattern: ["bonk", "slam", "charge", "smash"], smash: 2.9, armor: 2, split: 2, boss: true, scale: 0.55 },
+  // Chapter 2: the Soggy Swamp
+  swampgoop: { name: "Swamp Goop",   hp: 66,  dmg: 10, look: "goop",    pattern: ["bonk"], body: "#2f8a7a", weak: ["zapling"] },
+  mudspitter:{ name: "Mud Spitter",  hp: 52,  dmg: 14, look: "spitter", pattern: ["spit", "bonk"], body: "#7a5230", weak: ["mossling"] },
+  lilypad:   { name: "Lady Lilypad", hp: 480, dmg: 14, look: "boss",    pattern: ["bonk", "heal", "slam", "charge", "smash"], heal: 0.1, smash: 2.8, armor: 2, split: 2, boss: true, scale: 0.55, body: "#3f9a5a", hat: "lily" },
+  // Chapter 3: Frosty Mountain
+  frostgoop: { name: "Frost Goop",   hp: 72,  dmg: 11, look: "goop",    pattern: ["bonk", "bonk", "slam"], body: "#7fb8e0", weak: ["emberpup"] },
+  icebrute:  { name: "Ice Brute",    hp: 185, dmg: 11, look: "big",     pattern: ["bonk", "charge", "smash"], smash: 3.2, armor: 3, body: "#5a8ab8", weak: ["emberpup"] },
+  snowgoop:  { name: "The Abominable Snowgoop", hp: 520, dmg: 15, look: "boss", pattern: ["slam", "bonk", "charge", "smash"], smash: 3, armor: 3, split: 2, boss: true, scale: 0.58, body: "#e4eefa", hat: "ice" },
+  // Chapter 4: the Whispering Woods
+  shadowgoop:{ name: "Shadow Goop",  hp: 70,  dmg: 12, look: "goop",    pattern: ["bonk", "spit"], body: "#2e1d40", weak: ["glowmoth"] },
+  batgoop:   { name: "Bat Goop",     hp: 32,  dmg: 8,  look: "mini",    pattern: ["bonk"], body: "#4a2a5a", weak: ["fluffwing"] },
+  goopula:   { name: "Count Goopula", hp: 540, dmg: 15, look: "boss",   pattern: ["bonk", "heal", "slam", "charge", "smash"], heal: 0.1, smash: 2.9, armor: 2, split: 3, boss: true, scale: 0.55, body: "#3a1a4a", hat: "cape" },
+  // Chapter 5: Thunder Peaks
+  stormgoop: { name: "Storm Goop",   hp: 74,  dmg: 12, look: "goop",    pattern: ["bonk", "slam"], body: "#5a6a8a", weak: ["pebblet"] },
+  cloudspitter:{ name: "Cloud Spitter", hp: 56, dmg: 15, look: "spitter", pattern: ["spit", "spit", "bonk"], body: "#a9b6cc", weak: ["fluffwing"] },
+  thunder:   { name: "Thunderbelly", hp: 560, dmg: 16, look: "boss",    pattern: ["slam", "bonk", "slam", "charge", "smash"], smash: 3, armor: 2, split: 2, boss: true, scale: 0.6, body: "#47577f", hat: "storm" },
+  // Chapter 6: the Goop King's Castle
+  guard:     { name: "Royal Guard",  hp: 200, dmg: 12, look: "big",     pattern: ["bonk", "charge", "smash"], smash: 3, armor: 3, body: "#6a2a8a" },
+  archer:    { name: "Royal Archer", hp: 58,  dmg: 15, look: "spitter", pattern: ["spit", "bonk"], body: "#8a3aa0" },
+  royalbulb: { name: "Royal Bulb",   hp: 70,  dmg: 0,  look: "splitter",pattern: ["heal"], heal: 0.25, body: "#c99a2e" },
+  goopking:  { name: "The Goop King", hp: 620, dmg: 17, look: "boss",   pattern: ["bonk", "slam", "heal", "charge", "smash"], heal: 0.08, smash: 3, armor: 3, split: 3, boss: true, scale: 0.64, hat: "king" },
 };
 export function foeUnit(kind, i, mult = 1) {
   const K = FOE_KINDS[kind], hp = Math.round(K.hp * mult * TUNE.foeHp);
-  return { id: `g${i}`, side: "foe", kind, name: K.name, look: K.look, body: K.body, scale: K.scale, boss: !!K.boss,
+  return { id: `g${i}`, side: "foe", kind, name: K.name, look: K.look, body: K.body, hat: K.hat, scale: K.scale, boss: !!K.boss,
     hp, maxHp: hp, dmg: Math.round(K.dmg * (1 + (mult - 1) * 0.7) * TUNE.foeDmg), armor: K.armor || 0, weak: K.weak || [],
     step: 0, st: {}, intent: null, down: false, split: K.split || 0 };
 }

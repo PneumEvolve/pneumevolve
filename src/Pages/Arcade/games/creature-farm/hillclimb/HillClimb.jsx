@@ -5,7 +5,7 @@ import { useMini } from "../minis/useMini";
 import { Shell, btn, bigBtn, Section, Pic, CreaturePick, Ribbon, P_COLORS } from "../minis/MiniShell";
 import {
   MAPS, makeTerrain, makeCoins, newCart, stepCart, cartStats, newHill, hillAct, hillTick, npcX, DT, COUNTDOWN, RACE_MAX, CART_TRAIT,
-  cartStats as rankCart, VEHICLES, VEHICLE_IDS, hasVehicle, mapOpen, PLACE_COINS,
+  cartStats as rankCart, VEHICLES, VEHICLE_IDS, hasVehicle, mapOpen, PLACE_COINS, DIFFS, DIFF_IDS,
 } from "./hillSim";
 import { drawHill, drawProgress, makeCamera, moveCamera, drawCart } from "./drawHill";
 import { canvasDpr } from "../perf";
@@ -13,7 +13,7 @@ import { canvasDpr } from "../perf";
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const ORD = ["", "1st", "2nd", "3rd", "4th", "5th"];
 
-export default function HillClimb({ net, host, world, W, myId, partnerId, partnerHere, nameOf, onExit }) {
+export default function HillClimb({ net, host, world, W, myId, partnerId, partnerHere, nameOf, onExit, onAgain }) {
   const worldRef = useRef(world); worldRef.current = world;
   const m = useMini({
     net, host, prefix: "hc", partnerHere, hz: 15,
@@ -64,8 +64,16 @@ export default function HillClimb({ net, host, world, W, myId, partnerId, partne
               })}
             </div>
             <div style={{ fontSize: 13, color: C.dim }}>{M.desc} {!host ? `(${pName} picks the track)` : ""}</div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12, fontWeight: 800, color: C.dim }}>Neighbours:</span>
+              {DIFF_IDS.map(d => (
+                <button key={d} data-diff={d} disabled={!host} onClick={() => act({ k: "diff", d })} title={DIFFS[d].desc}
+                  style={btn((st.diff || "normal") === d, { padding: "5px 12px", fontSize: 12, opacity: host || (st.diff || "normal") === d ? 1 : 0.5 })}>{DIFFS[d].name}</button>
+              ))}
+              <span style={{ fontSize: 11, color: C.dim }}>{DIFFS[st.diff || "normal"].desc}</span>
+            </div>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", fontSize: 12, color: C.dim, alignItems: "center" }}>Racing against: {st.npcs.map((n, i) => <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 800, color: C.text }}><Pic c={n} size={28} />{n.name}</span>)}</div>
-            <div style={{ fontSize: 11, color: C.dim }}>1st place: {Math.round(PLACE_COINS[0] * (M.pay || 1))} coins, plus {M.coinsPer} for every coin you grab on the way.</div>
+            <div style={{ fontSize: 11, color: C.dim }}>1st place: {Math.round(PLACE_COINS[0] * (M.pay || 1) * (DIFFS[st.diff || "normal"].pay))} coins, plus {M.coinsPer} for every coin you grab on the way.</div>
           </Section>
           {st.players[1] && <div style={{ fontSize: 13, color: other?.cid ? C.good : C.dim }}>{pName} {other?.cid ? "is in the cart and ready" : "is picking a driver…"}. Race each other!</div>}
         </div>
@@ -102,7 +110,8 @@ export default function HillClimb({ net, host, world, W, myId, partnerId, partne
               </div>
             ))}
           </div>
-          <button onClick={onExit} style={bigBtn(true)}>Back to the farm</button>
+          {onAgain && <button data-again onClick={onAgain} style={bigBtn(true)}>Run again</button>}
+          <button onClick={onExit} style={btn(false, { padding: "12px 18px" })}>Back to the farm</button>
         </div>
       </Shell>
     );
@@ -176,7 +185,7 @@ function Drive({ st, mySlot, me, myC, world, update, leave, pName }) {
   );
   const recent = (k) => c.fx.some(f => f.k === k && t - f.at < 1.2);
   return (
-    <Shell title={`Hill Climb Rally · ${MAPS[st.map].name} · ${VEHICLES[me?.veh]?.name || "Pickup Truck"}`} onLeave={leave} bg="#12202a"
+    <Shell title={`Hill Climb Rally · ${MAPS[st.map].name} (${DIFFS[st.diff || "normal"].name}) · ${VEHICLES[me?.veh]?.name || "Pickup Truck"}`} onLeave={leave} bg="#12202a"
       right={<span style={{ display: "flex", gap: 12, fontWeight: 900 }}>
         <span style={{ color: "#ffd65a" }}>{c.coins} coins</span>
         <span style={{ color: c.crashes ? "#ff9aa8" : C.dim }}>{c.crashes} crash{c.crashes === 1 ? "" : "es"}</span>
@@ -213,7 +222,7 @@ function Big({ text, color, sub, small }) {
 
 // ── Lobby pieces ──────────────────────────────────────────────────────────────
 // how each ride compares (out of 5), for the cards
-const RIDE_BARS = { truck: { Speed: 3, "Won't flip": 5, Grip: 3 }, quad: { Speed: 5, "Won't flip": 2, Grip: 3 }, six: { Speed: 4, "Won't flip": 5, Grip: 5 } };
+const RIDE_BARS = { truck: { Speed: 3, "Won't flip": 5, Grip: 3 }, quad: { Speed: 5, "Won't flip": 2, Grip: 3 }, six: { Speed: 4, "Won't flip": 5, Grip: 5 }, rally: { Speed: 5, "Won't flip": 3, Grip: 3 } };
 function VehicleCard({ v, world, W, picked, onPick, color, c }) {
   const V = VEHICLES[v], own = hasVehicle(world, v), afford = (world.coins || 0) >= (V.cost || 0);
   return (

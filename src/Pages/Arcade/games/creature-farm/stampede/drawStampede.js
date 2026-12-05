@@ -99,6 +99,8 @@ export function drawGoop(ctx, b, t) {
     ctx.fillStyle = b.flash ? "#ffffff" : "#d9773f";
     ctx.beginPath(); ctx.roundRect(-4, -31, 8, 9, 2); ctx.fill();
     ctx.fillStyle = "#3a1608"; ctx.beginPath(); ctx.ellipse(0, -31, 3, 1.4, 0, 0, TAU); ctx.fill();
+  } else if (b.kind === "boss" && b.hat) {             // Story bosses wear their own hats
+    drawBossHat(ctx, b.hat, t, b.id || 1);
   } else if (b.kind === "boss") {                       // gold crown
     ctx.fillStyle = "#ffd65a";
     ctx.beginPath(); ctx.moveTo(-10, -22); ctx.lineTo(-11, -33); ctx.lineTo(-5, -27); ctx.lineTo(0, -35); ctx.lineTo(5, -27); ctx.lineTo(11, -33); ctx.lineTo(10, -22); ctx.closePath(); ctx.fill();
@@ -116,6 +118,33 @@ export function drawGoop(ctx, b, t) {
     const w = 26 * Math.max(0.8, s);
     ctx.fillStyle = "rgba(0,0,0,0.5)"; ctx.fillRect(b.x - w / 2, b.y - 32 * s - 6, w, 4);
     ctx.fillStyle = "#ff5d73"; ctx.fillRect(b.x - w / 2, b.y - 32 * s - 6, w * b.hpFrac, 4);
+  }
+}
+
+// Hats for the Story's bosses, in goop units (the top of a goop is y = -24).
+function drawBossHat(ctx, hat, t, id) {
+  if (hat === "lily") {                                 // a lily pad with a pink flower
+    ctx.fillStyle = "#3f9a4a"; ctx.beginPath(); ctx.ellipse(0, -24, 14, 4, 0, 0.25, TAU - 0.25); ctx.lineTo(0, -24); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#ff9ad5"; for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; ctx.beginPath(); ctx.ellipse(Math.cos(a) * 3, -29 + Math.sin(a) * 1.5, 3, 1.6, a, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = "#ffe066"; ctx.beginPath(); ctx.arc(0, -29.5, 1.6, 0, TAU); ctx.fill();
+  } else if (hat === "ice") {                           // a crown of icicles
+    ctx.fillStyle = "#cfeaff"; ctx.strokeStyle = "#8ec4ee"; ctx.lineWidth = 0.8;
+    for (const [x, h] of [[-9, 8], [-4.5, 12], [0, 15], [4.5, 12], [9, 8]]) { ctx.beginPath(); ctx.moveTo(x - 3, -22); ctx.lineTo(x, -22 - h); ctx.lineTo(x + 3, -22); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  } else if (hat === "cape") {                          // bat wings and a tall collar
+    const flap = Math.sin(t * 6 + id) * 3;
+    ctx.fillStyle = "#2a0f36";
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * 12, -14); ctx.quadraticCurveTo(sx * 24, -28 - flap, sx * 30, -16 - flap); ctx.quadraticCurveTo(sx * 25, -14, sx * 24, -8); ctx.quadraticCurveTo(sx * 20, -10, sx * 14, -6); ctx.closePath(); ctx.fill(); }
+    ctx.fillStyle = "#c2263a"; ctx.beginPath(); ctx.moveTo(-11, -18); ctx.lineTo(-14, -30); ctx.lineTo(0, -22); ctx.lineTo(14, -30); ctx.lineTo(11, -18); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.moveTo(-4, -6); ctx.lineTo(-2.5, -2); ctx.lineTo(-1, -6); ctx.moveTo(1, -6); ctx.lineTo(2.5, -2); ctx.lineTo(4, -6); ctx.fill();   // fangs
+  } else if (hat === "storm") {                         // a little storm cloud with a flickering bolt
+    ctx.fillStyle = "#6b7790"; for (const [x, y, r] of [[-7, -30, 6], [0, -33, 7], [7, -30, 6], [0, -27, 6]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+    if (Math.sin(t * 9 + id) > 0) { ctx.fillStyle = "#fff36a"; ctx.beginPath(); ctx.moveTo(1, -26); ctx.lineTo(-3, -18); ctx.lineTo(0, -18); ctx.lineTo(-2, -11); ctx.lineTo(4, -20); ctx.lineTo(1, -20); ctx.closePath(); ctx.fill(); }
+  } else if (hat === "king") {                          // the big royal crown, with jewels
+    ctx.fillStyle = "#ffd65a";
+    ctx.beginPath(); ctx.moveTo(-13, -21); ctx.lineTo(-14, -36); ctx.lineTo(-7, -29); ctx.lineTo(0, -40); ctx.lineTo(7, -29); ctx.lineTo(14, -36); ctx.lineTo(13, -21); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e0a82e"; ctx.fillRect(-13, -24, 26, 3);
+    for (const [x, c] of [[-7, "#6fd3ff"], [0, "#ff5d73"], [7, "#8ee69a"]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, -27, 1.8, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = "#fff"; for (const x of [-14, 0, 14]) { ctx.beginPath(); ctx.arc(x, x ? -36 : -40, 1.5, 0, TAU); ctx.fill(); }
   }
 }
 
