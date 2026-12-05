@@ -65,6 +65,7 @@ import { yardScene, drawYardTop, yardHeadline } from "./yard/drawYard";
 import LevelUp from "./LevelUp";
 import QuestBook, { QuestPill } from "./QuestBook";
 import { LEVELS, LEVEL_ORDER, CREW_MAX } from "./stampede/stampedeSim";
+import { canvasDpr, frameGate, isTouch as touchFirst } from "./perf";
 
 // Critter Stampede levels unlock in order (shared by both players on this farm).
 const levelUnlocked = (world, id) => id === "easy" || !!world?.runsBeaten?.[LEVEL_ORDER[LEVEL_ORDER.indexOf(id) - 1]];
@@ -448,9 +449,10 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     let raf = 0, last = performance.now(), lastSend = 0, lastTargetKey = "", lastDraw = 0;
+    const gate = frameGate(touchFirst ? 30 : 60);        // tablets: the farm is calm, 30 a second keeps them cool
 
     function resize() {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = canvasDpr(2);
       canvas.width  = Math.round(canvas.clientWidth  * dpr);
       canvas.height = Math.round(canvas.clientHeight * dpr);
     }
@@ -461,6 +463,7 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
 
     function frame(nowMs) {
       raf = requestAnimationFrame(frame);
+      if (!gate(nowMs)) return;
       const dt = Math.min(0.05, (nowMs - last) / 1000);
       last = nowMs;
       const L = live.current, world = L.world;
@@ -1338,7 +1341,7 @@ function Portrait({ species, traits, size = 64 }) {
   const ref = useRef(null);
   useEffect(() => {
     const cv = ref.current;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = canvasDpr(2);
     cv.width = size * dpr; cv.height = size * dpr;
     const ctx = cv.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

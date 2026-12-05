@@ -3,6 +3,7 @@ import { drawCreature } from "../drawFarm";
 import { drawGoop } from "../stampede/drawStampede";
 import { SPECIES } from "../species";
 import { W, H, DIRS, GOOP, attackTarget, goops } from "./gauntletSim";
+import { canvasDpr } from "../perf";
 
 const TAU = Math.PI * 2;
 export const P_COL = "#ffd65a";
@@ -18,7 +19,7 @@ export const tileAt = (L, px, py) => ({ x: Math.floor((px - L.ox) / L.T), y: Mat
 // view: { st, pos (shown positions by id), sel, reachable, targets, preview, hover, t, fx, mode }
 export function drawBoard(cv, view) {
   if (!cv) return null;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = canvasDpr(2);
   const cw = cv.clientWidth, ch = cv.clientHeight;
   if (!cw || !ch) return null;
   if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }

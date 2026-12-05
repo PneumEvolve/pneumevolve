@@ -36,6 +36,7 @@ import {
   newTrip, applyIntent, stepTrip, snapshot, eligible, pickLimit, guardsFor, GUARD_MAX, reachable, nodeById, canControl, retreat, movesFor,
 } from "./wildsSim";
 import { drawFight, drawBossBar, SLOT_COLORS } from "./drawWilds";
+import { canvasDpr } from "../perf";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
@@ -242,7 +243,7 @@ function fitArena(w, h) {
 }
 function drawCanvas(cv, st, t, ui) {
   if (!cv) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = canvasDpr(2);
   const w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext("2d");

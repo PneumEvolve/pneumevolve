@@ -19,6 +19,7 @@ import { drawGoop } from "../stampede/drawStampede";
 import { fightPower } from "../expeditions/expeditionSim";
 import { deckSlots, fillDeck, squadPool, speciesCounts, speciesName, SQUAD_SPECIES } from "./squads";
 import { TERRAIN, newBattle, stepBattle, deploy, squadCost, teamFight, cardBeats, goopBeats, LEVELS, ENERGY_MAX, DROP_MAX, FIELD, MATCH, OVERTIME, DOUBLE_AT, GOOP_CARDS, SPECIES_CARD } from "./battleSim";
+import { canvasDpr } from "../perf";
 
 const fit = (w, h) => { const scale = Math.min(w / FIELD.W, h / FIELD.H); return { scale, ox: (w - FIELD.W * scale) / 2, oy: (h - FIELD.H * scale) / 2 }; };
 const GOOP_LOOK = { swarm: "mini", gang: "goop", spit: "spitter", brute: "big", bulb: "bulb", rush: "goop" };
@@ -53,7 +54,7 @@ export function GoopPic({ card, size = 30 }) {
   const ref = useRef(null);
   useEffect(() => {
     const cv = ref.current; if (!cv) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = canvasDpr(2);
     cv.width = size * dpr; cv.height = size * dpr;
     const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, size, size);
     const look = GOOP_LOOK[card] || "goop", s = size / (look === "big" ? 70 : 46);
@@ -447,7 +448,7 @@ function tower(ctx, bd, t) {
 }
 function draw(cv, st, t, aim) {
   if (!cv) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
+  const dpr = canvasDpr(2), w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext("2d");
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#14261a"; ctx.fillRect(0, 0, cv.width, cv.height);

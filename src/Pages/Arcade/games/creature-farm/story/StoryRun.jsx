@@ -18,6 +18,7 @@ import { makeRoom, roomAct, roomTick, pickLimit, stepOf, canOrder, ACT_SECS, PIC
 import { SMOVES, INTENT_TEXT, alive, unitById, loadoutOf, superReady } from "./storySim";
 import Loadout from "./Loadout";
 import { CAST, CHAPTERS, chapterOf, replayScale, replayPay } from "./story";
+import { canvasDpr } from "../perf";
 
 const TAU = Math.PI * 2;
 const VW = 760, VH = 330;                      // battle canvas, in its own units
@@ -426,7 +427,7 @@ function chip(ctx, x, y, text, fg, bgc) {
   ctx.fillStyle = fg; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, x, y + 0.5);
 }
 function drawBattle(cv, b, S, t, ui) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
+  const dpr = canvasDpr(2), w = cv.clientWidth, h = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext("2d");
   ctx.setTransform(cv.width / VW, 0, 0, cv.height / VH, 0, 0);

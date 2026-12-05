@@ -15,6 +15,7 @@ import { ARENA, ABILITIES, stepTrip, cast } from "../wilds/wildsSim";
 import { drawFight, drawBossBar } from "../wilds/drawWilds";
 import { ZONES, buildFight, fightResult, haulTrip, fightType } from "./expeditionSim";
 import { LootRow, haulerText } from "./ExpeditionsTab";
+import { canvasDpr } from "../perf";
 
 const SELF_CAST = 4;          // seconds an ability sits ready before it fires by itself
 
@@ -24,7 +25,7 @@ function fitArena(w, h) {
 }
 function paint(cv, view, t) {
   if (!cv) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = canvasDpr(2);
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }

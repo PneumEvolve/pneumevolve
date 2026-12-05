@@ -1,3 +1,4 @@
+import { canvasDpr, frameGate } from "../perf";
 // src/Pages/Arcade/games/creature-farm/stampede/StampedeRun.jsx
 //
 // Critter Stampede — a run you start from the signpost on the farm.
@@ -205,10 +206,11 @@ export default function StampedeRun({ net, runHost, level = "easy", species, hue
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     let raf = 0, last = performance.now(), lastSend = 0, lastSnap = 0, lastHud = 0, acc = 0;
+    const gate = frameGate(60);                       // a 120Hz tablet would otherwise draw twice as often
     if (window.__ARCADE_DEBUG__) window.__ARCADE_DEBUG__.stampede = { me: meRef, run: runRef, view: viewRef, lasso: lassoRef };
 
     function resize() {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = canvasDpr(2);
       canvas.width = Math.round(canvas.clientWidth * dpr);
       canvas.height = Math.round(canvas.clientHeight * dpr);
     }
@@ -217,6 +219,7 @@ export default function StampedeRun({ net, runHost, level = "easy", species, hue
 
     function frame(now) {
       raf = requestAnimationFrame(frame);
+      if (!gate(now)) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const L = live.current, me = meRef.current, tSec = now / 1000;

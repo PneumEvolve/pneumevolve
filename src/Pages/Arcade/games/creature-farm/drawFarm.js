@@ -358,21 +358,40 @@ export function liveStamp(ctx, key, x, y, w, h, t, fps, draw) {
 }
 
 // ── The still layer: everything on the farm that never moves (the scenery,
-// the hutches, the empty plot boxes), drawn as one picture at screen size and
-// only redrawn when something in it changes. Copied 1:1, it's the cheapest thing
-// a frame can draw.
+// the hutches, the empty plot boxes), drawn once at screen size and only redrawn
+// when something in it changes. It's cut into 1024px tiles, made only when they
+// first come on screen: one giant picture of a big farm is bigger than a tablet's
+// graphics chip can hold, and the browser falls back to slow (hot) copying.
+const STILL_TILE = 1024;
 let still = null;
-function stillLayer(ctx, key, WW, WH, draw) {
-  const m = ctx.getTransform(), z = Math.hypot(m.a, m.b) || 1;
-  const W = Math.min(12000, Math.ceil(WW * z)), H = Math.min(12000, Math.ceil(WH * z));
-  const id = `${key}|${W}x${H}`;
+function stillLayer(ctx, key, WW, WH, draw, view) {
+  const m = ctx.getTransform();
+  const z = Math.max(0.25, Math.min(4, Math.ceil((Math.hypot(m.a, m.b) || 1) * 8) / 8));
+  const id = `${key}|${z}`;
   if (!still || still.id !== id) {
-    const cv = newCanvas(W, H), c2 = cv.getContext("2d");
-    c2.setTransform(W / WW, 0, 0, H / WH, 0, 0);
-    draw(c2);
-    still = { id, cv: freeze(cv) };
+    if (still) for (const img of still.tiles.values()) img?.close?.();
+    still = { id, tiles: new Map() };
   }
-  ctx.drawImage(still.cv, 0, 0, WW, WH);
+  const tw = STILL_TILE / z, pad = 2 / z;          // tile size in farm units; a hair of overlap hides seams
+  const v = view || { x0: 0, y0: 0, x1: WW, y1: WH };
+  const tx0 = Math.max(0, Math.floor(v.x0 / tw)), tx1 = Math.min(Math.ceil(WW / tw) - 1, Math.floor(v.x1 / tw));
+  const ty0 = Math.max(0, Math.floor(v.y0 / tw)), ty1 = Math.min(Math.ceil(WH / tw) - 1, Math.floor(v.y1 / tw));
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+    const wx = tx * tw, wy = ty * tw;
+    const w = Math.min(tw + pad, WW - wx), h = Math.min(tw + pad, WH - wy);
+    if (w <= 0 || h <= 0) continue;
+    const tk = tx + "," + ty;
+    let img = still.tiles.get(tk);
+    if (!img) {
+      const cv = newCanvas(Math.max(1, Math.ceil(w * z)), Math.max(1, Math.ceil(h * z))), c2 = cv.getContext("2d");
+      c2.setTransform(z, 0, 0, z, -wx * z, -wy * z);
+      c2.beginPath(); c2.rect(wx, wy, w, h); c2.clip();
+      draw(c2);
+      img = freeze(cv);
+      still.tiles.set(tk, img);
+    }
+    ctx.drawImage(img, wx, wy, w, h);
+  }
 }
 const BOX = { l: -42, r: 42, t: -66, b: 10 };            // creature units around the feet
 const BODY_H = { round: 14, blob: 12, long: 11, tall: 18 };
@@ -508,7 +527,7 @@ export function drawMap(ctx, world, now, t, view = null) {
     drawHutches(c2, world, 0);
     for (let i = 0; i < world.plots.length; i++) drawPlotBox(c2, plotRect(i), world.plots[i]);
     for (const p of spots) drawPatch(c2, p);                // empty spots you can walk up to and buy
-  });
+  }, view);
   drawHutchForSale(ctx, world, t);
 
   // buildings: each redrawn ~12 times a second (their smoke and lights still move)

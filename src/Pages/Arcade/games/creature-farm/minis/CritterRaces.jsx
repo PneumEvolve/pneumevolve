@@ -9,6 +9,7 @@ import {
   runnerStats as rankRunner,
 } from "./raceSim";
 import { Shell, btn, bigBtn, Section, Pic, CreaturePick, Ribbon, P_COLORS } from "./MiniShell";
+import { canvasDpr } from "../perf";
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const ORD = ["", "1st", "2nd", "3rd", "4th", "5th"];
@@ -171,7 +172,7 @@ function RaceView({ st, mySlot, me, myC, world, update, leave, pName }) {
 // ── Drawing ───────────────────────────────────────────────────────────────────
 function draw(cv, st, mySlot, r, track, t, myC, world) {
   if (!cv) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = canvasDpr(2);
   const W = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const ctx = cv.getContext("2d");

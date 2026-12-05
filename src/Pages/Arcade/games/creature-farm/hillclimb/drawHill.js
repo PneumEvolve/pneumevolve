@@ -2,6 +2,7 @@
 import { drawCreature } from "../drawFarm";
 import { MAPS, groundY, slopeAt, wheelCenters, WHEEL_R, cartParts, npcX } from "./hillSim";
 import { mulberry } from "../minis/rng";
+import { canvasDpr } from "../perf";
 
 const TAU = Math.PI * 2;
 
@@ -32,7 +33,7 @@ export function drawHill(cv, view) {
   if (!cv) return;
   const { T, cam, me, meStats, myC, others, npcs, coins, t, phase, color } = view;
   const M = MAPS[T.map];
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = canvasDpr(2);
   const W = cv.clientWidth, H = cv.clientHeight;
   if (!W || !H) return;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
@@ -163,7 +164,7 @@ function drawCart(ctx, c, species, traits, color, SX, SY, z, t, alpha = 1, label
 // Little race map strip across the top: everyone's place on the track.
 export function drawProgress(cv, T, items) {
   if (!cv) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+  const dpr = canvasDpr(2), W = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.beginPath(); ctx.roundRect(8, H / 2 - 4, W - 16, 8, 4); ctx.fill();
