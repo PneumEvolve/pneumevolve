@@ -23,7 +23,7 @@ import { useArcadeEvent } from "../../net/useArcadeRoom";
 import { useArcadeSave } from "../../net/useArcadeSave";
 import { C } from "../../ui";
 import { sfx, unlockSfx, isMuted, setMuted } from "../walk-3d/sfx";
-import { CREATURES, CREATURE_IDS, LEVELS, KNIGHT, CLEAR_XP, TRANSFORM_SECS, levelOf, unlockedCreatures } from "./ccData";
+import { CREATURES, CREATURE_IDS, LEVELS, KNIGHT, CLEAR_XP, TRANSFORM_SECS, levelOf, unlockedCreatures, knightHp } from "./ccData";
 import { newPlayer, newGame, stepPlayer, stepWorld, resolveHit, shoot, transform, applyKnock, boundsFor, VIEW_W, VIEW_H, DT } from "./ccSim";
 import { drawScene, drawCreatureCard, drawCreatureForm, drawKnight, P_COLORS, P_NAMES } from "./drawCrashers";
 import { canvasDpr, frameGate } from "../creature-farm/perf";
@@ -73,17 +73,40 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
   const runRef = useRef({ xp: 0, before: 0 });
   const partnerPickRef = useRef(null);
   partnerPickRef.current = partnerPick;
+  const runNo = useRef(0);
   const xpNow = useRef(save.xp || 0);                      // (counts up straight away, before the save catches up)
   if ((save.xp || 0) > xpNow.current) xpNow.current = save.xp || 0;
 
   // ── menu picks ────────────────────────────────────────────────────────────
   const myPick = { color: save.color ?? mySlot, creature: myCreature, lvl: me.lvl };
-  const sendPick = useCallback(() => { if (!live.current.solo) live.current.net.send("csel", { color: live.current.save.color ?? live.current.mySlot, creature: live.current.myCreature, lvl: live.current.lvl }); }, []);
-  useEffect(() => { sendPick(); }, [save.color, myCreature, me.lvl, solo, sendPick]);
+  // My picks go to the other device. A phone can take a few seconds longer to load the
+  // game, so a single message could arrive before it's listening: keep sending every
+  // couple of seconds (it's tiny). "menu" says whether I'm still on the menu.
+  const sendPick = useCallback(() => {
+    const L = live.current;
+    if (!L.solo) L.net.send("csel", { color: L.save.color ?? L.mySlot, creature: L.myCreature, lvl: L.lvl, menu: L.screen === "menu" ? 1 : 0 });
+  }, []);
+  useEffect(() => { sendPick(); }, [save.color, myCreature, me.lvl, solo, screen, sendPick]);
+  useEffect(() => {
+    if (solo) return;
+    const id = setInterval(sendPick, 2000);
+    return () => clearInterval(id);
+  }, [solo, sendPick]);
   useArcadeEvent(net, "csel", (m) => {
     setPartnerPick(m);
     const st = stRef.current, L = live.current;
-    if (st && L.host) { const p = st.players[1 - L.mySlot]; if (p) { p.creature = m.creature; p.color = m.color; } }
+    if (!st || !L.host || L.solo) return;
+    const gi = 1 - L.mySlot;
+    let p = st.players[gi];
+    if (!p) {                                             // they joined after the level started: add their knight
+      const host = st.players[L.mySlot];
+      p = newPlayer(gi, { lvl: m.lvl, color: m.color, creature: m.creature, x: (host?.x ?? 150) - 40 });
+      st.players[gi] = p;
+    }
+    if (p.gone) { p.gone = false; p.down = false; p.hp = Math.max(p.hp, Math.round(p.maxHp * 0.5)); }
+    p.creature = m.creature; p.color = m.color;
+    if (p.lvl !== m.lvl && st.t < 5) { p.lvl = m.lvl; p.maxHp = knightHp(m.lvl); p.hp = p.maxHp; }   // (a pick that arrived just after the start)
+    if (m.menu && st.phase === "play") L.net.send("cstart", { level: st.level, picks: st.players.map(q => q && { lvl: q.lvl, color: q.color, creature: q.creature }), x: p.x, run: runNo.current });
   });
   useArcadeEvent(net, "hello", () => sendPick());
   useArcadeEvent(net, "hello_back", () => sendPick());
@@ -105,11 +128,20 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
   const startLevel = useCallback((lv) => {
     const L = live.current;
     const mine = { color: L.save.color ?? L.mySlot, creature: L.myCreature, lvl: L.lvl };
-    const picks = L.solo || !partnerPickRef.current ? [mine] : L.mySlot === 0 ? [mine, partnerPickRef.current] : [partnerPickRef.current, mine];
-    if (!L.solo && partnerPickRef.current) L.net.send("cstart", { level: lv, picks });
+    const theirs = partnerPickRef.current || { color: (mine.color + 1) % 4, creature: "wolf", lvl: 1 };   // (their real pick follows)
+    const picks = L.solo ? [mine] : L.mySlot === 0 ? [mine, theirs] : [theirs, mine];
+    runNo.current = Date.now();                          // each start has its own number (so a repeat message isn't a restart)
+    if (!L.solo) L.net.send("cstart", { level: lv, picks, run: runNo.current });
     begin(lv, picks);
   }, [begin]);
-  useArcadeEvent(net, "cstart", (m) => { if (!live.current.host) begin(m.level, m.picks); });
+  useArcadeEvent(net, "cstart", (m) => {
+    const L = live.current;
+    if (L.host) return;
+    if (L.screen === "play" && stRef.current && runNo.current === m.run) return;   // (already in this one)
+    runNo.current = m.run;
+    begin(m.level, m.picks);
+    if (m.x != null && stRef.current?.players[L.mySlot]) stRef.current.players[L.mySlot].x = m.x;
+  });
   const backToMenu = useCallback((tell) => {
     if (tell && !live.current.solo) live.current.net.send("cmenu", {});
     stRef.current = null; setScreen("menu"); setMenuOpen(false);
