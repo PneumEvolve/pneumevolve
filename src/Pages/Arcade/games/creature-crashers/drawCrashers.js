@@ -278,6 +278,12 @@ export function drawEnemy(ctx, e, sx, sy, t) {
     if (e.dot.k === "burn") for (let k = 0; k < 3; k++) { const fl = 12 + Math.sin(t * 14 + k * 2 + e.id) * 4; poly(ctx, [sx - 12 + k * 8, top + 10, sx - 8 + k * 8, top + 10 - fl, sx - 4 + k * 8, top + 10], ["#ff7a2a", "#ffb02a", "#ffe066"][k]); }
     else for (let k = 0; k < 3; k++) { const ph = (t * 1.2 + k / 3 + e.id * 0.1) % 1; ell(ctx, sx - 10 + k * 10, top + 6 - ph * 26, 3 + k, 3 + k, "rgba(120,220,90,0.75)", "#2f6a2a", 1); }
   }
+  // a tiny health bar over a hurt enemy (the boss has the big one at the top of the screen)
+  if (!D.boss && e.s !== "dead" && e.hp < e.maxHp) {
+    const w = D.big ? 46 : 34, by = sy - (D.big ? 118 : 92) - (e.s === "down" ? -40 : 0);
+    rr(ctx, sx - w / 2 - 1, by - 1, w + 2, 7, 3, INK);
+    rr(ctx, sx - w / 2, by, Math.max(2, w * e.hp / e.maxHp), 5, 2.5, e.hp / e.maxHp > 0.35 ? "#7fdc8a" : "#ff5d73");
+  }
   // the warning: a "!" over anyone about to hit you
   if (wind && Math.floor(t * 10) % 2 === 0) {
     const top = sy - 92 * sc;
@@ -360,7 +366,7 @@ function king(ctx, e, wind, t) {
 }
 
 // ── The creatures (side view, facing right; feet at 0,0) ─────────────────────
-// Each wears a little scarf in its knight's colour so you know whose it is.
+// Each wears its player's hat, in their colour, so you know whose it is.
 export function drawCreatureForm(ctx, id, p, sx, sy, t, color, size = 1) {
   ctx.save();
   ctx.translate(sx, sy);
@@ -371,13 +377,48 @@ export function drawCreatureForm(ctx, id, p, sx, sy, t, color, size = 1) {
   const run = p.moving || (A && (A.def.move || A.def.steer)) ? p.walk * 7 + t * (A ? 18 : 0) : 0;
   const leg = (i) => (p.moving || (A && A.def.move) ? Math.sin(run + i * Math.PI) * 7 : 0);
   const drawers = { wolf, bear, lion, croc, hippo, rhino, raven, shark };
+  wearing = { hat: p.hat || "cap", color };
   (drawers[id] || wolf)(ctx, { atk, k, leg, t, act: A, color, p, run });
   ctx.restore();
 }
 function legs4(ctx, xs, top, len, w, col, leg) {
   xs.forEach((x, i) => rr(ctx, x - w / 2 + leg(i % 2), top, w, len, w / 2, col, INK, 2.5));
 }
-function scarf(ctx, x, y, color) { rr(ctx, x - 7, y - 4, 14, 8, 3, color, INK, 1.5); }
+// ── Hats: each player picks one, in their colour, so you know whose creature is whose ──
+export const HATS = { cap: "Baseball cap", top: "Top hat", party: "Party hat", bandit: "Bandit mask" };
+export const HAT_IDS = Object.keys(HATS);
+let wearing = { hat: "cap", color: "#e2453c" };
+// on a creature's head: (hx, hy) the top of the head, (ex, ey) the eye (for the bandit mask)
+function wear(ctx, hx, hy, ex, ey, s = 1) {
+  if (wearing.hat === "bandit") drawBandit(ctx, ex, ey, wearing.color, s);
+  else drawHat(ctx, wearing.hat, hx, hy, wearing.color, s);
+}
+export function drawHat(ctx, kind, x, y, color, s = 1) {
+  if (kind === "top") {
+    ell(ctx, x, y, 14 * s, 3.5 * s, "#25212e", INK, 1.8);
+    rr(ctx, x - 8 * s, y - 20 * s, 16 * s, 20 * s, 2 * s, "#25212e", INK, 1.8);
+    ctx.fillStyle = color; ctx.fillRect(x - 8 * s, y - 7 * s, 16 * s, 5 * s);
+    ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.fillRect(x - 5 * s, y - 18 * s, 2.5 * s, 9 * s);
+  } else if (kind === "party") {
+    poly(ctx, [x - 9 * s, y, x + 9 * s, y, x + 2 * s, y - 24 * s], color, INK, 1.8);
+    ctx.save(); ctx.beginPath(); ctx.moveTo(x - 9 * s, y); ctx.lineTo(x + 9 * s, y); ctx.lineTo(x + 2 * s, y - 24 * s); ctx.closePath(); ctx.clip();
+    ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 2.5 * s;
+    for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(x - 12 * s, y - 2 * s - k * 7 * s); ctx.lineTo(x + 12 * s, y - 8 * s - k * 7 * s); ctx.stroke(); }
+    ctx.restore();
+    ell(ctx, x + 2 * s, y - 25 * s, 3.5 * s, 3.5 * s, "#fff", INK, 1.2);
+  } else {                                                // baseball cap, peak to the front
+    ctx.beginPath(); ctx.arc(x, y, 10 * s, Math.PI, 0); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.8; ctx.stroke();
+    ell(ctx, x + 12 * s, y - 0.5 * s, 9 * s, 2.6 * s, shade(color, -40), INK, 1.5);
+    ell(ctx, x, y - 10 * s, 2 * s, 1.5 * s, shade(color, -40));
+    ctx.fillStyle = "rgba(255,255,255,0.8)"; ctx.fillRect(x - 2 * s, y - 6 * s, 4 * s, 3 * s);
+  }
+}
+function drawBandit(ctx, ex, ey, color, s = 1) {
+  rr(ctx, ex - 16 * s, ey - 4 * s, 28 * s, 8 * s, 3 * s, color, INK, 1.5);   // the band across the eyes
+  ctx.fillStyle = color; ctx.strokeStyle = INK; ctx.lineWidth = 1.5;        // its tails flapping behind
+  for (const dy of [-1, 3]) { ctx.beginPath(); ctx.moveTo(ex - 15 * s, ey + dy * s); ctx.quadraticCurveTo(ex - 22 * s, ey + (dy - 2) * s, ex - 28 * s, ey + (dy + 3) * s); ctx.lineTo(ex - 26 * s, ey + (dy + 5) * s); ctx.quadraticCurveTo(ex - 21 * s, ey + (dy + 1) * s, ex - 15 * s, ey + (dy + 3) * s); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  ell(ctx, ex, ey, 3 * s, 2.4 * s, "#fff", INK, 1); ell(ctx, ex + 0.8 * s, ey, 1.4 * s, 1.4 * s, INK);   // the eye peeking through
+}
 function eye(ctx, x, y, r = 3.4) { ell(ctx, x, y, r, r, "#fff", INK, 1.5); ell(ctx, x + 1, y, r * 0.55, r * 0.55, INK); }
 function wolf(ctx, { atk, leg, t, color }) {
   const c = "#8d96a3", d = "#6c7480";
@@ -391,9 +432,8 @@ function wolf(ctx, { atk, leg, t, color }) {
   ctx.save(); ctx.rotate(atk * 0.3); poly(ctx, [12, -6, 34, 0, 30, 6, 12, 6], c, INK, 2); ctx.restore();
   if (atk > 0.3) poly(ctx, [12, 6, 30, 8 + atk * 8, 14, 12], "#c2263a", INK, 1.5);
   ell(ctx, 34, -1, 3.5, 3, INK);
-  eye(ctx, 8, -8);
+  eye(ctx, 8, -8); wear(ctx, 5, -16, 8, -8);
   ctx.restore();
-  scarf(ctx, 22, -36, color);
 }
 function bear(ctx, { atk, leg, color, act }) {
   const c = "#7a5236", d = "#5e3e28";
@@ -407,11 +447,10 @@ function bear(ctx, { atk, leg, color, act }) {
   ell(ctx, 18, 4, 11, 8 + roar * 6, "#c9a07a", INK, 2);
   if (roar > 0.2) ell(ctx, 22, 8, 5, 4 + roar * 5, "#5a1a1a");
   ell(ctx, 27, 0, 3.5, 3, INK);
-  eye(ctx, 10, -6);
+  eye(ctx, 10, -6); wear(ctx, 4, -19, 10, -6, 1.1);
   ctx.restore();
   // swiping paw
   if (act && act.slot === "light") { ctx.save(); ctx.translate(30, -40); ctx.rotate(-1.4 + atk * 2.2); ell(ctx, 22, 0, 16, 9, c, INK); for (let k = -1; k <= 1; k++) poly(ctx, [36, k * 5 - 2, 44, k * 5, 36, k * 5 + 2], "#f2ead8"); ctx.restore(); }
-  scarf(ctx, 28, -52, color);
 }
 function lion(ctx, { atk, leg, t, color, act }) {
   const c = "#e0a83e", d = "#c08a2a";
@@ -424,10 +463,9 @@ function lion(ctx, { atk, leg, t, color, act }) {
   ell(ctx, 4, 0, 17, 16, c, INK);
   ell(ctx, 16, 6, 10, 7 + atk * 4, "#f0c878", INK, 2);
   ell(ctx, 24, 2, 3.5, 3, INK);
-  eye(ctx, 9, -4);
+  eye(ctx, 9, -4); wear(ctx, 4, -23, 9, -4);
   ctx.restore();
   if (act && act.slot !== "special" && atk > 0.2) { ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 3; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(46, -42 + k * 8, 16, -1, 0.4); ctx.stroke(); } }
-  scarf(ctx, 20, -40, color);
 }
 function croc(ctx, { atk, leg, t, color, act }) {
   const c = "#4f8a3a", d = "#3a6a2a";
@@ -444,10 +482,9 @@ function croc(ctx, { atk, leg, t, color, act }) {
   const open = act && act.slot === "light" ? atk : roll ? 0.4 : 0;
   ctx.save(); ctx.rotate(-open * 0.45); rr(ctx, 0, -10, 56, 11, 5, c, INK, 2); for (let k = 6; k < 54; k += 7) poly(ctx, [k, 1, k + 3, 5, k + 6, 1], "#fff"); ctx.restore();
   ctx.save(); ctx.rotate(open * 0.25); rr(ctx, 0, 0, 52, 8, 4, "#9ac27a", INK, 2); ctx.restore();
-  ell(ctx, 6, -14, 6, 5, c, INK, 2); eye(ctx, 7, -15, 3);
+  ell(ctx, 6, -14, 6, 5, c, INK, 2); eye(ctx, 7, -15, 3); wear(ctx, 7, -19, 7, -15, 0.75);
   ctx.restore();
   ctx.restore();
-  scarf(ctx, 18, -26, color);
 }
 function hippo(ctx, { atk, leg, color, act }) {
   const c = "#8e7aa0", d = "#6e5a80";
@@ -461,9 +498,8 @@ function hippo(ctx, { atk, leg, color, act }) {
   ctx.save(); ctx.rotate(-chomp * 0.6); rr(ctx, 4, -10, 30, 18, 9, c, INK, 2.5); ell(ctx, 28, -6, 2.5, 2, INK); ell(ctx, 22, -6, 2.5, 2, INK); ctx.restore();
   if (chomp > 0.15) { ctx.save(); ctx.rotate(chomp * 0.2); rr(ctx, 4, 6, 28, 12, 6, "#c86a8a", INK, 2); poly(ctx, [10, 6, 13, 13, 16, 6], "#fff"); poly(ctx, [24, 6, 27, 13, 30, 6], "#fff"); ctx.restore(); }
   else rr(ctx, 4, 6, 28, 8, 4, c, INK, 2);
-  eye(ctx, 6, -14);
+  eye(ctx, 6, -14); wear(ctx, 3, -23, 6, -14, 1.1);
   ctx.restore();
-  scarf(ctx, 26, -50, color);
 }
 function rhino(ctx, { atk, leg, color, act }) {
   const c = "#4a4d55", d = "#383a40";
@@ -477,10 +513,9 @@ function rhino(ctx, { atk, leg, color, act }) {
   rr(ctx, 10, -2, 22, 16, 8, c, INK, 2.5);
   poly(ctx, [24, -4, 40, -26, 32, -2], "#e8e0cc", INK, 2);           // big horn
   poly(ctx, [14, -10, 22, -22, 22, -8], "#e8e0cc", INK, 1.5);        // little horn
-  eye(ctx, 6, -4, 3);
+  eye(ctx, 6, -4, 3); wear(ctx, 1, -16, 6, -4);
   ctx.restore();
   if (charging) { ctx.fillStyle = "rgba(200,180,150,0.6)"; for (let k = 0; k < 4; k++) ell(ctx, -50 - k * 16, -6 - (k % 2) * 6, 10 - k, 7 - k * 0.8, "rgba(200,180,150,0.55)"); }
-  scarf(ctx, 26, -46, color);
 }
 function raven(ctx, { atk, t, color, act }) {
   const c = "#2a2840", d = "#1a1830";
@@ -493,12 +528,11 @@ function raven(ctx, { atk, t, color, act }) {
   ctx.save(); ctx.translate(24 + atk * 12, -12 + atk * 10);
   ell(ctx, 0, 0, 13, 12, c, INK);
   poly(ctx, [10, -4, 32, 2, 10, 6], "#e8b83a", INK, 2);
-  eye(ctx, 4, -3, 3);
+  eye(ctx, 4, -3, 3); wear(ctx, 0, -11, 4, -3, 0.85);
   ctx.restore();
   // near wing
   ctx.save(); ctx.translate(-2, -4); ctx.rotate(0.2 + flap * 0.8); poly(ctx, [0, 0, -50, -30, -44, -10, -56, 2, -34, 8], "#3a3858", INK, 2); ctx.restore();
   for (const s of [0, 1]) { ctx.strokeStyle = "#e8b83a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-4 + s * 8, 12); ctx.lineTo(-6 + s * 8, 24); ctx.stroke(); }
-  scarf(ctx, 14, -4, color);
   ctx.restore();
 }
 function shark(ctx, { atk, leg, t, color, act, p }) {
@@ -506,6 +540,7 @@ function shark(ctx, { atk, leg, t, color, act, p }) {
   if (p.burrow) {                                       // underground: just the fin cutting through the dirt
     for (let k = 0; k < 5; k++) ell(ctx, -20 - k * 14 + Math.sin(t * 20 + k) * 3, -2, 9 - k, 4, "rgba(120,90,60,0.7)");
     poly(ctx, [-14, 0, 4, -34, 16, 0], c, INK, 2.5);
+    if (wearing.hat !== "bandit") drawHat(ctx, wearing.hat, 4, -32, color, 0.7);
     return;
   }
   for (const [x, s] of [[-16, 0], [14, 1]]) rr(ctx, x - 6 + leg(s), -22, 11, 22, 5, d, INK, 2.5);   // its little legs
@@ -519,9 +554,8 @@ function shark(ctx, { atk, leg, t, color, act, p }) {
   const bite = act && act.slot === "light" ? atk : 0;
   poly(ctx, [-4, 0, 14, 2 + bite * 6, -4, 6 + bite * 8], "#5a1a2a", INK, 1.5);
   for (let k = 0; k < 4; k++) poly(ctx, [-2 + k * 4, 1, 0 + k * 4, 5, 2 + k * 4, 1], "#fff");
-  eye(ctx, 0, -10, 3.2);
+  eye(ctx, 0, -10, 3.2); wear(ctx, -3, -15, 0, -10);
   ctx.restore();
-  scarf(ctx, 18, -30, color);
 }
 
 // ── Effects, projectiles, pick-ups ───────────────────────────────────────────
@@ -652,7 +686,7 @@ function drawHud(ctx, st, t, opts) {
     rr(ctx, x, y, 236, 74, 14, "rgba(20,16,32,0.72)", "rgba(255,255,255,0.18)", 1.5);
     // a little helmet portrait (or the creature's face)
     ctx.save(); ctx.beginPath(); ctx.arc(x + 34, y + 37, 26, 0, TAU); ctx.fillStyle = shade(color, -40); ctx.fill(); ctx.clip();
-    if (p.form) drawCreatureForm(ctx, p.form, { f: 1, walk: 0 }, x + 10, y + 74 + (p.form === "raven" ? 18 : 0), t, color, 0.75);
+    if (p.form) drawCreatureForm(ctx, p.form, { f: 1, walk: 0, hat: p.hat }, x + 10, y + 74 + (p.form === "raven" ? 18 : 0), t, color, 0.75);
     else drawKnight(ctx, { f: 1, walk: 0, color: p.color }, x + 32, y + 104, t, color, { noStars: true });
     ctx.restore();
     ctx.font = "900 13px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = color;
@@ -673,13 +707,15 @@ function drawHud(ctx, st, t, opts) {
     }
   });
   // lives
-  for (let k = 0; k < (st.lives ?? 0); k++) heart(ctx, VIEW_W / 2 - 16 + k * 32 - ((st.lives - 1) * 0), 76);
-  // boss bar
+  const heartsY = st.enemies.some(e => ENEMIES[e.type].boss && e.s !== "dead") ? 100 : 76;
+  for (let k = 0; k < (st.lives ?? 0); k++) heart(ctx, VIEW_W / 2 - (st.lives - 1) * 16 + k * 32, heartsY);
+  // boss bar, across the top between the two players' panels
   const boss = st.enemies.find(e => ENEMIES[e.type].boss && e.s !== "dead");
   if (boss) {
-    ctx.font = "900 15px system-ui"; ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = INK;
-    ctx.strokeText(ENEMIES[boss.type].name, VIEW_W / 2, VIEW_H - 34); ctx.fillStyle = "#ffd65a"; ctx.fillText(ENEMIES[boss.type].name, VIEW_W / 2, VIEW_H - 34);
-    bar(ctx, VIEW_W / 2 - 220, VIEW_H - 26, 440, 14, boss.hp / boss.maxHp, "#e2453c");
+    rr(ctx, VIEW_W / 2 - 200, 44, 400, 40, 12, "rgba(20,16,32,0.72)", "rgba(255,214,90,0.5)", 1.5);
+    ctx.font = "900 14px system-ui"; ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = INK;
+    ctx.strokeText(ENEMIES[boss.type].name, VIEW_W / 2, 60); ctx.fillStyle = "#ffd65a"; ctx.fillText(ENEMIES[boss.type].name, VIEW_W / 2, 60);
+    bar(ctx, VIEW_W / 2 - 186, 66, 372, 12, boss.hp / boss.maxHp, "#e2453c");
   }
   if (st.go > 0 && Math.floor(t * 3) % 2 === 0) {
     ctx.font = "900 46px system-ui"; ctx.textAlign = "right"; ctx.lineWidth = 6; ctx.strokeStyle = INK;
@@ -714,12 +750,12 @@ function heart(ctx, x, y) {
 }
 
 // A creature's picture for the menus (standing still, facing right).
-export function drawCreatureCard(ctx, id, w, h, t, color, locked) {
+export function drawCreatureCard(ctx, id, w, h, t, color, locked, hat = "cap") {
   ctx.clearRect(0, 0, w, h);
   const s = Math.min(w / 170, h / 120);
   ctx.save(); ctx.translate(w / 2 - 6 * s, h - 12 * s); ctx.scale(s, s);
   if (locked) { ctx.globalAlpha = 0.9; ctx.filter = "brightness(0)"; }
-  drawCreatureForm(ctx, id, { f: 1, walk: 0, moving: false, act: null }, 0, id === "raven" ? -10 : 0, t, color);
+  drawCreatureForm(ctx, id, { f: 1, walk: 0, moving: false, act: null, hat }, 0, id === "raven" ? -10 : 0, t, color);
   ctx.restore();
   ctx.filter = "none"; ctx.globalAlpha = 1;
 }

@@ -26,11 +26,11 @@ const sgn = (v) => (v < 0 ? -1 : 1);
 let uid = 1;
 
 // ── Players ───────────────────────────────────────────────────────────────────
-export function newPlayer(i, { lvl = 1, color = i, creature = "wolf", x } = {}) {
+export function newPlayer(i, { lvl = 1, color = i, creature = "wolf", hat = "cap", x } = {}) {
   const maxHp = knightHp(lvl);
   return {
     i, x: x ?? 150 + i * 50, y: 50 + i * 50, z: 0, vz: 0, f: 1,
-    hp: maxHp, maxHp, lvl, color, creature,
+    hp: maxHp, maxHp, lvl, color, creature, hat,
     meter: 0, form: null, formT: 0,
     act: null, combo: -1, comboT: 0, spCd: 0, pwCd: 0, bowCd: 0,
     hurtT: 0, kx: 0, inv: 0, down: false, reviveT: 0, burrow: false,
