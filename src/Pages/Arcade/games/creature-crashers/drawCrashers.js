@@ -1,8 +1,8 @@
 // src/Pages/Arcade/games/creature-crashers/drawCrashers.js
 //
 // Everything in Creature Crashers is drawn here, in code (no pictures, no emoji):
-// the three levels, the knights, the barbarians and their King, all eight creatures,
-// hits and sparks, and the health bars.
+// every level, the knights, the barbarians and their King, the Ice Yeti and his crew,
+// Frostfang's pack, all eight creatures, the village huts, hits and sparks, and the health bars.
 //
 // Screen: a 960x540 stage. The walkable lane starts at GROUND (its back edge) and runs
 // LANE deep toward you. A thing at world (x, y, z) is drawn at
@@ -47,6 +47,8 @@ function hash(n) { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.f
 export function drawBackground(ctx, theme, camX, t) {
   if (theme === "camp") return bgCamp(ctx, camX, t);
   if (theme === "keep") return bgKeep(ctx, camX, t);
+  if (theme === "village") return bgVillage(ctx, camX, t);
+  if (theme === "pass") return bgPass(ctx, camX, t);
   return bgGate(ctx, camX, t);
 }
 function sky(ctx, a, b) {
@@ -119,6 +121,115 @@ function bgKeep(ctx, camX, t) {
   groundBand(ctx, "#6a6070", "#8a8090", "#3a3444", camX, "rgba(0,0,0,0.12)");
   ctx.fillStyle = "rgba(194,38,58,0.55)"; ctx.fillRect(0, GROUND + 50, VIEW_W, 50);          // the red carpet
 }
+// a snowy pine tree (x: middle, base: where it meets the ground)
+function pine(ctx, x, base, h, col, snow = "#f4f8fc") {
+  rr(ctx, x - 4, base - h * 0.2, 8, h * 0.2, 0, "#4a3426");
+  for (let k = 0; k < 3; k++) {
+    const w = h * (0.42 - k * 0.1), top = base - h * (0.45 + k * 0.22), bot = base - h * (0.12 + k * 0.22);
+    poly(ctx, [x - w, bot, x, top, x + w, bot], col);
+    poly(ctx, [x - w * 0.55, top + (bot - top) * 0.55, x, top, x + w * 0.55, top + (bot - top) * 0.55, x + w * 0.2, top + (bot - top) * 0.45, x - w * 0.15, top + (bot - top) * 0.6], snow);
+  }
+}
+function bgVillage(ctx, camX, t) {
+  sky(ctx, "#9fbfe0", "#eaf2fb");
+  layer(ctx, camX, 0.07, 300, (x, i) => {                // white mountains far away
+    const h = 150 + hash(i) * 70;
+    poly(ctx, [x - 40, GROUND - 30, x + 150, GROUND - 30 - h, x + 340, GROUND - 30], "#a9bcd4");
+    poly(ctx, [x + 150 - h * 0.28, GROUND - 30 - h * 0.7, x + 150, GROUND - 30 - h, x + 150 + h * 0.28, GROUND - 30 - h * 0.7, x + 170, GROUND - 30 - h * 0.62, x + 140, GROUND - 30 - h * 0.74], "#f4f8fc");
+  });
+  layer(ctx, camX, 0.25, 110, (x, i) => pine(ctx, x + hash(i) * 50, GROUND - 16, 110 + hash(i + 4) * 70, "#3f6a5a"));
+  // a fence with snow on it, and lamp posts
+  layer(ctx, camX, 0.6, 240, (x, i) => {
+    ctx.fillStyle = "#7a5236"; ctx.fillRect(x, GROUND - 50, 240, 6); ctx.fillRect(x, GROUND - 30, 240, 6);
+    for (let k = 0; k < 240; k += 40) { rr(ctx, x + k, GROUND - 62, 8, 52, 2, "#8a6040", INK, 1.5); ell(ctx, x + k + 4, GROUND - 63, 7, 3.5, "#fff"); }
+    ctx.fillStyle = "#fff"; ctx.fillRect(x, GROUND - 53, 240, 3);
+    if (i % 2 === 0) {
+      ctx.fillStyle = "#3a3444"; ctx.fillRect(x + 118, GROUND - 120, 5, 110);
+      const g = ctx.createRadialGradient(x + 120, GROUND - 124, 2, x + 120, GROUND - 124, 46); g.addColorStop(0, "rgba(255,214,120,0.55)"); g.addColorStop(1, "rgba(255,214,120,0)");
+      ctx.fillStyle = g; ctx.fillRect(x + 70, GROUND - 174, 100, 100);
+      rr(ctx, x + 111, GROUND - 136, 19, 18, 4, "#ffd977", INK, 2);
+    }
+  });
+  groundBand(ctx, "#f2f6fb", "#e0e9f3", "#b9c9dc", camX, "rgba(140,160,190,0.35)");
+}
+function bgPass(ctx, camX, t) {
+  sky(ctx, "#3d4672", "#b8a6c9");
+  ell(ctx, 780, 90, 34, 34, "rgba(255,250,230,0.95)");
+  layer(ctx, camX, 0.1, 260, (x, i) => {                 // steep cliffs
+    const h = 170 + hash(i) * 80;
+    poly(ctx, [x - 20, GROUND - 20, x + 40, GROUND - 20 - h, x + 90, GROUND - h * 0.8, x + 150, GROUND - 20 - h * 1.05, x + 280, GROUND - 20], "#4c5578");
+    poly(ctx, [x + 22, GROUND - h * 0.85, x + 40, GROUND - 20 - h, x + 64, GROUND - h * 0.88, x + 50, GROUND - h * 0.8], "#dfe6f2");
+    poly(ctx, [x + 128, GROUND - h * 0.9, x + 150, GROUND - 20 - h * 1.05, x + 176, GROUND - h * 0.92], "#dfe6f2");
+  });
+  layer(ctx, camX, 0.3, 70, (x, i) => pine(ctx, x + hash(i) * 30, GROUND - 14, 130 + hash(i + 2) * 80, "#25384a", "#c9d6e8"));
+  // eyes watching from the dark trees (blinking)...
+  layer(ctx, camX, 0.3, 330, (x, i) => {
+    if (Math.sin(t * 0.9 + i * 2.3) < 0.55) for (const dx of [0, 12]) ell(ctx, x + 60 + dx, GROUND - 70 - hash(i) * 40, 3, 2, "#ffe066");
+  });
+  layer(ctx, camX, 0.65, 300, (x, i) => {                // snowdrifts (something could be hiding in there)
+    ell(ctx, x + 80, GROUND - 6, 90, 26 + hash(i) * 10, "#e9eef8", "#9aa8c4", 2);
+    ell(ctx, x + 130, GROUND - 10, 50, 22, "#f4f7fc");
+    if (i % 3 === 1) { rr(ctx, x + 200, GROUND - 40, 60, 24, 4, "#6a4a2a", INK, 2); ell(ctx, x + 212, GROUND - 14, 12, 12, null, INK, 3); ell(ctx, x + 230, GROUND - 42, 30, 6, "#fff"); }   // a tipped-over cart
+  });
+  groundBand(ctx, "#e6ecf6", "#d2dbec", "#9aa8c4", camX, "rgba(110,130,170,0.3)");
+}
+// falling snow on the snowy levels (no state: worked out from the time)
+function snowfall(ctx, camX, t) {
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  for (let i = 0; i < 46; i++) {
+    const sp = 30 + hash(i + 11) * 40, r = 1.5 + hash(i + 5) * 2;
+    const x = ((hash(i) * 1200 - camX * 0.4 + Math.sin(t * 0.8 + i) * 20) % 1000 + 1000) % 1000 - 20;
+    const y = ((hash(i + 3) * VIEW_H + t * sp) % (VIEW_H + 20)) - 10;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  }
+}
+
+// ── The Snow Village huts (the more they're smashed, the worse they look) ──
+function drawHut(ctx, h, sx, t) {
+  const s = h.big ? 1.45 : 1, by = GROUND - 2, frac = h.hp / h.maxHp;
+  ctx.save(); ctx.translate(sx, by); ctx.scale(s, s);
+  if (frac <= 0) {                                       // wrecked: a pile of logs in the snow, still smoking
+    for (const [x, y, r] of [[-40, -8, 0.2], [-10, -14, -0.3], [24, -8, 0.4], [-24, -24, 0.1], [12, -26, -0.2]]) { ctx.save(); ctx.translate(x, y); ctx.rotate(r); rr(ctx, -26, -5, 52, 10, 5, "#7a5236", INK, 2); ell(ctx, 26, 0, 5, 5, "#c9a46a", INK, 1.5); ctx.restore(); }
+    ell(ctx, 0, -2, 64, 10, "#f4f8fc");
+    for (let k = 0; k < 3; k++) { const ph = (t * 0.4 + k / 3) % 1; ell(ctx, -6 + k * 8 + ph * 10, -30 - ph * 60, 8 + ph * 10, 8 + ph * 10, `rgba(120,120,130,${0.4 * (1 - ph)})`); }
+    ctx.restore(); return;
+  }
+  // smoke from the chimney while the fire's still going
+  if (frac > 0.33) for (let k = 0; k < 3; k++) { const ph = (t * 0.35 + k / 3) % 1; ell(ctx, 35 + ph * 14, -116 - ph * 50, 6 + ph * 8, 6 + ph * 8, `rgba(235,240,248,${0.7 * (1 - ph)})`); }
+  rr(ctx, 28, -114, 14, 34, 2, "#9a8f88", INK, 2);
+  // log walls
+  rr(ctx, -55, -62, 110, 62, 3, "#8a5a34", INK, 2.5);
+  ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = 1.5;
+  for (let y = -50; y < 0; y += 12) { ctx.beginPath(); ctx.moveTo(-55, y); ctx.lineTo(55, y); ctx.stroke(); }
+  for (let y = -56; y < 0; y += 12) for (const x of [-55, 55]) ell(ctx, x, y, 5, 5, "#c9a46a", INK, 1.5);
+  rr(ctx, -12, -42, 24, 42, [11, 11, 0, 0], "#5a3a22", INK, 2);           // door
+  ell(ctx, 6, -20, 2, 2, "#ffd65a");
+  rr(ctx, 22, -46, 22, 17, 2, frac > 0.33 ? "#ffd977" : "#2a2230", INK, 2);   // window (the light goes out when it's nearly wrecked)
+  ctx.fillStyle = INK; ctx.fillRect(32, -46, 2, 17); ctx.fillRect(22, -38.5, 22, 2);
+  if (h.big) { rr(ctx, -30, -76, 60, 14, 3, "#c9a46a", INK, 2); ctx.fillStyle = "#3d7be0"; for (let k = 0; k < 6; k++) { ctx.save(); ctx.translate(0, -69); ctx.rotate(k * Math.PI / 3); ctx.fillRect(-0.8, -5, 1.6, 10); ctx.restore(); } }   // the hall's sign, with a snowflake
+  // roof with snow and icicles (caved in when it's nearly wrecked)
+  if (frac > 0.33) {
+    poly(ctx, [-68, -58, 0, -108, 68, -58], "#6a4426", INK, 2.5);
+    poly(ctx, [-70, -60, 0, -112, 70, -60, 60, -56, 0, -98, -60, -56], "#f4f8fc", INK, 1.5);
+    for (let x = -60; x <= 60; x += 12) poly(ctx, [x - 3, -57, x, -48 - (Math.abs(x) % 7), x + 3, -57], "#d8ecff");
+  } else {
+    poly(ctx, [-68, -58, -10, -100, 6, -86, -14, -58], "#6a4426", INK, 2.5);
+    poly(ctx, [-70, -60, -10, -103, -4, -96, -60, -56], "#f4f8fc", INK, 1.5);
+    poly(ctx, [10, -70, 50, -86, 68, -50, 30, -56], "#5a3a20", INK, 2.5);   // the other half has fallen in
+  }
+  if (frac < 0.66) {                                     // cracks and a broken board
+    ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-40, -60); ctx.lineTo(-34, -46); ctx.lineTo(-42, -36); ctx.lineTo(-36, -24); ctx.stroke();
+    ctx.save(); ctx.translate(-30, -12); ctx.rotate(0.3); rr(ctx, -14, -3, 28, 6, 2, "#a8743a", INK, 1.5); ctx.restore();
+  }
+  ctx.restore();
+  if (frac < 1) {                                        // a little health bar over a damaged hut
+    const w = 60 * s, y = by - 124 * s;
+    rr(ctx, sx - w / 2 - 1, y - 1, w + 2, 8, 3, INK);
+    rr(ctx, sx - w / 2, y, Math.max(2, w * frac), 6, 3, frac > 0.35 ? "#7fd0ff" : "#ff5d73");
+  }
+}
+
 // the throne at the end of the last level
 function drawThrone(ctx, sx) {
   rr(ctx, sx - 50, GROUND - 160, 100, 160, [20, 20, 0, 0], "#c99a2e", INK, 3);
@@ -163,8 +274,7 @@ export function drawKnight(ctx, p, sx, sy, t, color, opts = {}) {
   const a = p.act;
   if (a) {
     const k = Math.min(1, a.t / a.def.dur), hitK = Math.min(1, a.t / ((a.def.hits?.[0] || 0.1) * 1.6));
-    if (a.slot === "air") ang = -1.4 + k * 3.2;                     // chop down
-    else if (a.slot === "bow") ang = -0.05;
+    if (a.slot === "bow") ang = -0.05;
     else if (a.slot === "power" && a.def.bolt) ang = -1.05;           // held up to the sky
     else if (weapon === "spear") { ang = 0; reach = Math.sin(hitK * Math.PI) * 18; }   // thrust
     else if (a.slot === "power") ang = -2.4 + hitK * 3.6;           // a big wide swing
@@ -256,17 +366,16 @@ export function drawEnemy(ctx, e, sx, sy, t) {
   else if (e.s === "fly" || e.s === "dead") ctx.rotate(-0.8 * e.f + (e.s === "dead" ? e.t * 6 * e.f : 0));
   else if (e.s === "hurt") ctx.rotate(-0.22 * e.f);
   if (e.s === "dead") ctx.globalAlpha = Math.max(0, 1 - Math.max(0, e.t - 0.8) / 0.6);
-  const sc = e.type === "king" ? 1.9 : D.big ? 1.45 : 1;
+  const sc = D.size || (D.big ? 1.45 : 1);
   ctx.scale(e.f * sc, sc);
-  const walk = e.moving && e.s === "walk" ? Math.sin(t * 9 + e.id) : 0;
-  const wind = e.s === "wind" || e.s === "cwind" || e.s === "swind";
-  for (const [lx, s] of [[-6, walk], [6, -walk]]) rr(ctx, lx - 4 + s * 5, -20, 8, 20, 3, "#4a3424", INK, 2);
+  if (e.s === "charge" && e.type !== "king") ctx.rotate(0.28);                // leaning into the rampage
+  const walk = e.moving && e.s === "walk" ? Math.sin(t * 9 + e.id) : (e.s === "charge" ? Math.sin(t * 22) : 0);
+  const wind = e.s === "wind" || e.s === "wind2" || e.s === "cwind" || e.s === "swind";
+  const legCol = LEG[e.type] || "#4a3424";
+  for (const [lx, s] of [[-6, walk], [6, -walk]]) rr(ctx, lx - 4 + s * 5, -20, 8, 20, 3, legCol, INK, 2);
   ctx.translate(0, wind ? 3 : 0);
-  if (e.type === "grunt") grunt(ctx, e, wind, t);
-  else if (e.type === "archer") archer(ctx, e, wind, t);
-  else if (e.type === "shield") shieldKnight(ctx, e, wind, t);
-  else if (e.type === "brute") brute(ctx, e, wind, t);
-  else king(ctx, e, wind, t);
+  const art = { grunt, archer, shield: shieldKnight, brute, king, pbear, awolf, sarcher, yeti, alpha };
+  (art[e.type] || grunt)(ctx, e, wind, t);
   // just got hit: a white flash over the body; poisoned: a green glow (soft ovals, so nothing else gets painted)
   if (e.flash > 0 || e.dot?.k === "poison") {
     ctx.fillStyle = e.flash > 0 ? "rgba(255,255,255,0.55)" : "rgba(110,220,80,0.3)";
@@ -290,6 +399,7 @@ export function drawEnemy(ctx, e, sx, sy, t) {
     ctx.font = "900 26px system-ui"; ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = INK; ctx.strokeText("!", sx, top); ctx.fillStyle = "#ffe066"; ctx.fillText("!", sx, top);
   }
 }
+const LEG = { pbear: "#eef2f6", awolf: "#c9d2dc", sarcher: "#3a4a60", yeti: "#e8eef4", alpha: "#6c7a8e" };
 function head(ctx, x, y, r, skin) { ell(ctx, x, y, r, r, skin, INK, 2.5); }
 function eyes(ctx, x, y, angry = true) {
   ctx.fillStyle = INK; ctx.fillRect(x - 1, y - 2, 4, 4); ctx.fillRect(x + 6, y - 2, 4, 4);
@@ -363,6 +473,97 @@ function king(ctx, e, wind, t) {
   ctx.fillStyle = "#c8652e"; ctx.beginPath(); ctx.moveTo(-10, -56); ctx.quadraticCurveTo(4, -28, 18, -56); ctx.closePath(); ctx.fill();   // big beard
   poly(ctx, [-12, -74, -14, -90, -6, -82, 2, -94, 10, -82, 18, -90, 16, -74], "#ffd65a", INK, 2);   // crown
   ell(ctx, 2, -80, 2.5, 2.5, "#ff5d73");
+}
+
+// ── The Ice Yeti's crew (they all wear his icy-blue scarf) ──
+const ICE = "#5ab0e0";
+function scarf(ctx, y, w = 11) { rr(ctx, -w, y, w * 2, 6, 3, ICE, INK, 1.5); poly(ctx, [-w + 2, y + 3, -w - 8, y + 12, -w - 2, y + 14, -w + 6, y + 5], ICE, INK, 1.2); }
+function pbear(ctx, e, wind) {                           // a little polar bear with a big hammer
+  rr(ctx, -14, -44, 28, 30, 12, "#f4f6f8", INK, 2.5);
+  ell(ctx, 2, -28, 9, 8, "#e0e7ee");
+  ctx.save(); ctx.translate(6, -34); ctx.rotate(wind ? -2.1 : e.s === "rest" ? 0.95 : 0.4);
+  rr(ctx, -3, -4, 13, 8, 4, "#f4f6f8", INK, 2);
+  rr(ctx, 8, -2, 28, 5, 2, "#7a4a22", INK, 1.5);         // handle
+  rr(ctx, 32, -11, 14, 22, 3, "#9aa0ab", INK, 2.5);      // hammer head
+  ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fillRect(35, -9, 3, 6);
+  ctx.restore();
+  ell(ctx, -8, -68, 5, 5, "#f4f6f8", INK, 2); ell(ctx, 9, -69, 5, 5, "#f4f6f8", INK, 2);
+  ell(ctx, 2, -57, 15, 14, "#f4f6f8", INK, 2.5);
+  ell(ctx, 13, -53, 8, 6, "#e6ebf0", INK, 2); ell(ctx, 19, -55, 3, 2.5, INK);
+  ctx.fillStyle = INK; ctx.fillRect(6, -62, 3.5, 3.5);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(3, -67); ctx.lineTo(11, -64); ctx.stroke();
+  scarf(ctx, -46, 12);
+}
+function dagger(ctx) { rr(ctx, 8, -2, 8, 4, 1, "#5a3a22"); rr(ctx, 15, -5, 3, 10, 1, "#8a8f9a"); poly(ctx, [18, -2.5, 34, 0, 18, 2.5], "#e6ecf2", INK, 1.5); }
+function awolf(ctx, e, wind, t) {                        // an arctic wolf with two daggers
+  const c = "#d4dbe3";
+  ctx.save(); ctx.translate(-10, -26); ctx.rotate(-0.9 + Math.sin(t * 7 + e.id) * 0.2); ell(ctx, -10, 0, 13, 6, c, INK, 2); ell(ctx, -18, 0, 5, 4, "#fff"); ctx.restore();   // tail
+  const front = wind ? -1.9 : e.s === "rest" ? 1.0 : 0.5, back = wind ? 0.4 : e.s === "rest" ? -1.6 : -0.2;
+  ctx.save(); ctx.translate(-4, -36); ctx.rotate(back); rr(ctx, -3, -3, 12, 6, 3, "#b8c2cc", INK, 2); dagger(ctx); ctx.restore();
+  rr(ctx, -11, -43, 22, 27, 8, c, INK, 2.5);
+  ell(ctx, 4, -32, 7, 9, "#fff");
+  poly(ctx, [-4, -64, -2, -80, 5, -66], c, INK, 2); poly(ctx, [4, -66, 9, -81, 13, -64], c, INK, 2);   // pointy ears
+  ell(ctx, 3, -57, 12, 11, c, INK, 2.5);
+  poly(ctx, [10, -62, 28, -55, 26, -51, 10, -49], c, INK, 2);   // snout
+  ell(ctx, 27, -54, 2.5, 2.2, INK);
+  if (wind) poly(ctx, [14, -50, 24, -50, 18, -46], "#fff", INK, 1);
+  ell(ctx, 8, -60, 2.6, 2.4, "#ffd84a", INK, 1); ctx.fillStyle = INK; ctx.fillRect(8.4, -61, 1.4, 2);
+  scarf(ctx, -46, 11);
+  ctx.save(); ctx.translate(6, -36); ctx.rotate(front); rr(ctx, -3, -3, 12, 6, 3, c, INK, 2); dagger(ctx); ctx.restore();
+}
+function sarcher(ctx, e, wind) {                         // a snowball thrower in a fur parka
+  ell(ctx, -12, -24, 7, 6, "#c8b48a", INK, 1.5); ell(ctx, -14, -29, 3, 3, "#fff", INK, 1); ell(ctx, -9, -30, 3, 3, "#fff", INK, 1);   // a bag of snowballs
+  rr(ctx, -12, -42, 24, 26, 8, "#6f8fb0", INK, 2.5);
+  rr(ctx, -13, -21, 26, 6, 3, "#f4f6f8", INK, 1.5);       // fur trim
+  ell(ctx, 2, -57, 16, 16, "#6f8fb0", INK, 2.5);
+  ell(ctx, 6, -56, 10, 10, "#e8c39e");
+  ctx.strokeStyle = "#f4f6f8"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(6, -56, 11, 0, TAU); ctx.stroke();
+  ctx.fillStyle = INK; ctx.fillRect(7, -59, 3, 3); ctx.fillRect(12, -59, 3, 3);
+  ell(ctx, 13, -52, 2, 1.6, "#e88a7a");
+  const arm = wind ? -2.5 : e.s === "rest" ? 0.9 : 0.3;
+  ctx.save(); ctx.translate(4, -36); ctx.rotate(arm); rr(ctx, -3, -4, 14, 8, 4, "#6f8fb0", INK, 2);
+  if (e.s !== "rest") ell(ctx, 15, 0, 6, 6, "#fff", INK, 1.5);
+  ctx.restore();
+}
+function bat(ctx) { poly(ctx, [6, -2, 40, -5, 48, -3, 48, 3, 40, 5, 6, 2], "#b8844a", INK, 2); rr(ctx, 4, -2.5, 12, 5, 2, "#3a2a2a"); ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.fillRect(22, -3, 16, 1.5); }
+function yeti(ctx, e, wind, t) {                         // the Ice Yeti: huge, shaggy, two bats
+  const W = "#eef3f8";
+  const air = e.s === "slam" || e.s === "swind";
+  const front = e.s === "wind" || air ? -2.4 : e.s === "wind2" ? 0.9 : e.s === "rest" ? 1.1 : e.s === "charge" ? 0.9 : 0.4;
+  const back = e.s === "wind2" || air ? -2.2 : e.s === "charge" ? 1.0 : e.s === "wind" ? 0.7 : -0.2;
+  ctx.save(); ctx.translate(-8, -42); ctx.rotate(back); rr(ctx, -4, -5, 16, 10, 5, "#d6dee8", INK, 2); bat(ctx); ctx.restore();
+  ell(ctx, 0, -34, 19, 20, W, INK, 2.5);                 // shaggy body
+  poly(ctx, [-18, -22, -14, -12, -9, -18, -4, -11, 1, -18, 6, -11, 11, -18, 15, -12, 18, -22], W, INK, 2);
+  ctx.strokeStyle = "#c8d4e2"; ctx.lineWidth = 1.5; for (let k = -10; k <= 10; k += 5) { ctx.beginPath(); ctx.moveTo(k, -44); ctx.lineTo(k + 2, -36); ctx.stroke(); }
+  for (const dir of [-1, 1]) { ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(dir * 7 + 3, -72); ctx.quadraticCurveTo(dir * 16 + 3, -80, dir * 12 + 3, -88); ctx.stroke(); ctx.strokeStyle = "#a8c4dc"; ctx.lineWidth = 3; ctx.stroke(); ctx.lineCap = "butt"; }   // little horns
+  ell(ctx, 3, -61, 16, 15, W, INK, 2.5);
+  poly(ctx, [-8, -74, -4, -82, 0, -75, 4, -84, 8, -75, 12, -80, 14, -72], W, INK, 1.5);   // tuft
+  ell(ctx, 8, -58, 10, 9, "#9cc4e4", INK, 1.5);         // icy blue face
+  ctx.fillStyle = INK; ctx.fillRect(6, -63, 3, 3); ctx.fillRect(12, -63, 3, 3);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(4, -67); ctx.lineTo(9, -65); ctx.moveTo(17, -67); ctx.lineTo(12, -65); ctx.stroke();
+  const open = wind || e.s === "charge" || air ? 5 : 2;
+  rr(ctx, 5, -55, 12, open + 2, 2, "#3a1a2a", INK, 1.2);
+  poly(ctx, [6, -55, 7.5, -51, 9, -55], "#fff"); poly(ctx, [13, -55, 14.5, -51, 16, -55], "#fff");   // fangs
+  ctx.save(); ctx.translate(8, -42); ctx.rotate(front); rr(ctx, -4, -5, 16, 10, 5, W, INK, 2); bat(ctx); ctx.restore();
+}
+function alpha(ctx, e, wind, t) {                        // Frostfang: the Alpha Wolf, two curved icy blades
+  const c = "#7f8fa6", d = "#5e6c80";
+  ctx.save(); ctx.translate(-12, -28); ctx.rotate(-0.8 + Math.sin(t * 6) * 0.2); ell(ctx, -12, 0, 16, 7, c, INK, 2); ell(ctx, -22, 0, 6, 4, "#dfe6f0"); ctx.restore();
+  const front = wind ? -2.0 : e.s === "rest" ? 1.0 : e.s === "charge" ? 1.2 : 0.4, back = wind ? 0.5 : e.s === "rest" ? -1.5 : e.s === "charge" ? 1.3 : -0.3;
+  const blade = () => { rr(ctx, 8, -2.5, 9, 5, 1, "#3a2a2a"); rr(ctx, 16, -6, 3, 12, 1, "#8a8f9a"); ctx.beginPath(); ctx.moveTo(19, -3); ctx.quadraticCurveTo(36, -10, 46, -2); ctx.quadraticCurveTo(34, 0, 19, 3); ctx.closePath(); ctx.fillStyle = "#bfe6ff"; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke(); };
+  ctx.save(); ctx.translate(-4, -38); ctx.rotate(back); rr(ctx, -3, -4, 14, 8, 4, d, INK, 2); blade(); ctx.restore();
+  rr(ctx, -13, -46, 26, 30, 9, c, INK, 2.5);
+  ell(ctx, 4, -34, 8, 10, "#dfe6f0");
+  poly(ctx, [-14, -46, -18, -54, -10, -50, -10, -58, -2, -50, 0, -56, 6, -48], d, INK, 1.5);   // spiky fur on its back
+  for (let k = 0; k < 5; k++) ell(ctx, -8 + k * 5, -44 + Math.abs(k - 2) * 1.5, 2.2, 3, "#f2ead8", INK, 1);   // bone necklace
+  poly(ctx, [-4, -66, -2, -84, 6, -68], c, INK, 2); poly(ctx, [5, -68, 10, -86, 15, -66], c, INK, 2);
+  ell(ctx, 3, -59, 13, 12, c, INK, 2.5);
+  poly(ctx, [10, -65, 32, -57, 30, -52, 10, -50], c, INK, 2);
+  ell(ctx, 31, -55, 3, 2.5, INK);
+  poly(ctx, [14, -51, 17, -46, 20, -51], "#fff"); poly(ctx, [22, -52, 25, -47, 28, -52], "#fff");   // fangs
+  ell(ctx, 9, -62, 3, 2.6, "#7fe0ff", INK, 1); ctx.fillStyle = INK; ctx.fillRect(9.6, -63.2, 1.6, 2.4);
+  ctx.strokeStyle = "#e88a9a"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(5, -69); ctx.lineTo(13, -56); ctx.stroke();   // scar
+  ctx.save(); ctx.translate(6, -38); ctx.rotate(front); rr(ctx, -3, -4, 14, 8, 4, c, INK, 2); blade(); ctx.restore();
 }
 
 // ── The creatures (side view, facing right; feet at 0,0) ─────────────────────
@@ -596,7 +797,23 @@ function drawFx(ctx, f, sx, sy) {
   } else if (f.k === "splash") {
     ctx.globalAlpha = 1 - k; for (let i = 0; i < 6; i++) { const a = -Math.PI * (0.15 + i * 0.14); ell(ctx, sx + Math.cos(a) * (10 + k * 30), sy + Math.sin(a) * (10 + k * 30), 4, 4, "#8ec8ff"); } ctx.globalAlpha = 1;
   } else if (f.k === "wave") {
-    ctx.globalAlpha = 1 - k; ell(ctx, sx, sy, 30 + k * 220, 8 + k * 60, null, "#ffe066", 6); ell(ctx, sx, sy, 20 + k * 180, 6 + k * 48, null, "#ff8a2a", 3); ctx.globalAlpha = 1;
+    const m = f.big === false || f.big === 0 ? 0.7 : 1;
+    ctx.globalAlpha = 1 - k; ell(ctx, sx, sy, (30 + k * 220) * m, (8 + k * 60) * m, null, m < 1 ? "#cfeaff" : "#ffe066", 6); ell(ctx, sx, sy, (20 + k * 180) * m, (6 + k * 48) * m, null, m < 1 ? "#7fbfe8" : "#ff8a2a", 3); ctx.globalAlpha = 1;
+  } else if (f.k === "snow") {                          // a puff of snow (bigger when someone bursts out of a drift)
+    const n = f.big ? 9 : 6, R = f.big ? 46 : 22;
+    ctx.globalAlpha = 1 - k;
+    for (let i = 0; i < n; i++) { const a = -Math.PI * (0.05 + 0.9 * i / (n - 1)); ell(ctx, sx + Math.cos(a) * R * (0.3 + k), sy + Math.sin(a) * R * (0.3 + k) * 0.9, (f.big ? 11 : 6) * (1 - k * 0.5), (f.big ? 11 : 6) * (1 - k * 0.5), "#ffffff", "#b9c9dc", 1.5); }
+    ctx.globalAlpha = 1;
+  } else if (f.k === "chip") {                          // bits of hut flying off
+    ctx.globalAlpha = 1 - k;
+    for (let i = 0; i < 5; i++) { const a = -0.4 - i * 0.55, d = 10 + k * 50; ctx.save(); ctx.translate(sx + Math.cos(a) * d, sy + Math.sin(a) * d + k * k * 40); ctx.rotate(k * 8 + i); ctx.fillStyle = i % 2 ? "#a8743a" : "#ffffff"; ctx.fillRect(-4, -2, 8, 4); ctx.restore(); }
+    ctx.globalAlpha = 1;
+  } else if (f.k === "squish") {                        // SQUISH!
+    ctx.globalAlpha = 1 - k;
+    ell(ctx, sx, sy, 30 + k * 40, 8 + k * 8, null, "#9fd8ff", 4);
+    ctx.font = "900 22px system-ui"; ctx.textAlign = "center"; ctx.lineWidth = 5; ctx.strokeStyle = INK;
+    ctx.strokeText("SQUISH!", sx, sy - 70 - k * 30); ctx.fillStyle = "#9fd8ff"; ctx.fillText("SQUISH!", sx, sy - 70 - k * 30);
+    ctx.globalAlpha = 1;
   }
 }
 function drawProj(ctx, b, sx, sy) {
@@ -610,6 +827,12 @@ function drawProj(ctx, b, sx, sy) {
     ctx.restore();
     return;
   }
+  if (b.kind === "snow") {                              // a snowball
+    for (let i = 1; i < 4; i++) ell(ctx, sx - f * i * 9, sy + Math.sin(sx * 0.1 + i) * 2, 5 - i, 5 - i, "rgba(255,255,255,0.6)");
+    ell(ctx, sx, sy, 8, 8, "#ffffff", "#7f9ab8", 2);
+    ell(ctx, sx - 2, sy - 3, 3, 2, "#e4eef8");
+    return;
+  }
   if (b.kind === "arrow" || b.kind === "parrow") {
     ctx.strokeStyle = "#5a3a1a"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(sx - f * 18, sy); ctx.lineTo(sx + f * 14, sy); ctx.stroke();
     poly(ctx, [sx + f * 20, sy, sx + f * 12, sy - 4, sx + f * 12, sy + 4], "#c8ccd6");
@@ -620,6 +843,28 @@ function drawProj(ctx, b, sx, sy) {
     ctx.strokeStyle = "#5a5878"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(16, 0); ctx.stroke();
     ctx.restore();
   }
+}
+// a giant snowball rolling down the pass (and the warning before it comes)
+function drawRoller(ctx, b, cam, t) {
+  const gy = GROUND + b.y;
+  if (b.warn > 0) {
+    ctx.fillStyle = `rgba(255,90,110,${0.2 + 0.12 * Math.sin(t * 14)})`; ctx.fillRect(0, gy - 18, VIEW_W, 36);   // its lane lights up
+    if (Math.floor(t * 8) % 2 === 0) {
+      ell(ctx, VIEW_W - 40, gy - 40, 20, 20, "#ff5d73", INK, 3);
+      ctx.font = "900 26px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText("!", VIEW_W - 40, gy - 30);
+      poly(ctx, [VIEW_W - 72, gy - 40, VIEW_W - 62, gy - 50, VIEW_W - 62, gy - 30], "#ff5d73", INK, 2);
+    }
+    return;
+  }
+  const sx = b.x - cam, r = 36;
+  for (let i = 1; i < 5; i++) ell(ctx, sx + i * 16, gy - 6 - (i % 2) * 6, 10 - i, 7 - i, "rgba(255,255,255,0.7)");   // snow spraying behind
+  shadow(ctx, sx, gy, 40, 0);
+  ell(ctx, sx, gy - r, r, r, "#ffffff", "#7f9ab8", 3);
+  ctx.save(); ctx.translate(sx, gy - r); ctx.rotate(b.x / r);
+  ctx.strokeStyle = "#c4d4e6"; ctx.lineWidth = 3;
+  for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(0, 0, r * 0.65, k * 2.1, k * 2.1 + 1.1); ctx.stroke(); }
+  ell(ctx, r * 0.3, -r * 0.2, 5, 4, "#9aa8c4");          // a rock stuck in it
+  ctx.restore();
 }
 function drawApple(ctx, sx, sy, t) {
   const b = Math.sin(t * 4) * 3;
@@ -645,8 +890,17 @@ export function drawScene(ctx, st, t, opts = {}) {
   if (st.exit && L.theme !== "keep") { const fx = st.len - 60 - cam; ctx.fillStyle = "#5a3a1a"; ctx.fillRect(fx, GROUND - 90, 5, 110); poly(ctx, [fx + 5, GROUND - 90, fx + 50, GROUND - 76 + Math.sin(t * 5) * 4, fx + 5, GROUND - 62], "#ffd65a", INK, 2); }
 
   const things = [];
+  for (const h of st.huts || []) if (h.x - cam > -140 && h.x - cam < VIEW_W + 140) things.push({ y: -30, draw: () => drawHut(ctx, h, h.x - cam, t) });
   for (const d of st.drops) things.push({ y: d.y, draw: () => drawApple(ctx, d.x - cam, GROUND + d.y, t) });
-  for (const e of st.enemies) things.push({ y: e.y, draw: () => { shadow(ctx, e.x - cam, GROUND + e.y, ENEMIES[e.type].big ? 36 : 22, e.z); drawEnemy(ctx, e, e.x - cam, GROUND + e.y - e.z, t); } });
+  for (const e of st.enemies) {
+    const D = ENEMIES[e.type];
+    if (D.slam?.squish && (e.s === "slam" || e.s === "swind")) {   // where the Yeti's going to land: get out of the ring!
+      const flash = Math.floor(t * 10) % 2 === 0;
+      ell(ctx, e.x - cam, GROUND + e.y, D.slam.squish, D.slam.squish / 1.5, flash ? "rgba(255,90,110,0.28)" : "rgba(255,90,110,0.14)", "#ff5d73", 3);
+    }
+    things.push({ y: e.y, draw: () => { shadow(ctx, e.x - cam, GROUND + e.y, D.big ? 36 : 22, e.z); drawEnemy(ctx, e, e.x - cam, GROUND + e.y - e.z, t); } });
+  }
+  for (const b of st.haz || []) if (b.warn <= 0) things.push({ y: b.y, draw: () => drawRoller(ctx, b, cam, t) });
   st.players.forEach((p, i) => {
     if (!p) return;
     things.push({ y: p.y, draw: () => {
@@ -654,8 +908,22 @@ export function drawScene(ctx, st, t, opts = {}) {
       const sx = p.x - cam, sy = GROUND + p.y - p.z;
       const color = P_COLORS[p.color % P_COLORS.length];
       shadow(ctx, sx, GROUND + p.y, p.form ? 34 : 20, p.z);
+      if (p.dashT > 0) {                                    // dashing: speed streaks behind, and a lean forward
+        const dir = p.f || 1;
+        ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineCap = "round";
+        for (let k = 0; k < 4; k++) { const yy = sy - 12 - k * 16, len = 40 + (k % 2) * 22; ctx.lineWidth = 4 - k * 0.6; ctx.beginPath(); ctx.moveTo(sx - dir * 22, yy); ctx.lineTo(sx - dir * (22 + len), yy); ctx.stroke(); }
+        ctx.strokeStyle = color; ctx.globalAlpha = 0.5; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(sx - dir * 18, sy - 40); ctx.lineTo(sx - dir * 74, sy - 40); ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.lineCap = "butt";
+      }
       ctx.save(); if (blink) ctx.globalAlpha = 0.45;
-      if (p.form) drawCreatureForm(ctx, p.form, p, sx, sy, t, color, 1.3); else drawKnight(ctx, p, sx, sy, t, color);
+      if (p.dashT > 0 && !(p.flatT > 0)) { ctx.translate(sx, sy); ctx.rotate(0.22 * (p.f || 1)); ctx.translate(-sx, -sy); }
+      if (p.flatT > 0) {                                    // squished flat as a pancake (and pops back up)
+        const k = Math.min(1, p.flatT / 0.15), wy = 0.28 + (1 - k) * 0.72, wx = 1 + 0.5 * k;
+        ctx.translate(sx, GROUND + p.y); ctx.scale(wx, wy);
+        if (p.form) drawCreatureForm(ctx, p.form, { ...p, act: null }, 0, 0, t, color, 1.3); else drawKnight(ctx, { ...p, act: null, moving: false }, 0, 0, t, color, { noStars: true });
+        ctx.restore(); ctx.save();
+        for (let k2 = 0; k2 < 3; k2++) { const a = t * 5 + k2 * TAU / 3; ell(ctx, sx + Math.cos(a) * 22, GROUND + p.y - 26 + Math.sin(a) * 5, 3, 3, "#ffe066"); }
+      } else if (p.form) drawCreatureForm(ctx, p.form, p, sx, sy, t, color, 1.3); else drawKnight(ctx, p, sx, sy, t, color);
       ctx.restore();
       // name tag, and the revive ring over a knocked-out knight
       ctx.font = "800 12px system-ui"; ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = INK;
@@ -672,6 +940,8 @@ export function drawScene(ctx, st, t, opts = {}) {
   for (const th of things) th.draw();
   for (const b of st.proj) drawProj(ctx, b, b.x - cam, GROUND + b.y - b.z);
   for (const f of st.fx) drawFx(ctx, f, f.x - cam, GROUND + f.y - f.z);
+  for (const b of st.haz || []) if (b.warn > 0) drawRoller(ctx, b, cam, t);
+  if (L.theme === "village" || L.theme === "pass") snowfall(ctx, cam, t);
   ctx.restore();
   drawHud(ctx, st, t, opts);
 }
@@ -706,16 +976,31 @@ function drawHud(ctx, st, t, opts) {
       ctx.fillText(ready ? `X: ${P.name}` : `${P.name} ${Math.ceil(p.pwCd)}`, x + 224, y + 20); ctx.textAlign = "left";
     }
   });
-  // lives
-  const heartsY = st.enemies.some(e => ENEMIES[e.type].boss && e.s !== "dead") ? 100 : 76;
-  for (let k = 0; k < (st.lives ?? 0); k++) heart(ctx, VIEW_W / 2 - (st.lives - 1) * 16 + k * 32, heartsY);
-  // boss bar, across the top between the two players' panels
+  // across the top, between the two players' panels: the boss bar, the village bar, then the lives
+  let top = 44;
   const boss = st.enemies.find(e => ENEMIES[e.type].boss && e.s !== "dead");
   if (boss) {
-    rr(ctx, VIEW_W / 2 - 200, 44, 400, 40, 12, "rgba(20,16,32,0.72)", "rgba(255,214,90,0.5)", 1.5);
+    rr(ctx, VIEW_W / 2 - 200, top, 400, 40, 12, "rgba(20,16,32,0.72)", "rgba(255,214,90,0.5)", 1.5);
     ctx.font = "900 14px system-ui"; ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = INK;
-    ctx.strokeText(ENEMIES[boss.type].name, VIEW_W / 2, 60); ctx.fillStyle = "#ffd65a"; ctx.fillText(ENEMIES[boss.type].name, VIEW_W / 2, 60);
-    bar(ctx, VIEW_W / 2 - 186, 66, 372, 12, boss.hp / boss.maxHp, "#e2453c");
+    ctx.strokeText(ENEMIES[boss.type].name, VIEW_W / 2, top + 16); ctx.fillStyle = "#ffd65a"; ctx.fillText(ENEMIES[boss.type].name, VIEW_W / 2, top + 16);
+    bar(ctx, VIEW_W / 2 - 186, top + 22, 372, 12, boss.hp / boss.maxHp, "#e2453c");
+    top += 48;
+  }
+  if (st.villageMax) {
+    const L = LEVELS[st.level], frac = st.village / st.villageMax, low = frac < 0.3;
+    rr(ctx, VIEW_W / 2 - 150, top, 300, 30, 10, "rgba(20,16,32,0.72)", low && Math.floor(t * 4) % 2 ? "#ff5d73" : "rgba(159,216,255,0.5)", 1.5);
+    ctx.font = "900 12px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = "#9fd8ff"; ctx.fillText(L.protect?.name || "Village", VIEW_W / 2 - 140, top + 19);
+    bar(ctx, VIEW_W / 2 - 50, top + 9, 190, 12, frac, low ? "#ff5d73" : "#7fd0ff");
+    top += 38;
+  }
+  const heartsY = top > 44 ? top + 12 : 76;
+  for (let k = 0; k < (st.lives ?? 0); k++) heart(ctx, VIEW_W / 2 - (st.lives - 1) * 16 + k * 32, heartsY);
+  if (st.banner) {                                       // "AMBUSH!", "Protect the huts!", the boss's name...
+    const b = st.banner, pop = Math.min(1, (2.2 - b.t) * 6), a = Math.min(1, b.t * 2);
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(VIEW_W / 2, 250); ctx.scale(0.6 + 0.4 * pop, 0.6 + 0.4 * pop);
+    ctx.font = "900 48px system-ui"; ctx.textAlign = "center"; ctx.lineWidth = 8; ctx.strokeStyle = INK;
+    ctx.strokeText(b.text, 0, 0); ctx.fillStyle = b.color || "#ffe066"; ctx.fillText(b.text, 0, 0);
+    ctx.restore();
   }
   if (st.go > 0 && Math.floor(t * 3) % 2 === 0) {
     ctx.font = "900 46px system-ui"; ctx.textAlign = "right"; ctx.lineWidth = 6; ctx.strokeStyle = INK;

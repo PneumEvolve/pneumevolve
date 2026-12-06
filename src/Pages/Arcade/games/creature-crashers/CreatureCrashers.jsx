@@ -15,7 +15,7 @@
 //     it ("cend"). XP is shared out with "cxp" and saved on each player's own account.
 //
 // Controls: arrows / WASD move · J or Z attack · X your colour's power (a creature's
-// special) · L bow · Space jump · C become your creature · Q switch creature · Esc menu.
+// special) · L bow · Space dash · C become your creature · Q switch creature · Esc menu.
 // Touch: joystick on the left, buttons on the right. No emojis: all drawn in code.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -34,7 +34,7 @@ const KEYMAP = {
   ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right", d: "right", D: "right",
   ArrowUp: "up", w: "up", W: "up", ArrowDown: "down", s: "down", S: "down",
   j: "atk", J: "atk", z: "atk", Z: "atk", x: "hvy", X: "hvy",
-  " ": "jump", l: "bow", L: "bow", i: "bow", I: "bow", c: "beast", C: "beast", q: "swap", Q: "swap",
+  " ": "dash", l: "bow", L: "bow", i: "bow", I: "bow", c: "beast", C: "beast", q: "swap", Q: "swap",
 };
 const r1 = (v) => Math.round(v * 10) / 10;
 
@@ -43,7 +43,7 @@ function actFrom(p, a) {
   if (!a) return null;
   const [slot, idx, t] = a;
   const F = p.form ? CREATURES[p.form] : null;
-  const def = slot === "light" ? (F ? F.light : KNIGHT.light)[idx] : slot === "heavy" ? KNIGHT.heavy : slot === "air" ? KNIGHT.air
+  const def = slot === "light" ? (F ? F.light : KNIGHT.light)[idx] : slot === "heavy" ? KNIGHT.heavy
     : slot === "power" ? powerOf(p.color) : slot === "bow" ? BOW : F?.special;
   return def ? { slot, def, t, done: 99, every: 0 } : null;
 }
@@ -163,16 +163,16 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     }
   }, [update]);
   useArcadeEvent(net, "cxp", (m) => { if (!live.current.host) gainXp(m.n); });
-  const endLevel = useCallback((won) => {
+  const endLevel = useCallback((won, why) => {
     const lv = runRef.current.level;
     if (won) {
       gainXp(CLEAR_XP);
       update(prev => ({ maxLevel: Math.max(prev.maxLevel || 1, Math.min(LEVELS.length, lv + 2)) }));
       sfx.fanfare();
     }
-    setResult({ won, xp: runRef.current.xp, before: runRef.current.before, level: lv });
+    setResult({ won, why, xp: runRef.current.xp, before: runRef.current.before, level: lv });
   }, [gainXp, update]);
-  useArcadeEvent(net, "cend", (m) => { if (!live.current.host) endLevel(m.won); });
+  useArcadeEvent(net, "cend", (m) => { if (!live.current.host) endLevel(m.won, m.why); });
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 3500); return () => clearTimeout(id); }, [toast]);
 
   // ── network: the guest's knight on the host, the host's snapshot on the guest ──
@@ -180,7 +180,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     const st = stRef.current, L = live.current;
     if (!st || !L.host) return;
     const p = st.players[1 - L.mySlot]; if (!p || p.gone) return;
-    p.x = m.x; p.y = m.y; p.z = m.z; p.f = m.f; p.moving = !!m.m; p.walk = m.w; p.burrow = !!m.b; p.hurtT = m.h || 0;
+    p.x = m.x; p.y = m.y; p.z = m.z; p.f = m.f; p.moving = !!m.m; p.walk = m.w; p.burrow = !!m.b; p.hurtT = m.h || 0; p.flatT = m.fl || 0; p.dashT = m.dt || 0;
     p.act = actFrom(p, m.a); if (m.a && p.act?.slot === "light") p.combo = m.a[1];
   });
   useArcadeEvent(net, "ca", (m) => {
@@ -193,7 +193,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
   useArcadeEvent(net, "ck", (m) => {
     const st = stRef.current, L = live.current;
     if (!st || L.host) return;
-    applyKnock(st.players[L.mySlot], m.kx, m.kz);
+    applyKnock(st.players[L.mySlot], m.kx, m.kz, m.fl);
   });
   useArcadeEvent(net, "cs", (m) => {
     const st = stRef.current, L = live.current;
@@ -201,10 +201,10 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     st.t = m.t; st.phase = m.ph; st.camX = m.cam; st.lock = m.lock; st.go = m.go; st.exit = !!m.ex; st.lives = m.lv; st.wave = m.wv;
     m.p.forEach((q, i) => {
       const p = st.players[i]; if (!p || !q) return;
-      const [x, y, z, f, mv, walk, hp, maxHp, meter, form, formT, down, reviveT, act, inv, lvl, color, creature, hat] = q;
+      const [x, y, z, f, mv, walk, hp, maxHp, meter, form, formT, down, reviveT, act, inv, lvl, color, creature, hat, flatT, dashing] = q;
       if (form !== p.form) { p.form = form; p.act = null; }
       Object.assign(p, { hp, maxHp, meter, formT, down: !!down, reviveT, lvl, color, creature, hat: hat || p.hat });
-      if (i !== L.mySlot) { Object.assign(p, { x, y, z, f, moving: !!mv, walk, inv }); p.act = actFrom(p, act); }
+      if (i !== L.mySlot) { Object.assign(p, { x, y, z, f, moving: !!mv, walk, inv, flatT: flatT || 0, dashT: dashing ? 0.1 : 0 }); p.act = actFrom(p, act); }
     });
     const seen = new Set();
     for (const q of m.e) {
@@ -218,6 +218,10 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     st.enemies = st.enemies.filter(e => seen.has(e.id));
     st.proj = m.b.map(([kind, x, y, z, vx]) => ({ kind, x, y, z, vx }));
     st.drops = m.d.map(([id, x, y]) => ({ id, x, y }));
+    if (m.hu) m.hu.forEach((hp, k) => { if (st.huts[k]) st.huts[k].hp = hp; });
+    st.village = m.vg ?? st.village;
+    st.haz = (m.hz || []).map(([id, x, y, vx, warn]) => ({ id, x, y, vx, warn }));
+    st.banner = m.bn ? { text: m.bn[0], color: m.bn[1], t: m.bn[2] } : null;
     for (const [k, x, y, z, big, f] of m.fx) st.fx.push({ k, x, y, z, big: !!big, f, t: 0 });
     for (const s of m.s || []) playSfx(s);
   });
@@ -269,7 +273,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
       if (!st || !gate(now)) return;
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       const me = st.players[L.mySlot];
-      const input = { ...keysRef.current, atk: !!pressRef.current.atk, hvy: !!pressRef.current.hvy, jump: !!pressRef.current.jump, beast: !!pressRef.current.beast, bow: !!pressRef.current.bow };
+      const input = { ...keysRef.current, atk: !!pressRef.current.atk, hvy: !!pressRef.current.hvy, dash: !!pressRef.current.dash, beast: !!pressRef.current.beast, bow: !!pressRef.current.bow };
       if (pressRef.current.swap) swapCreature();
       pressRef.current = {};
       const paused = st.phase !== "play";
@@ -278,7 +282,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
         acc -= DT;
         if (me && !paused) {
           const evs = stepPlayer(me, input, DT, boundsFor(st));
-          input.atk = input.hvy = input.jump = input.beast = input.bow = false;
+          input.atk = input.hvy = input.dash = input.beast = input.bow = false;
           for (const ev of evs) {
             if (L.host) {
               if (ev.tf) { if (transform(me)) st.events.push({ type: "sfx", s: "transform" }); }
@@ -295,14 +299,14 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
           }
           stepWorld(st, DT);
           for (const ev of st.events) {
-            if (ev.type === "knock") { if (ev.i === L.mySlot) applyKnock(me, ev.kx, ev.kz); else L.net.send("ck", { kx: ev.kx, kz: ev.kz }); }
+            if (ev.type === "knock") { if (ev.i === L.mySlot) applyKnock(me, ev.kx, ev.kz, ev.fl); else L.net.send("ck", { kx: ev.kx, kz: ev.kz, fl: ev.fl || 0 }); }
             else if (ev.type === "xp") { gainXp(ev.n); if (!L.solo) L.net.send("cxp", { n: ev.n }); }
             else if (ev.type === "sfx") { playSfx(ev.s); sfxQ.push(ev.s); }
             else if ((ev.type === "clear" || ev.type === "fail") && !ended) {
               ended = true;
               const won = ev.type === "clear";
-              if (!L.solo) L.net.send("cend", { won });
-              setTimeout(() => endLevel(won), won ? 900 : 1400);
+              if (!L.solo) L.net.send("cend", { won, why: ev.why || null });
+              setTimeout(() => endLevel(won, ev.why), won ? 900 : 1400);
             }
           }
           st.events.length = 0;
@@ -310,6 +314,8 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
           // guest: smooth the enemies toward the host's snapshot, age the effects
           for (const e of st.enemies) if (e.tx != null) { const k = Math.min(1, DT * 14); e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.z += (e.tz - e.z) * k; e.flash = Math.max(0, (e.flash || 0) - DT); }
           for (const b of st.proj) b.x += b.vx * DT;
+          for (const b of st.haz) { if (b.warn > 0) b.warn -= DT; else b.x += b.vx * DT; }
+          if (st.banner) { st.banner.t -= DT; if (st.banner.t <= 0) st.banner = null; }
           for (const f of st.fx) f.t += DT;
           st.fx = st.fx.filter(f => f.t < 0.6);
           st.t += DT;
@@ -319,7 +325,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
       if (!L.solo) {
         if (!L.host && now - lastSend > SEND_MS && me) {
           lastSend = now;
-          L.net.send("cp", { x: r1(me.x), y: r1(me.y), z: r1(me.z), f: me.f, m: me.moving ? 1 : 0, w: r1(me.walk), a: actTo(me), b: me.burrow ? 1 : 0, h: me.hurtT > 0 ? r1(me.hurtT) : 0 }, { volatile: true });
+          L.net.send("cp", { x: r1(me.x), y: r1(me.y), z: r1(me.z), f: me.f, m: me.moving ? 1 : 0, w: r1(me.walk), a: actTo(me), b: me.burrow ? 1 : 0, h: me.hurtT > 0 ? r1(me.hurtT) : 0, fl: me.flatT > 0 ? r1(me.flatT) : 0, dt: me.dashT > 0 ? Math.round(me.dashT * 100) / 100 : 0 }, { volatile: true });
         }
         if (L.host && now - lastSnap > SNAP_MS) {
           lastSnap = now;
@@ -327,11 +333,14 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
           fxNew.forEach(f => { f.sent = 1; });
           L.net.send("cs", {
             t: r1(st.t), ph: st.phase, cam: r1(st.camX), lock: st.lock == null ? null : r1(st.lock), go: r1(st.go), ex: st.exit ? 1 : 0, lv: st.lives, wv: st.wave,
-            p: st.players.map(p => p && [r1(p.x), r1(p.y), r1(p.z), p.f, p.moving ? 1 : 0, r1(p.walk), Math.ceil(p.hp), p.maxHp, Math.floor(p.meter), p.form, r1(p.formT), p.down ? 1 : 0, r1(p.reviveT), actTo(p), r1(p.inv), p.lvl, p.color, p.creature, p.hat]),
+            p: st.players.map(p => p && [r1(p.x), r1(p.y), r1(p.z), p.f, p.moving ? 1 : 0, r1(p.walk), Math.ceil(p.hp), p.maxHp, Math.floor(p.meter), p.form, r1(p.formT), p.down ? 1 : 0, r1(p.reviveT), actTo(p), r1(p.inv), p.lvl, p.color, p.creature, p.hat, p.flatT > 0 ? r1(p.flatT) : 0, p.dashT > 0 ? 1 : 0]),
             e: st.enemies.map(e => [e.id, e.type, r1(e.x), r1(e.y), r1(e.z), e.f, e.s, Math.ceil(e.hp), e.maxHp, e.moving ? 1 : 0, e.flash > 0.08 ? 1 : 0, r1(e.t), e.dot ? (e.dot.k === "burn" ? 1 : 2) : 0]),
             b: st.proj.map(b => [b.kind, r1(b.x), r1(b.y), r1(b.z), b.vx]),
             d: st.drops.map(d => [d.id, r1(d.x), r1(d.y)]),
             fx: fxNew.map(f => [f.k, r1(f.x), r1(f.y), r1(f.z), f.big ? 1 : 0, f.f || 0]),
+            hu: st.huts.length ? st.huts.map(h => Math.ceil(h.hp)) : undefined, vg: st.villageMax ? Math.ceil(st.village) : undefined,
+            hz: st.haz.length ? st.haz.map(b => [b.id, r1(b.x), r1(b.y), b.vx, r1(b.warn)]) : undefined,
+            bn: st.banner ? [st.banner.text, st.banner.color, r1(st.banner.t)] : 0,
             s: sfxQ,
           }, { volatile: true });
           sfxQ = [];
@@ -366,7 +375,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
         <Overlay onClose={() => setMenuOpen(false)}>
           <div style={{ fontSize: 20, fontWeight: 900 }}>Paused</div>
           <div style={{ fontSize: 13, color: C.dim, textAlign: "left", lineHeight: 1.6 }}>
-            Move: arrows or WASD<br />Attack: J (press again for a combo)<br />Power: X ({powerOf(meP?.color ?? 0).name}; as a creature: its special move)<br />Bow: L<br />Jump: Space (attack in the air to slam down)<br />Become your creature: C (when the meter is full)<br />Switch creature: Q
+            Move: arrows or WASD<br />Attack: J (press again for a combo)<br />Power: X ({powerOf(meP?.color ?? 0).name}; as a creature: its special move)<br />Bow: L<br />Dash: Space (nothing can hurt you mid-dash!)<br />Become your creature: C (when the meter is full)<br />Switch creature: Q
           </div>
           <button onClick={() => setMenuOpen(false)} style={menuBtn(true)}>Keep playing</button>
           {(host || solo) && <button onClick={() => backToMenu(true)} style={menuBtn(false)}>Back to level select</button>}
@@ -396,6 +405,10 @@ function playSfx(s) {
     case "go": sfx.beep(true); break;
     case "boss": case "horn": sfx.whistle(); break;
     case "bossdown": sfx.fanfare(); break;
+    case "pop": case "squish": sfx.boing(); break;
+    case "throw": sfx.whoosh(); break;
+    case "rumble": sfx.boom(); break;
+    case "howl": sfx.whistle(); break;
     default: break;
   }
 }
@@ -488,8 +501,8 @@ function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick,
           <button onClick={onLeave} style={{ ...menuBtn(false), padding: "12px 18px" }}>Back to the arcade</button>
         </div>
         <div style={{ fontSize: 12, opacity: 0.6, lineHeight: 1.6 }}>
-          Keys: arrows or WASD move · J attack (press again for a combo) · X your power · L bow · Space jump · C become your creature · Q switch creature · Esc pause.
-          {" "}Tips: Shield Knights block your sword and arrows from the front, so use your power, jump-attack, or hit them from behind. When someone has a "!" over their head, they're about to swing: get out of the way!
+          Keys: arrows or WASD move · J attack (press again for a combo) · X your power · L bow · Space dash · C become your creature · Q switch creature · Esc pause.
+          {" "}Tips: Shield Knights block your sword and arrows from the front, so use your power, or dash behind them and hit them in the back. When someone has a "!" over their head, they're about to swing: get out of the way!
         </div>
       </div>
     </div>
@@ -546,11 +559,13 @@ function Banner({ color, creature, hat }) {
 function Result({ result, save, host, onNext, onRetry, onMenu }) {
   const before = levelOf(result.before), after = levelOf(save.xp);
   const fresh = CREATURE_IDS.filter(id => CREATURES[id].unlock > before.lvl && CREATURES[id].unlock <= after.lvl);
-  const last = result.level >= LEVELS.length - 1;
+  const last = result.level >= LEVELS.length - 1, Lv = LEVELS[result.level];
+  const lost = result.why === "village" ? `${Lv.foe} wrecked the village!` : `${Lv.foe} won this time`;
+  const tip = result.why === "village" ? "Try again: chase the raiders running at the huts. Hit one and it turns to fight you instead!" : `Try again: ${Lv.tip}`;
   return (
     <Overlay>
-      <div style={{ fontSize: 26, fontWeight: 900, color: result.won ? "#ffd65a" : "#ff8ab8" }}>{result.won ? (last ? "You saved the castle!" : "Level cleared!") : "The barbarians won this time"}</div>
-      <div style={{ fontSize: 15 }}>{result.won ? `${LEVELS[result.level].name} is safe.` : "Try again: jump over the King's shockwave, and watch for the \"!\""}</div>
+      <div style={{ fontSize: 26, fontWeight: 900, color: result.won ? "#ffd65a" : "#ff8ab8" }}>{result.won ? (Lv.win || "Level cleared!") : lost}</div>
+      <div style={{ fontSize: 15 }}>{result.won ? (last ? "That's every level, for now!" : `${Lv.name}: done!`) : tip}</div>
       <div style={{ fontSize: 15, fontWeight: 800 }}>+{result.xp} XP{after.lvl > before.lvl ? ` · Knight level ${after.lvl}!` : ""}</div>
       {fresh.map(id => <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "center" }}><CreaturePic id={id} color="#ffd65a" /><b style={{ color: "#ffd65a" }}>New creature: {CREATURES[id].name}!</b></div>)}
       {host ? (
@@ -597,7 +612,7 @@ function TouchPad({ keysRef, pressRef, meterFull, creature }) {
         <div {...btn("beast", creature ? "" : "BEAST", 64, "255,214,90", meterFull)} />
         <div {...btn("hvy", creature ? "SPECIAL" : "POWER", 72, "200,120,255")} />
         <div style={{ width: 1 }} />
-        <div {...btn("jump", "JUMP", 72, "120,200,255")} />
+        <div {...btn("dash", "DASH", 72, "120,200,255")} />
         <div {...btn("atk", "ATTACK", 88, "255,110,90")} />
       </div>
     </>

@@ -17,7 +17,6 @@ export const HITS = {
   k_l2:   { dmg: 6,  reach: 58, band: 26, kx: 60 },
   k_l3:   { dmg: 11, reach: 64, band: 28, kx: 260, stun: 0.5 },
   k_h:    { dmg: 13, reach: 62, band: 28, kx: 120, kz: 430 },           // launcher: pops them up
-  k_air:  { dmg: 9,  reach: 56, band: 30, kx: 140, kz: -200, zr: 90 },  // jump slash: slams them down
   // each colour's power (X). Powers can't be blocked by shields.
   r_bolt:  { dmg: 15, kx: 60, stun: 0.9, power: true },                                 // Red: each lightning strike
   b_wave:  { dmg: 12, kx: 360, power: true },                                     // Blue: the water slash wave (it flies)
@@ -53,13 +52,15 @@ export const HITS = {
   s_sp:   { dmg: 28, radius: 120, kx: 200, kz: 480 },
 };
 
-// The knight's moves. light = combo (press again to chain), air = attack while jumping.
+// The knight's moves. light = combo (press again to chain).
 export const KNIGHT = {
-  name: "Knight", speed: 210, jump: 560,
+  name: "Knight", speed: 210,
   light: [{ dur: 0.28, hits: [0.1], kind: "k_l1" }, { dur: 0.28, hits: [0.1], kind: "k_l2" }, { dur: 0.42, hits: [0.14], kind: "k_l3" }],
   heavy: { dur: 0.5, hits: [0.22], kind: "k_h" },
-  air:   { dur: 0.3, hits: [0.08], kind: "k_air" },
 };
+// The dash (Space): a quick burst. Nothing can hurt you while you're dashing!
+//   speed: how fast   secs: how long it lasts   cd: seconds before you can dash again
+export const DASH = { speed: 640, secs: 0.22, cd: 0.6 };
 
 // Each colour is its own hero (a Dwarf, an Elf, an Urgal, a Skeleton) with its own weapon
 // and power (the X button).
@@ -154,16 +155,39 @@ export const ENEMIES = {
   archer: { name: "Archer",        hp: 30,  dmg: 7,  speed: 95,  range: 300, wind: 0.7, cd: 2.4, xp: 12, drop: 0.12, ranged: true },
   shield: { name: "Shield Knight", hp: 70,  dmg: 10, speed: 70,  reach: 56, wind: 0.55, cd: 1.5, xp: 16, drop: 0.15, blocks: true },
   brute:  { name: "Brute",         hp: 170, dmg: 16, speed: 60,  reach: 76, wind: 0.8, cd: 2,  xp: 40, drop: 0.5, armor: true, big: true },
-  king:   { name: "The Barbarian King", hp: 720, dmg: 18, speed: 90, reach: 90, wind: 0.75, cd: 1.6, xp: 220, armor: true, big: true, boss: true },
+  // the Ice Yeti's crew
+  pbear:  { name: "Polar Bear",    hp: 60,  dmg: 11, speed: 78,  reach: 56, wind: 0.6, cd: 1.5, xp: 14, drop: 0.14 },              // a little bear with a big hammer
+  awolf:  { name: "Arctic Wolf",   hp: 34,  dmg: 5,  speed: 125, reach: 50, wind: 0.28, cd: 0.75, xp: 12, drop: 0.12 },            // two daggers: quick, quick, quick
+  sarcher:{ name: "Snowball Thrower", hp: 30, dmg: 7, speed: 95, range: 300, wind: 0.6, cd: 2.2, xp: 12, drop: 0.12, ranged: true, snowball: true },
+  // ── bosses ──
+  //   summon: who they call for help (at 2/3 health, then 1/3)
+  //   charge: the rampage across the screen (dashes = how many in a row)
+  //   slam:   the big jump. shock = shockwave size (dash through it!), squish = land right on you and flatten you
+  king:   { name: "The Barbarian King", hp: 720, dmg: 18, speed: 90, reach: 90, wind: 0.75, cd: 1.6, xp: 220, armor: true, big: true, boss: true, size: 1.9,
+            summon: [["grunt", "grunt"], ["grunt", "grunt", "archer"]],
+            charge: { speed: 560, dmg: 16, wind: 0.9 },
+            slam: { shock: 240, shockDmg: 15 } },
+  yeti:   { name: "The Ice Yeti", hp: 700, dmg: 17, speed: 95, reach: 92, wind: 0.7, cd: 1.6, xp: 240, armor: true, big: true, boss: true, size: 1.9, swings: 2,   // two bats!
+            summon: [["pbear", "awolf"], ["pbear", "awolf", "sarcher"]],
+            charge: { speed: 620, dmg: 17, wind: 0.85, smashHuts: 8 },
+            slam: { squish: 90, squishDmg: 22, flat: 1.4, shock: 170, shockDmg: 10 } },
+  alpha:  { name: "Frostfang the Alpha Wolf", hp: 560, dmg: 14, speed: 125, reach: 80, wind: 0.5, cd: 1.1, xp: 240, armor: true, big: true, boss: true, size: 1.7,
+            summon: [["awolf", "awolf"], ["awolf", "awolf", "awolf"]],
+            charge: { speed: 800, dmg: 14, wind: 0.6, dashes: 3 } },
 };
 
 // ── Levels ───────────────────────────────────────────────────────────────────
 // Each wave: when the players walk to `at`, the screen locks and those enemies come in.
 // Beat them all and the screen scrolls on again. Clear every wave to finish the level.
+//   protect: enemies run for the village huts (hit them and they fight you instead). If the
+//            village bar runs out, you lose.
+//   ambush:  that wave's enemies burst out of the snow right next to you
+//   rollers: giant snowballs roll down the pass every few seconds (dash through them or step up/down!)
 export const LEVELS = [
   {
-    name: "The Castle Gate", len: 3400, theme: "gate", tough: 1,
+    name: "The Castle Gate", len: 3400, theme: "gate", tough: 1, foe: "The barbarians",
     blurb: "Barbarians are storming the castle! Knock them back out the gate.",
+    tip: "Watch for the \"!\" over an enemy, and step out of the way.",
     waves: [
       { at: 600,  foes: ["grunt", "grunt", "grunt"] },
       { at: 1300, foes: ["grunt", "grunt", "archer", "grunt"] },
@@ -172,8 +196,9 @@ export const LEVELS = [
     ],
   },
   {
-    name: "The Barbarian Camp", len: 4000, theme: "camp", tough: 1.12,
+    name: "The Barbarian Camp", len: 4000, theme: "camp", tough: 1.12, foe: "The barbarians",
     blurb: "Follow them back to their camp in the woods. Watch out for archers!",
+    tip: "Shield Knights block from the front: hit them from behind, or use your power (X).",
     waves: [
       { at: 600,  foes: ["grunt", "archer", "grunt", "archer", "grunt"] },
       { at: 1400, foes: ["shield", "shield", "archer", "archer"] },
@@ -183,13 +208,45 @@ export const LEVELS = [
     ],
   },
   {
-    name: "The Throne Room", len: 3600, theme: "keep", tough: 1.25,
+    name: "The Throne Room", len: 3600, theme: "keep", tough: 1.25, foe: "The barbarians",
     blurb: "The Barbarian King took over the castle. Kick him off the throne!",
+    tip: "Dash (Space) right through the King's shockwave and his charge, and watch for the \"!\"",
+    win: "You saved the castle!",
     waves: [
       { at: 600,  foes: ["shield", "shield", "shield", "archer", "archer"] },
       { at: 1400, foes: ["grunt", "grunt", "grunt", "brute", "grunt"] },
       { at: 2200, foes: ["archer", "archer", "archer", "shield", "shield", "grunt", "grunt"] },
       { at: 3000, foes: ["king"], boss: true },
+    ],
+  },
+  {
+    name: "The Snow Village", len: 4200, theme: "village", tough: 1.3, foe: "The Ice Yeti's crew",
+    blurb: "The Ice Yeti and his crew are raiding the Snow Village! Stop them before they wreck the huts.",
+    tip: "Stop the raiders running at the huts: hit one and it turns to fight you instead. Dash out of the red ring before the Yeti lands!",
+    win: "You saved the Snow Village!",
+    protect: { name: "Snow Village", hp: 100 },
+    huts: [420, 900, 1260, 1660, 2060, 2460, 2880, 3330, 3880],    // where the huts stand (the last one is the big hall)
+    waves: [
+      { at: 600,  foes: ["awolf", "pbear", "awolf"] },
+      { at: 1400, foes: ["pbear", "sarcher", "awolf", "sarcher", "pbear"] },
+      { at: 2200, foes: ["awolf", "awolf", "pbear", "sarcher", "awolf", "pbear"] },
+      { at: 3000, foes: ["pbear", "pbear", "sarcher", "awolf", "sarcher", "awolf", "pbear"] },
+      { at: 3700, foes: ["yeti"], boss: true },
+    ],
+  },
+  {
+    name: "Ambush in the Frozen Pass", len: 4400, theme: "pass", tough: 1.4, foe: "Frostfang's pack",
+    blurb: "Off to warn the next village, Pinecrest... but something is hiding in the snow. Watch for rolling snowballs!",
+    tip: "Dash through the giant snowballs (or step up or down out of the way). Frostfang dashes three times in a row!",
+    win: "You made it through the pass!",
+    rollers: { every: 6.5 },
+    waves: [
+      { at: 600,  foes: ["awolf", "awolf", "grunt", "awolf"], ambush: true },
+      { at: 1300, foes: ["pbear", "sarcher", "awolf", "sarcher"] },
+      { at: 2000, foes: ["pbear", "grunt", "awolf", "shield", "awolf", "sarcher"], ambush: true },
+      { at: 2700, foes: ["brute", "pbear", "sarcher", "awolf", "sarcher"] },
+      { at: 3400, foes: ["awolf", "awolf", "awolf", "sarcher", "awolf", "sarcher"], ambush: true },
+      { at: 4000, foes: ["alpha"], boss: true },
     ],
   },
 ];

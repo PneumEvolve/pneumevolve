@@ -6,13 +6,13 @@
 // fill your creature meter, then turn into a creature for a while.
 //
 // The world: x runs along the level, y is how far into the lane (0 back .. LANE front),
-// z is height off the ground (jumps, launches, the raven flying).
+// z is height off the ground (launches, pounces, the raven flying).
 //
 // Who runs what (see CreatureCrashers.jsx): each device moves its OWN knight
 // (stepPlayer). The host runs everything else: enemies, waves, hits (resolveHit),
 // health, the creature meter and transforming.
 
-import { HITS, KNIGHT, CREATURES, ENEMIES, LEVELS, TRANSFORM_SECS, METER_PER_DMG, BOW, WEAPONS, powerOf, knightHp, knightPower } from "./ccData";
+import { HITS, KNIGHT, DASH, CREATURES, ENEMIES, LEVELS, TRANSFORM_SECS, METER_PER_DMG, BOW, WEAPONS, powerOf, knightHp, knightPower } from "./ccData";
 
 export const VIEW_W = 960, VIEW_H = 540;
 export const LANE = 150;                      // depth of the walkable lane
@@ -34,14 +34,16 @@ export function newPlayer(i, { lvl = 1, color = i, creature = "wolf", hat = "cap
     meter: 0, form: null, formT: 0,
     act: null, combo: -1, comboT: 0, spCd: 0, pwCd: 0, bowCd: 0,
     hurtT: 0, kx: 0, inv: 0, down: false, reviveT: 0, burrow: false,
-    walk: 0, moving: false, dmgDealt: 0,
+    walk: 0, moving: false, dmgDealt: 0, flatT: 0, dashT: 0, dashCd: 0, dvx: 0, dvy: 0,
   };
 }
 const formOf = (p) => (p.form ? CREATURES[p.form] : null);
 export const floorZ = (p) => (p.form && CREATURES[p.form].fly ? CREATURES[p.form].fly : 0);
 
-// Move my own knight for one frame. input: { left, right, up, down, atk, hvy, jump, beast }
-// (atk / hvy / jump / beast are "just pressed this frame").
+// Move my own knight for one frame. input: { left, right, up, down, atk, hvy, dash, beast, bow }
+// (atk / hvy / dash / beast / bow are "just pressed this frame").
+// The dash: a quick burst the way you're pushing (or facing). Nothing can hurt you mid-dash,
+// so dash THROUGH a shockwave, a charge or a giant snowball.
 // Returns what happened: [{ kind, x, y, z, f }] attack hits to resolve, { shoot } feathers,
 // { tf: true } wants to turn into its creature.
 export function stepPlayer(p, input, dt, bounds) {
@@ -52,10 +54,15 @@ export function stepPlayer(p, input, dt, bounds) {
   p.spCd = Math.max(0, p.spCd - dt);
   p.pwCd = Math.max(0, (p.pwCd || 0) - dt);
   p.bowCd = Math.max(0, (p.bowCd || 0) - dt);
+  p.dashCd = Math.max(0, (p.dashCd || 0) - dt);
   if (p.form) { p.formT -= dt; if (p.formT <= 0) { p.form = null; p.formT = 0; p.act = null; } }
   const fz = floorZ(p);
 
   if (p.down) { p.act = null; p.burrow = false; p.vz = 0; p.z = Math.max(0, p.z - 300 * dt); return out; }
+  if (p.flatT > 0) {                                    // squished flat (the Yeti, a giant snowball): pop back up in a moment
+    p.flatT = Math.max(0, p.flatT - dt); p.act = null; p.burrow = false; p.vz = 0; p.z = fz; p.moving = false; p.hurtT = 0;
+    return out;
+  }
 
   // gravity (the raven hovers at its flying height and bobs)
   if (p.z > fz || p.vz !== 0) {
@@ -65,7 +72,20 @@ export function stepPlayer(p, input, dt, bounds) {
   if (fz && p.z <= fz + 1) p.z = fz + Math.sin(performance_now() * 0.004 + p.i) * 4;
   const grounded = p.z <= fz + 6 && p.vz <= 0;
 
-  if (p.hurtT > 0) {                                    // knocked back: no control for a moment
+  // start a dash (you can cancel a sword combo into one, but not a power or a special)
+  if (input.dash && p.dashCd <= 0 && !(p.dashT > 0) && p.hurtT <= 0 && grounded && (!p.act || p.act.slot === "light" || p.act.slot === "bow")) {
+    let mx = (input.right ? 1 : 0) - (input.left ? 1 : 0), my = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+    if (!mx && !my) mx = p.f;
+    const n = Math.hypot(mx, my * 0.8) || 1;
+    p.dvx = mx / n; p.dvy = (my * 0.8) / n; if (mx) p.f = mx;
+    p.dashT = DASH.secs; p.dashCd = DASH.cd; p.act = null; p.burrow = false;
+  }
+  if (p.dashT > 0) {                                    // mid-dash: zoom!
+    const sp = DASH.speed * (F ? 0.85 : 1);
+    p.dashT = Math.max(0, p.dashT - dt);
+    p.x += p.dvx * sp * dt; p.y += p.dvy * sp * 0.7 * dt;
+    p.moving = true; p.walk += dt * 6;
+  } else if (p.hurtT > 0) {                                    // knocked back: no control for a moment
     p.hurtT -= dt; p.x += p.kx * dt; p.kx *= Math.pow(0.02, dt);
     p.act = null;
   } else if (p.act) {
@@ -78,16 +98,11 @@ export function stepPlayer(p, input, dt, bounds) {
     if (mx) p.f = mx;
     p.moving = !!(mx || my);
     if (p.moving) p.walk += dt * (sp / 60);
-    // jump (not while flying or a heavy creature that can't)
-    if (input.jump && grounded && !fz) { p.vz = KNIGHT.jump * (F ? 0.85 : 1); p.z += 1; }
     // attacks
     if (input.atk) {
-      if (!F && !grounded) start(p, "air", KNIGHT.air);
-      else {
-        const list = F ? F.light : KNIGHT.light;
-        const idx = p.comboT > 0 ? (p.combo + 1) % list.length : 0;
-        p.combo = idx; start(p, "light", list[idx]);
-      }
+      const list = F ? F.light : KNIGHT.light;
+      const idx = p.comboT > 0 ? (p.combo + 1) % list.length : 0;
+      p.combo = idx; start(p, "light", list[idx]);
     } else if (input.hvy) {
       if (!F) { if (p.pwCd <= 0) { const P = powerOf(p.color); start(p, "power", P); p.pwCd = P.cd; } }
       else if (p.spCd <= 0) { start(p, "special", F.special); p.spCd = F.special.cd; }
@@ -163,7 +178,9 @@ export function playerEvent(st, p, ev) {
 }
 
 // Knocked back (on whichever device owns that knight).
-export function applyKnock(p, kx, kz) {
+export function applyKnock(p, kx, kz, flat) {
+  if (!p) return;
+  if (flat) { p.flatT = flat; p.hurtT = 0; p.kx = 0; p.act = null; p.burrow = false; return; }
   p.hurtT = 0.32; p.kx = kx; p.act = null; p.burrow = false;
   if (kz) { p.vz = kz; p.z += 1; }
 }
@@ -185,20 +202,32 @@ export function newGame(levelIdx, players, opts = {}) {
     enemies: [], proj: [], drops: [], fx: [], events: [],
     camX: 0, lock: null, wave: 0, spawnQ: [], go: 0, exit: false, bossDead: false,
     lives: LIVES, upT: 0,                                // if everyone's knocked out, a life gets you all back up
+    huts: (L.huts || []).map((x, k, all) => ({ x, hp: hutHp(L, k === all.length - 1), maxHp: hutHp(L, k === all.length - 1), big: k === all.length - 1 })),
+    village: L.protect ? L.protect.hp : 0, villageMax: L.protect ? L.protect.hp : 0,
+    haz: [], rollT: 3, banner: null, failWhy: null,
     hpMul: (L.tough || 1) * (1 + 0.5 * (n - 1)), dmgMul: 1 + 0.1 * levelIdx,
     rand: opts.rand || Math.random,
   };
 }
 
-export function spawnEnemy(st, type, side) {
+const hutHp = (L, big) => (L.protect ? (big ? 60 : 32) : 0);
+
+// side: -1 walks in from the left, 1 from the right.  pop: bursts out of the snow on screen instead (an ambush!)
+export function spawnEnemy(st, type, side, opts = {}) {
   const D = ENEMIES[type];
-  const x = side < 0 ? st.camX - 70 : st.camX + VIEW_W + 70;
+  let x = side < 0 ? st.camX - 70 : st.camX + VIEW_W + 70;
+  if (opts.pop) {
+    x = st.camX + 110 + st.rand() * (VIEW_W - 220);
+    for (const p of st.players) if (p && Math.abs(p.x - x) < 110) x += (x > p.x ? 1 : -1) * 150;
+    x = clamp(x, st.camX + 60, st.camX + VIEW_W - 60);
+  }
   const e = {
     id: uid++, type, x, y: 20 + st.rand() * (LANE - 40), z: 0, vz: 0, vx: 0, f: -side,
     hp: Math.round(D.hp * st.hpMul), maxHp: Math.round(D.hp * st.hpMul),
     s: "walk", t: 0, cd: 0.6 + st.rand() * 1.2, stun: 0, hitBy: {}, flash: 0, gone: 0,
-    special: 6 + st.rand() * 2, slam: 10, summoned: 0, hitP: {},
+    special: 6 + st.rand() * 2, slam: 10, summoned: 0, hitP: {}, raid: !!opts.raid, dash: 0,
   };
+  if (opts.pop) { e.s = "pop"; e.z = 1; e.vz = 520; e.f = sgn((st.players[0]?.x ?? x) - x); st.fx.push({ k: "snow", x, y: e.y, z: 0, t: 0, big: 1 }); }
   st.enemies.push(e);
   return e;
 }
@@ -215,14 +244,19 @@ function stepWaves(st, dt) {
     const w = L.waves[st.wave];
     if (w && maxX >= w.at) {
       st.lock = clamp(w.at - VIEW_W * 0.45, st.camX, st.len - VIEW_W);
-      w.foes.forEach((type, k) => st.spawnQ.push({ type, side: w.boss ? 1 : (k % 2 ? -1 : 1), t: 0.4 + k * 0.7 }));
+      // on a protect level every other fighter is a raider who runs for the huts
+      w.foes.forEach((type, k) => st.spawnQ.push({ type, side: w.boss ? 1 : (k % 2 ? -1 : 1), t: (w.ambush ? 0.15 : 0.4) + k * (w.ambush ? 0.25 : 0.7),
+        pop: !!w.ambush, raid: !!L.protect && !w.boss && !ENEMIES[type].ranged && k % 2 === 0 }));
       st.go = 0;
       st.events.push({ type: "sfx", s: w.boss ? "boss" : "wave" });
+      if (w.ambush) banner(st, "AMBUSH!", "#ff8a5a");
+      else if (w.boss) banner(st, ENEMIES[w.foes[0]].name + "!", "#ffd65a");
+      else if (L.protect && st.wave === 0) banner(st, "Protect the huts!", "#9fd8ff");
     }
   } else {
     st.camX += (st.lock - st.camX) * Math.min(1, dt * 4);
     for (const q of st.spawnQ) q.t -= dt;
-    while (st.spawnQ.length && st.spawnQ[0].t <= 0) { const q = st.spawnQ.shift(); spawnEnemy(st, q.type, q.side); }
+    while (st.spawnQ.length && st.spawnQ[0].t <= 0) { const q = st.spawnQ.shift(); spawnEnemy(st, q.type, q.side, q); if (q.pop) st.events.push({ type: "sfx", s: "pop" }); }
     if (!st.spawnQ.length && !st.enemies.some(e => e.s !== "dead")) {
       st.lock = null; st.wave++;
       if (st.wave >= L.waves.length) { st.exit = true; st.exitT = 2.2; if (L.waves[L.waves.length - 1].boss) finish(st); }
@@ -236,6 +270,7 @@ function stepWaves(st, dt) {
     if (st.exitT <= 0 || maxX >= st.len - 90) finish(st);
   }
 }
+function banner(st, text, color) { st.banner = { text, color, t: 2.2 }; }
 function finish(st) {
   if (st.phase !== "play") return;
   st.phase = "clear";
@@ -306,6 +341,7 @@ function hitEnemy(st, p, e, H, ev, power) {
     st.fx.push({ k: "hit", x: e.x - dir * 8, y: e.y, z: e.z + (D.big ? 50 : 34), t: 0, big: dmg >= 14 });
   }
   e.flash = 0.12;
+  e.raid = false;                                        // (a raider you hit forgets the huts and comes for you)
   if (H.burn) e.dot = { k: "burn", dps: H.burn.dps, t: H.burn.secs, acc: 0, owner: p.i };
   if (H.poison) e.dot = { k: "poison", dps: H.poison.dps, t: H.poison.secs, acc: 0, owner: p.i };
   e.hp -= dmg;
@@ -323,18 +359,20 @@ function kill(st, e, dir) {
 }
 
 // Hurt a knight (host). Returns the knock to apply on that knight's own device, or null.
-export function hurtPlayer(st, p, dmg, kx, kz = 0) {
-  if (p.down || p.inv > 0 || p.burrow) return null;
+export function hurtPlayer(st, p, dmg, kx, kz = 0, flat = 0) {
+  if (p.down || p.inv > 0 || p.burrow || p.dashT > 0) return null;     // (you can't be hit mid-dash)
   const F = formOf(p);
   dmg *= st.dmgMul * (F ? 1 - F.armor : 1);
-  p.hp -= dmg; p.inv = 0.55;
+  p.hp -= dmg; p.inv = 0.55 + flat;
+  if (flat) { p.flatT = flat; st.fx.push({ k: "squish", x: p.x, y: p.y, z: 0, t: 0 }); st.events.push({ type: "sfx", s: "squish" }); }
   st.fx.push({ k: "ouch", x: p.x, y: p.y, z: p.z + 40, t: 0 });
   st.events.push({ type: "sfx", s: "ouch" });
   if (p.hp <= 0) {
     p.hp = 0; p.down = true; p.form = null; p.formT = 0; p.reviveT = 0;
     st.events.push({ type: "sfx", s: "down" });
   }
-  const knock = { i: p.i, kx: F ? kx * 0.4 : kx, kz: F ? 0 : kz };
+  const knock = { i: p.i, kx: F ? kx * 0.4 : kx, kz: F ? 0 : kz, fl: p.down ? 0 : flat };
+  if (p.down) p.flatT = 0;
   st.events.push({ type: "knock", ...knock });
   return knock;
 }
@@ -353,10 +391,12 @@ export function stepWorld(st, dt) {
     stepBodies(st, dt);
     for (const f of st.fx) f.t += dt;
     st.fx = st.fx.filter(f => f.t < 0.6);
-    st.proj = [];
+    st.proj = []; st.haz = [];
     return;
   }
   stepWaves(st, dt);
+  if (st.banner) { st.banner.t -= dt; if (st.banner.t <= 0) st.banner = null; }
+  stepRollers(st, dt);
   for (const e of st.enemies) stepDot(st, e, dt);
   for (const e of st.enemies) stepEnemy(st, e, dt);
   stepBodies(st, dt);
@@ -387,6 +427,7 @@ export function stepWorld(st, dt) {
       }
     } else { st.phase = "fail"; st.events.push({ type: "fail" }); }
   } else st.upT = 0;
+  if (st.villageMax && st.village <= 0 && st.phase === "play") { st.phase = "fail"; st.failWhy = "village"; st.events.push({ type: "fail", why: "village" }); }
   for (const f of st.fx) f.t += dt;
   st.fx = st.fx.filter(f => f.t < 0.6);
 }
@@ -431,10 +472,10 @@ function stepProj(st, dt) {
   for (const b of st.proj) {
     b.x += b.vx * dt; b.life -= dt;
     if (b.dz) b.z = Math.max(8, b.z + b.dz * dt);
-    if (b.kind === "arrow") {
+    if (b.kind === "arrow" || b.kind === "snow") {
       for (const p of st.players) {
         if (p.down || Math.abs(p.x - b.x) > 22 || Math.abs(p.y - b.y) > 18 || p.z > 110) continue;
-        if (hurtPlayer(st, p, b.dmg, sgn(b.vx) * 160)) { b.life = 0; break; }
+        if (hurtPlayer(st, p, b.dmg, sgn(b.vx) * (b.kind === "snow" ? 120 : 160))) { b.life = 0; if (b.kind === "snow") st.fx.push({ k: "snow", x: b.x, y: b.y, z: b.z, t: 0 }); break; }
       }
     } else if (b.kind === "parrow") {
       const p = st.players[b.owner];
@@ -472,17 +513,19 @@ function stepEnemy(st, e, dt) {
   if (e.s === "dead" || e.s === "fly") return;
   if (e.s === "down") { if (e.t > (D.big ? 0.5 : 0.75)) { e.s = "walk"; e.t = 0; e.cd = Math.max(e.cd, 0.4); } return; }
   if (e.s === "hurt") { e.stun -= dt; if (e.stun <= 0) { e.s = "walk"; e.t = 0; } return; }
+  if (e.s === "pop") { if (e.z <= 0 && e.t > 0.25) { e.s = "walk"; e.t = 0; e.cd = Math.max(e.cd, 0.5); } return; }   // just jumped out of the snow
   const up = st.players.filter(p => !p.down);
-  if (!up.length) return;
+  if (!up.length && !e.raid) return;
+  if (e.raid && !D.boss) return stepRaider(st, e, D, dt);
   let tgt = up[0];
   for (const p of up) if (Math.abs(p.x - e.x) + Math.abs(p.y - e.y) < Math.abs(tgt.x - e.x) + Math.abs(tgt.y - e.y)) tgt = p;
   e.cd -= dt;
-  if (D.boss) return stepKing(st, e, tgt, dt);
+  if (D.boss) return stepBoss(st, e, tgt, dt);
   if (e.s === "wind") {
     if (e.t >= D.wind) {
       if (D.ranged) {
-        st.proj.push({ id: uid++, kind: "arrow", x: e.x + e.f * 24, y: e.y, z: 38, vx: e.f * 420, life: 2.4, dmg: D.dmg });
-        st.events.push({ type: "sfx", s: "arrow" });
+        st.proj.push({ id: uid++, kind: D.snowball ? "snow" : "arrow", x: e.x + e.f * 24, y: e.y, z: 38, vx: e.f * (D.snowball ? 380 : 420), life: 2.4, dmg: D.dmg });
+        st.events.push({ type: "sfx", s: D.snowball ? "throw" : "arrow" });
       } else {
         for (const p of up) {
           const dx = (p.x - e.x) * e.f;
@@ -530,45 +573,123 @@ function stepEnemy(st, e, dt) {
   }
 }
 
-// The Barbarian King: big club swings, a charge across the room, and a jumping
-// slam that sends a shockwave along the floor (jump over it!). Calls for help twice.
-function stepKing(st, e, tgt, dt) {
-  const D = ENEMIES.king;
-  e.special -= dt; e.slam -= dt;
-  const hurtAll = (test, dmg, kx, kz) => { for (const p of st.players) if (!p.down && test(p) && !e.hitP[p.i]) { if (hurtPlayer(st, p, dmg, kx(p), kz)) e.hitP[p.i] = 1; } };
+// ── Raiders (protect levels): run for the nearest hut on screen and smash it ──
+function stepRaider(st, e, D, dt) {
+  let h = null;
+  for (const o of st.huts) if (o.hp > 0 && o.x > st.camX + 20 && o.x < st.camX + VIEW_W - 20 && (!h || Math.abs(o.x - e.x) < Math.abs(h.x - e.x))) h = o;
+  if (!h) { e.raid = false; return; }
+  e.cd -= dt;
+  const side = e.x < h.x ? -1 : 1, wantX = h.x + side * 34, wantY = 6;
+  if (e.s === "wind") {
+    if (e.t >= D.wind) { hitHut(st, h, D.dmg); e.s = "rest"; e.t = 0; e.cd = D.cd * (0.9 + st.rand() * 0.4); }
+    return;
+  }
+  if (e.s === "rest") { if (e.t > 0.3) { e.s = "walk"; e.t = 0; } return; }
+  const dx = wantX - e.x, dy = wantY - e.y, sp = D.speed * 1.1 * (e.dot?.k === "poison" ? 0.55 : 1);
+  if (Math.abs(dx) > 6) e.x += sgn(dx) * Math.min(Math.abs(dx), sp * dt);
+  if (Math.abs(dy) > 4) e.y += sgn(dy) * Math.min(Math.abs(dy), sp * 0.7 * dt);
+  e.moving = Math.abs(dx) > 6 || Math.abs(dy) > 4;
+  e.f = sgn(h.x - e.x);
+  if (!e.moving && e.cd <= 0) { e.s = "wind"; e.t = 0; }
+}
+export function hitHut(st, h, dmg) {
+  if (h.hp <= 0 || st.phase !== "play") return;
+  const was = h.hp;
+  h.hp = Math.max(0, h.hp - dmg);
+  st.village = Math.max(0, st.village - (was - h.hp));
+  st.fx.push({ k: "chip", x: h.x, y: 0, z: 40 + st.rand() * 40, t: 0 });
+  st.events.push({ type: "sfx", s: "smash" });
+  if (h.hp <= 0) { st.fx.push({ k: "snow", x: h.x, y: 0, z: 0, t: 0, big: 1 }); st.events.push({ type: "sfx", s: "boom" }); banner(st, "A hut fell!", "#ff8ab8"); }
+}
+
+// ── Rolling snowballs (the Frozen Pass): they roll in from the right, after a warning ──
+function stepRollers(st, dt) {
+  const R = LEVELS[st.level].rollers;
+  if (R && st.lock != null && st.phase === "play") {
+    st.rollT -= dt;
+    if (st.rollT <= 0) {
+      const up = st.players.filter(p => p && !p.down), aim = up.length ? up[Math.floor(st.rand() * up.length)].y : LANE / 2;
+      st.haz.push({ id: uid++, x: st.camX + VIEW_W + 70, y: clamp(aim + (st.rand() - 0.5) * 30, 14, LANE - 14), vx: -470, warn: 1.2, hit: {} });
+      st.rollT = R.every * (0.8 + st.rand() * 0.5);
+    }
+  }
+  for (const b of st.haz) {
+    if (b.warn > 0) { b.warn -= dt; if (b.warn <= 0) st.events.push({ type: "sfx", s: "rumble" }); continue; }
+    b.x += b.vx * dt;
+    for (const p of st.players) {                        // flattens a knight (dash through it, or step out of its lane!)
+      if (!p || p.down || b.hit["p" + p.i] || Math.abs(p.x - b.x) > 36 || Math.abs(p.y - b.y) > 26 || p.z > 34) continue;
+      b.hit["p" + p.i] = 1;
+      hurtPlayer(st, p, 12, 0, 0, 1);
+    }
+    for (const e of st.enemies) {                        // and bowls over enemies too!
+      if (e.s === "dead" || ENEMIES[e.type].boss || b.hit[e.id] || Math.abs(e.x - b.x) > 40 || Math.abs(e.y - b.y) > 28 || e.z > 34) continue;
+      b.hit[e.id] = 1;
+      e.hp -= 35; e.vx = -320; e.vz = 380; e.z = 1; e.s = "fly"; e.t = 0; e.flash = 0.12; e.raid = false;
+      st.fx.push({ k: "snow", x: e.x, y: e.y, z: 20, t: 0 });
+      if (e.hp <= 0) kill(st, e, -1);
+    }
+  }
+  st.haz = st.haz.filter(b => b.x > st.camX - 120);
+}
+
+// ── Bosses: the Barbarian King, the Ice Yeti, Frostfang ───────────────────────
+// Big swings (the Yeti swings both bats), a rampage across the screen, and a big jump:
+// the King's makes a shockwave (dash through it!), the Yeti lands right on you and squishes you
+// flat (get out from under him!). They call their crew for help twice.
+function stepBoss(st, e, tgt, dt) {
+  const D = ENEMIES[e.type], C = D.charge, S = D.slam;
+  e.special -= dt; if (S) e.slam -= dt;
+  const hurtAll = (test, dmg, kx, kz, flat) => { for (const p of st.players) if (!p.down && test(p) && !e.hitP[p.i]) { if (hurtPlayer(st, p, dmg, kx(p), kz, flat)) e.hitP[p.i] = 1; } };
+  const swing = (mul = 1) => {
+    e.hitP = {};
+    hurtAll(p => { const dx = (p.x - e.x) * e.f; return dx > -20 && dx < D.reach + 20 && Math.abs(p.y - e.y) < 40 && p.z < 50; }, D.dmg * mul, () => e.f * 380, 260);
+    st.events.push({ type: "sfx", s: "smash" });
+  };
   for (const [frac, k] of [[0.66, 1], [0.33, 2]]) {
     if (e.hp < e.maxHp * frac && e.summoned < k) {
       e.summoned = k;
-      spawnEnemy(st, "grunt", -1); spawnEnemy(st, "grunt", 1); if (k === 2) spawnEnemy(st, "archer", 1);
-      st.events.push({ type: "sfx", s: "horn" });
+      (D.summon[k - 1] || []).forEach((type, n) => spawnEnemy(st, type, n % 2 ? 1 : -1, { raid: st.villageMax > 0 && n % 2 === 0 && !ENEMIES[type].ranged }));   // (the Yeti's crew go for the huts)
+      st.events.push({ type: "sfx", s: e.type === "alpha" ? "howl" : "horn" });
     }
   }
   switch (e.s) {
     case "wind":
       if (e.t >= D.wind) {
-        e.hitP = {};
-        hurtAll(p => { const dx = (p.x - e.x) * e.f; return dx > -20 && dx < D.reach + 20 && Math.abs(p.y - e.y) < 40 && p.z < 50; }, D.dmg, () => e.f * 380, 260);
-        st.events.push({ type: "sfx", s: "smash" });
-        e.s = "rest"; e.t = 0; e.cd = D.cd;
+        swing();
+        if (D.swings > 1) { e.s = "wind2"; e.t = 0; }        // the second bat is coming!
+        else { e.s = "rest"; e.t = 0; e.cd = D.cd; }
       }
       return;
-    case "cwind":                                         // stomping, about to charge
-      if (e.t >= 0.9) { e.s = "charge"; e.t = 0; e.hitP = {}; st.events.push({ type: "sfx", s: "charge" }); }
+    case "wind2":
+      if (e.t >= 0.6) { swing(0.8); e.s = "rest"; e.t = 0; e.cd = D.cd; }
       return;
-    case "charge":
-      e.x += e.f * 560 * dt;
-      hurtAll(p => Math.abs(p.x - e.x) < 50 && Math.abs(p.y - e.y) < 34 && p.z < 46, 16, () => e.f * 420, 200);
-      if (e.t > 1.5 || e.x < st.camX + 40 || e.x > st.camX + VIEW_W - 40) { e.x = clamp(e.x, st.camX + 40, st.camX + VIEW_W - 40); e.s = "rest"; e.t = -0.6; e.special = 7 + st.rand() * 2; }
+    case "cwind":                                         // stomping, about to charge (Frostfang lines up each dash)
+      if (e.dash > 0) { e.y += sgn(tgt.y - e.y) * Math.min(Math.abs(tgt.y - e.y), 160 * dt); e.f = sgn(tgt.x - e.x); }
+      if (e.t >= (e.dash > 0 ? 0.4 : C.wind)) { e.s = "charge"; e.t = 0; e.hitP = {}; e.hutHit = {}; st.events.push({ type: "sfx", s: "charge" }); }
       return;
+    case "charge": {
+      e.x += e.f * C.speed * dt;
+      hurtAll(p => Math.abs(p.x - e.x) < 50 && Math.abs(p.y - e.y) < 34 && p.z < 46, C.dmg, () => e.f * 420, 200);
+      if (C.smashHuts) for (const h of st.huts) if (h.hp > 0 && !e.hutHit[h.x] && Math.abs(h.x - e.x) < 40) { e.hutHit[h.x] = 1; hitHut(st, h, C.smashHuts); }   // the Yeti rampages right through the huts
+      if (e.t > 1.5 || e.x < st.camX + 40 || e.x > st.camX + VIEW_W - 40) {
+        e.x = clamp(e.x, st.camX + 40, st.camX + VIEW_W - 40);
+        if (e.dash === 0 && C.dashes > 1) e.dash = C.dashes;
+        if (e.dash > 1) { e.dash--; e.s = "cwind"; e.t = 0; e.f = -e.f; }
+        else { e.dash = 0; e.s = "rest"; e.t = -0.6; e.special = 7 + st.rand() * 2; }
+      }
+      return;
+    }
     case "swind":                                         // crouching, about to jump
       if (e.t >= 0.6) { e.s = "slam"; e.t = 0; e.vz = 760; e.z = 1; e.landed = false; }
       return;
     case "slam":
       e.x += sgn(tgt.x - e.x) * Math.min(Math.abs(tgt.x - e.x), 260 * dt);
+      if (S.squish) e.y += sgn(tgt.y - e.y) * Math.min(Math.abs(tgt.y - e.y), 120 * dt);
       if (e.t > 0.2 && e.z <= 0 && !e.landed) {
         e.landed = true; e.hitP = {};
-        st.fx.push({ k: "wave", x: e.x, y: e.y, z: 0, t: 0 });
-        hurtAll(p => Math.hypot(p.x - e.x, (p.y - e.y) * 1.5) < 240 && p.z < 16, 15, (p) => sgn(p.x - e.x) * 300, 320);
+        st.fx.push({ k: "wave", x: e.x, y: e.y, z: 0, t: 0, big: S.squish ? 0 : 1 });
+        if (S.squish) hurtAll(p => Math.hypot(p.x - e.x, (p.y - e.y) * 1.5) < S.squish && p.z < 40, S.squishDmg, () => 0, 0, S.flat);   // SQUISH
+        hurtAll(p => Math.hypot(p.x - e.x, (p.y - e.y) * 1.5) < S.shock && p.z < 16, S.shockDmg, (p) => sgn(p.x - e.x) * 300, 320);
         st.events.push({ type: "sfx", s: "boom" });
         e.s = "rest"; e.t = -0.4; e.slam = 10 + st.rand() * 3;
       }
@@ -579,8 +700,8 @@ function stepKing(st, e, tgt, dt) {
     default: {
       const dx = tgt.x - e.x, dy = tgt.y - e.y;
       e.f = sgn(dx);
-      if (e.special <= 0 && Math.abs(dy) < 50) { e.s = "cwind"; e.t = 0; return; }
-      if (e.slam <= 0) { e.s = "swind"; e.t = 0; return; }
+      if (e.special <= 0 && Math.abs(dy) < 50) { e.s = "cwind"; e.t = 0; e.dash = 0; return; }
+      if (S && e.slam <= 0) { e.s = "swind"; e.t = 0; return; }
       if (Math.abs(dx) > D.reach * 0.8) e.x += sgn(dx) * D.speed * dt;
       if (Math.abs(dy) > 6) e.y += sgn(dy) * D.speed * 0.6 * dt;
       e.moving = Math.abs(dx) > D.reach * 0.8 || Math.abs(dy) > 6;
