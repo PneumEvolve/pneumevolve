@@ -256,6 +256,20 @@ function stepWaves(st, dt) {
   } else {
     st.camX += (st.lock - st.camX) * Math.min(1, dt * 4);
     for (const q of st.spawnQ) q.t -= dt;
+    // a safety net: if the only enemies left are stuck off the screen (or broken), after a
+    // few seconds bring them back on screen (or clear them), so a wave can never get stuck
+    const left = st.enemies.filter(e => e.s !== "dead");
+    const lost = (e) => !Number.isFinite(e.x) || !Number.isFinite(e.y) || !Number.isFinite(e.z) || !Number.isFinite(e.hp) || e.x < st.camX - 20 || e.x > st.camX + VIEW_W + 20;
+    if (!st.spawnQ.length && left.length && left.every(lost)) {
+      st.stuckT = (st.stuckT || 0) + dt;
+      if (st.stuckT > 4) {
+        st.stuckT = 0;
+        for (const e of left) {
+          if (!Number.isFinite(e.x) || !Number.isFinite(e.y) || !Number.isFinite(e.hp)) { e.hp = 0; e.s = "dead"; e.t = 0; e.x = st.camX + VIEW_W / 2; e.y = LANE / 2; e.z = 0; e.vx = e.vz = 0; e.gone = 1; continue; }
+          e.x = clamp(e.x, st.camX + 60, st.camX + VIEW_W - 60); e.z = Number.isFinite(e.z) ? e.z : 0; e.vx = 0;
+        }
+      }
+    } else st.stuckT = 0;
     while (st.spawnQ.length && st.spawnQ[0].t <= 0) { const q = st.spawnQ.shift(); spawnEnemy(st, q.type, q.side, q); if (q.pop) st.events.push({ type: "sfx", s: "pop" }); }
     if (!st.spawnQ.length && !st.enemies.some(e => e.s !== "dead")) {
       st.lock = null; st.wave++;

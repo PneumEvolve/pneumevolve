@@ -75,6 +75,8 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
   const partnerPickRef = useRef(null);
   partnerPickRef.current = partnerPick;
   const runNo = useRef(0);
+  const endedRun = useRef(null);                           // the run that's already ended (see endLevel)
+  const endSoon = useRef(null);                            // (the guest's backup: the host's snapshot says the level's over)
   const xpNow = useRef(save.xp || 0);                      // (counts up straight away, before the save catches up)
   if ((save.xp || 0) > xpNow.current) xpNow.current = save.xp || 0;
 
@@ -141,7 +143,10 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     if (L.host) return;
     if (L.screen === "play" && stRef.current && runNo.current === m.run) return;   // (already in this one)
     runNo.current = m.run;
+    clearTimeout(endSoon.current); endSoon.current = null;
     begin(m.level, m.picks);
+    // playing a level with your partner opens it for you too (so it's there when you're the one picking)
+    update(prev => ((prev.maxLevel || 1) > m.level ? null : { maxLevel: Math.min(LEVELS.length, m.level + 1) }));
     if (m.x != null && stRef.current?.players[L.mySlot]) stRef.current.players[L.mySlot].x = m.x;
   });
   const backToMenu = useCallback((tell) => {
@@ -159,20 +164,26 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     if (after > before) {
       const fresh = CREATURE_IDS.filter(id => CREATURES[id].unlock === after);
       setToast(`Level up! You're level ${after}${fresh.length ? `: ${CREATURES[fresh[0]].name} unlocked!` : "!"}`);
-      sfx.fanfare();
+      safe(() => sfx.fanfare());
     }
   }, [update]);
   useArcadeEvent(net, "cxp", (m) => { if (!live.current.host) gainXp(m.n); });
+  // The end of a level. It can be asked for more than once (the host's game loop, the
+  // host's "cend" message, the host's snapshots), but only happens once per run. The
+  // unlock and the results screen come first, so nothing (a sound that won't play, a
+  // lost message) can leave you stuck on a frozen screen without the next level.
   const endLevel = useCallback((won, why) => {
+    if (endedRun.current === runNo.current) return;
+    endedRun.current = runNo.current;
     const lv = runRef.current.level;
     if (won) {
-      gainXp(CLEAR_XP);
       update(prev => ({ maxLevel: Math.max(prev.maxLevel || 1, Math.min(LEVELS.length, lv + 2)) }));
-      sfx.fanfare();
+      safe(() => gainXp(CLEAR_XP));
     }
     setResult({ won, why, xp: runRef.current.xp, before: runRef.current.before, level: lv });
+    if (won) safe(() => sfx.fanfare());
   }, [gainXp, update]);
-  useArcadeEvent(net, "cend", (m) => { if (!live.current.host) endLevel(m.won, m.why); });
+  useArcadeEvent(net, "cend", (m) => { if (!live.current.host && (m.run == null || m.run === runNo.current)) endLevel(m.won, m.why); });
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 3500); return () => clearTimeout(id); }, [toast]);
 
   // ── network: the guest's knight on the host, the host's snapshot on the guest ──
@@ -198,6 +209,11 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
   useArcadeEvent(net, "cs", (m) => {
     const st = stRef.current, L = live.current;
     if (!st || L.host) return;
+    if (m.rn != null && m.rn !== runNo.current) return;     // (a late snapshot from the level before)
+    if (m.ph !== "play" && !endSoon.current && endedRun.current !== runNo.current) {
+      const won = m.ph === "clear", fw = m.fw;
+      endSoon.current = setTimeout(() => { endSoon.current = null; endLevel(won, fw); }, won ? 1400 : 1800);
+    }
     st.t = m.t; st.phase = m.ph; st.camX = m.cam; st.lock = m.lock; st.go = m.go; st.exit = !!m.ex; st.lives = m.lv; st.wave = m.wv;
     m.p.forEach((q, i) => {
       const p = st.players[i]; if (!p || !q) return;
@@ -281,14 +297,16 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
       while (acc >= DT) {
         acc -= DT;
         if (me && !paused) {
-          const evs = stepPlayer(me, input, DT, boundsFor(st));
-          input.atk = input.hvy = input.dash = input.beast = input.bow = false;
-          for (const ev of evs) {
-            if (L.host) {
-              if (ev.tf) { if (transform(me)) st.events.push({ type: "sfx", s: "transform" }); }
-              else if (playerEvent(st, me, ev)) st.events.push({ type: "sfx", s: "hit" });
-            } else L.net.send("ca", ev);
-          }
+          try {
+            const evs = stepPlayer(me, input, DT, boundsFor(st));
+            input.atk = input.hvy = input.dash = input.beast = input.bow = false;
+            for (const ev of evs) {
+              if (L.host) {
+                if (ev.tf) { if (transform(me)) st.events.push({ type: "sfx", s: "transform" }); }
+                else if (playerEvent(st, me, ev)) st.events.push({ type: "sfx", s: "hit" });
+              } else L.net.send("ca", ev);
+            }
+          } catch (err) { oops(err); }
         }
         if (L.host) {
           // the guest's knight: its timers run here (the host owns health, meter and form)
@@ -297,19 +315,22 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
             other.inv = Math.max(0, other.inv - DT);
             if (other.form) { other.formT -= DT; if (other.formT <= 0) { other.form = null; other.formT = 0; } }
           }
-          stepWorld(st, DT);
+          try { stepWorld(st, DT); } catch (err) { oops(err); }
           for (const ev of st.events) {
+            try {
             if (ev.type === "knock") { if (ev.i === L.mySlot) applyKnock(me, ev.kx, ev.kz, ev.fl); else L.net.send("ck", { kx: ev.kx, kz: ev.kz, fl: ev.fl || 0 }); }
             else if (ev.type === "xp") { gainXp(ev.n); if (!L.solo) L.net.send("cxp", { n: ev.n }); }
             else if (ev.type === "sfx") { playSfx(ev.s); sfxQ.push(ev.s); }
-            else if ((ev.type === "clear" || ev.type === "fail") && !ended) {
-              ended = true;
-              const won = ev.type === "clear";
-              if (!L.solo) L.net.send("cend", { won, why: ev.why || null });
-              setTimeout(() => endLevel(won, ev.why), won ? 900 : 1400);
-            }
+            } catch (err) { oops(err); }
           }
           st.events.length = 0;
+          // the level's over (checked every frame, not just once, so it can't be missed)
+          if (st.phase !== "play" && !ended) {
+            ended = true;
+            const won = st.phase === "clear", why = st.failWhy || null, run = runNo.current;
+            if (!L.solo) L.net.send("cend", { won, why, run });
+            setTimeout(() => { if (runNo.current === run) endLevel(won, why); }, won ? 900 : 1400);
+          }
         } else {
           // guest: smooth the enemies toward the host's snapshot, age the effects
           for (const e of st.enemies) if (e.tx != null) { const k = Math.min(1, DT * 14); e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.z += (e.tz - e.z) * k; e.flash = Math.max(0, (e.flash || 0) - DT); }
@@ -332,7 +353,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
           const fxNew = st.fx.filter(f => f.t <= 0.08 && !f.sent);
           fxNew.forEach(f => { f.sent = 1; });
           L.net.send("cs", {
-            t: r1(st.t), ph: st.phase, cam: r1(st.camX), lock: st.lock == null ? null : r1(st.lock), go: r1(st.go), ex: st.exit ? 1 : 0, lv: st.lives, wv: st.wave,
+            rn: runNo.current, fw: st.failWhy || null, t: r1(st.t), ph: st.phase, cam: r1(st.camX), lock: st.lock == null ? null : r1(st.lock), go: r1(st.go), ex: st.exit ? 1 : 0, lv: st.lives, wv: st.wave,
             p: st.players.map(p => p && [r1(p.x), r1(p.y), r1(p.z), p.f, p.moving ? 1 : 0, r1(p.walk), Math.ceil(p.hp), p.maxHp, Math.floor(p.meter), p.form, r1(p.formT), p.down ? 1 : 0, r1(p.reviveT), actTo(p), r1(p.inv), p.lvl, p.color, p.creature, p.hat, p.flatT > 0 ? r1(p.flatT) : 0, p.dashT > 0 ? 1 : 0]),
             e: st.enemies.map(e => [e.id, e.type, r1(e.x), r1(e.y), r1(e.z), e.f, e.s, Math.ceil(e.hp), e.maxHp, e.moving ? 1 : 0, e.flash > 0.08 ? 1 : 0, r1(e.t), e.dot ? (e.dot.k === "burn" ? 1 : 2) : 0]),
             b: st.proj.map(b => [b.kind, r1(b.x), r1(b.y), r1(b.z), b.vx]),
@@ -389,7 +410,14 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
 }
 
 // sounds for the game's events (all made by the shared arcade synth)
+// run something that mustn't stop the game if it goes wrong (sounds on some tablets, say)
+function safe(fn) { try { fn(); } catch (err) { oops(err); } }
+let oopsed = 0;
+function oops(err) { if (oopsed++ < 5) console.error("[creature-crashers]", err); }
 function playSfx(s) {
+  try { playSfxRaw(s); } catch (err) { oops(err); }
+}
+function playSfxRaw(s) {
   switch (s) {
     case "hit": sfx.crack(); break;
     case "ko": sfx.pop(); break;
