@@ -14,8 +14,8 @@
 //   • Menu picks go both ways ("csel"); the host starts a level ("cstart") and ends
 //     it ("cend"). XP is shared out with "cxp" and saved on each player's own account.
 //
-// Controls: arrows / WASD move · J or Z attack · K or X heavy (special as a creature)
-// · Space jump · E become your creature · Q switch creature · Esc menu.
+// Controls: arrows / WASD move · J or Z attack · X your colour's power (a creature's
+// special) · L bow · Space jump · C become your creature · Q switch creature · Esc menu.
 // Touch: joystick on the left, buttons on the right. No emojis: all drawn in code.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -23,8 +23,8 @@ import { useArcadeEvent } from "../../net/useArcadeRoom";
 import { useArcadeSave } from "../../net/useArcadeSave";
 import { C } from "../../ui";
 import { sfx, unlockSfx, isMuted, setMuted } from "../walk-3d/sfx";
-import { CREATURES, CREATURE_IDS, LEVELS, KNIGHT, CLEAR_XP, TRANSFORM_SECS, levelOf, unlockedCreatures, knightHp } from "./ccData";
-import { newPlayer, newGame, stepPlayer, stepWorld, resolveHit, shoot, transform, applyKnock, boundsFor, VIEW_W, VIEW_H, DT } from "./ccSim";
+import { CREATURES, CREATURE_IDS, LEVELS, KNIGHT, BOW, CLEAR_XP, TRANSFORM_SECS, POWERS, powerOf, levelOf, unlockedCreatures, knightHp } from "./ccData";
+import { newPlayer, newGame, stepPlayer, stepWorld, playerEvent, transform, applyKnock, boundsFor, VIEW_W, VIEW_H, DT } from "./ccSim";
 import { drawScene, drawCreatureCard, drawCreatureForm, drawKnight, P_COLORS, P_NAMES } from "./drawCrashers";
 import { canvasDpr, frameGate } from "../creature-farm/perf";
 
@@ -33,8 +33,8 @@ const isTouch = () => typeof window !== "undefined" && ("ontouchstart" in window
 const KEYMAP = {
   ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right", d: "right", D: "right",
   ArrowUp: "up", w: "up", W: "up", ArrowDown: "down", s: "down", S: "down",
-  j: "atk", J: "atk", z: "atk", Z: "atk", k: "hvy", K: "hvy", x: "hvy", X: "hvy",
-  " ": "jump", l: "jump", L: "jump", e: "beast", E: "beast", c: "beast", C: "beast", q: "swap", Q: "swap",
+  j: "atk", J: "atk", z: "atk", Z: "atk", x: "hvy", X: "hvy",
+  " ": "jump", l: "bow", L: "bow", i: "bow", I: "bow", c: "beast", C: "beast", q: "swap", Q: "swap",
 };
 const r1 = (v) => Math.round(v * 10) / 10;
 
@@ -43,7 +43,8 @@ function actFrom(p, a) {
   if (!a) return null;
   const [slot, idx, t] = a;
   const F = p.form ? CREATURES[p.form] : null;
-  const def = slot === "light" ? (F ? F.light : KNIGHT.light)[idx] : slot === "heavy" ? KNIGHT.heavy : slot === "air" ? KNIGHT.air : F?.special;
+  const def = slot === "light" ? (F ? F.light : KNIGHT.light)[idx] : slot === "heavy" ? KNIGHT.heavy : slot === "air" ? KNIGHT.air
+    : slot === "power" ? powerOf(p.color) : slot === "bow" ? BOW : F?.special;
   return def ? { slot, def, t, done: 99, every: 0 } : null;
 }
 const actTo = (p) => (p.act ? [p.act.slot, p.act.slot === "light" ? Math.max(0, p.combo) : 0, r1(p.act.t)] : null);
@@ -185,9 +186,8 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     const st = stRef.current, L = live.current;
     if (!st || !L.host || st.phase !== "play") return;
     const p = st.players[1 - L.mySlot]; if (!p) return;
-    if (m.tf) { if (transform(p)) sfx.boom(); return; }
-    if (m.shoot) return shoot(st, p, m);
-    if (resolveHit(st, p, m)) st.events.push({ type: "sfx", s: "hit" });
+    if (m.tf) { if (transform(p)) st.events.push({ type: "sfx", s: "transform" }); return; }
+    if (playerEvent(st, p, m)) st.events.push({ type: "sfx", s: "hit" });
   });
   useArcadeEvent(net, "ck", (m) => {
     const st = stRef.current, L = live.current;
@@ -207,17 +207,17 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     });
     const seen = new Set();
     for (const q of m.e) {
-      const [id, type, x, y, z, f, s, hp, maxHp, moving, flash, t] = q;
+      const [id, type, x, y, z, f, s, hp, maxHp, moving, flash, t, dot] = q;
       seen.add(id);
       let e = st.enemies.find(o => o.id === id);
       if (!e) { e = { id, type, x, y, z, f, s, hp, maxHp, t, hitBy: {}, flash: 0 }; st.enemies.push(e); }
-      Object.assign(e, { type, f, s, hp, maxHp, moving: !!moving, t, tx: x, ty: y, tz: z });
+      Object.assign(e, { type, f, s, hp, maxHp, moving: !!moving, t, tx: x, ty: y, tz: z, dot: dot ? { k: dot === 1 ? "burn" : "poison" } : null });
       if (flash) e.flash = 0.12;
     }
     st.enemies = st.enemies.filter(e => seen.has(e.id));
     st.proj = m.b.map(([kind, x, y, z, vx]) => ({ kind, x, y, z, vx }));
     st.drops = m.d.map(([id, x, y]) => ({ id, x, y }));
-    for (const [k, x, y, z, big] of m.fx) st.fx.push({ k, x, y, z, big: !!big, t: 0 });
+    for (const [k, x, y, z, big, f] of m.fx) st.fx.push({ k, x, y, z, big: !!big, f, t: 0 });
     for (const s of m.s || []) playSfx(s);
   });
 
@@ -268,7 +268,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
       if (!st || !gate(now)) return;
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       const me = st.players[L.mySlot];
-      const input = { ...keysRef.current, atk: !!pressRef.current.atk, hvy: !!pressRef.current.hvy, jump: !!pressRef.current.jump, beast: !!pressRef.current.beast };
+      const input = { ...keysRef.current, atk: !!pressRef.current.atk, hvy: !!pressRef.current.hvy, jump: !!pressRef.current.jump, beast: !!pressRef.current.beast, bow: !!pressRef.current.bow };
       if (pressRef.current.swap) swapCreature();
       pressRef.current = {};
       const paused = st.phase !== "play";
@@ -277,12 +277,11 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
         acc -= DT;
         if (me && !paused) {
           const evs = stepPlayer(me, input, DT, boundsFor(st));
-          input.atk = input.hvy = input.jump = input.beast = false;
+          input.atk = input.hvy = input.jump = input.beast = input.bow = false;
           for (const ev of evs) {
             if (L.host) {
-              if (ev.tf) { if (transform(me)) playSfx("transform"); }
-              else if (ev.shoot) shoot(st, me, ev);
-              else if (resolveHit(st, me, ev)) st.events.push({ type: "sfx", s: "hit" });
+              if (ev.tf) { if (transform(me)) st.events.push({ type: "sfx", s: "transform" }); }
+              else if (playerEvent(st, me, ev)) st.events.push({ type: "sfx", s: "hit" });
             } else L.net.send("ca", ev);
           }
         }
@@ -328,10 +327,10 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
           L.net.send("cs", {
             t: r1(st.t), ph: st.phase, cam: r1(st.camX), lock: st.lock == null ? null : r1(st.lock), go: r1(st.go), ex: st.exit ? 1 : 0, lv: st.lives, wv: st.wave,
             p: st.players.map(p => p && [r1(p.x), r1(p.y), r1(p.z), p.f, p.moving ? 1 : 0, r1(p.walk), Math.ceil(p.hp), p.maxHp, Math.floor(p.meter), p.form, r1(p.formT), p.down ? 1 : 0, r1(p.reviveT), actTo(p), r1(p.inv), p.lvl, p.color, p.creature]),
-            e: st.enemies.map(e => [e.id, e.type, r1(e.x), r1(e.y), r1(e.z), e.f, e.s, Math.ceil(e.hp), e.maxHp, e.moving ? 1 : 0, e.flash > 0.08 ? 1 : 0, r1(e.t)]),
+            e: st.enemies.map(e => [e.id, e.type, r1(e.x), r1(e.y), r1(e.z), e.f, e.s, Math.ceil(e.hp), e.maxHp, e.moving ? 1 : 0, e.flash > 0.08 ? 1 : 0, r1(e.t), e.dot ? (e.dot.k === "burn" ? 1 : 2) : 0]),
             b: st.proj.map(b => [b.kind, r1(b.x), r1(b.y), r1(b.z), b.vx]),
             d: st.drops.map(d => [d.id, r1(d.x), r1(d.y)]),
-            fx: fxNew.map(f => [f.k, r1(f.x), r1(f.y), r1(f.z), f.big ? 1 : 0]),
+            fx: fxNew.map(f => [f.k, r1(f.x), r1(f.y), r1(f.z), f.big ? 1 : 0, f.f || 0]),
             s: sfxQ,
           }, { volatile: true });
           sfxQ = [];
@@ -366,7 +365,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
         <Overlay onClose={() => setMenuOpen(false)}>
           <div style={{ fontSize: 20, fontWeight: 900 }}>Paused</div>
           <div style={{ fontSize: 13, color: C.dim, textAlign: "left", lineHeight: 1.6 }}>
-            Move: arrows or WASD<br />Attack: J (press again for a combo)<br />Heavy hit: K (as a creature: its special move)<br />Jump: Space (attack in the air to slam down)<br />Become your creature: E (when the meter is full)<br />Switch creature: Q
+            Move: arrows or WASD<br />Attack: J (press again for a combo)<br />Power: X ({powerOf(meP?.color ?? 0).name}; as a creature: its special move)<br />Bow: L<br />Jump: Space (attack in the air to slam down)<br />Become your creature: C (when the meter is full)<br />Switch creature: Q
           </div>
           <button onClick={() => setMenuOpen(false)} style={menuBtn(true)}>Keep playing</button>
           {(host || solo) && <button onClick={() => backToMenu(true)} style={menuBtn(false)}>Back to level select</button>}
@@ -391,6 +390,8 @@ function playSfx(s) {
     case "down": sfx.slip(); break;
     case "revive": case "heal": sfx.pop(); break;
     case "wave": sfx.beep(); break;
+    case "zap": sfx.crack(); sfx.boom(); break;
+    case "splash": sfx.whoosh(); break;
     case "go": sfx.beep(true); break;
     case "boss": case "horn": sfx.whistle(); break;
     case "bossdown": sfx.fanfare(); break;
@@ -429,20 +430,23 @@ function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick,
           {!canStart && <div style={{ fontSize: 13, opacity: 0.75 }}>Your partner picks the level and starts the game.</div>}
         </Section>
 
-        <Section title="2. Your knight's colour">
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <Section title="2. Your hero (each one has its own weapon and power)">
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 10 }}>
             {P_COLORS.map((c, i) => (
               <button key={i} data-color={i} onClick={() => update({ color: i })} aria-label={P_NAMES[i]}
-                style={{ ...card(color === i), width: 92, padding: 6, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                <KnightPic color={c} />
-                <span style={{ fontSize: 12, fontWeight: 800 }}>{P_NAMES[i]}</span>
+                style={{ ...card(color === i), padding: 8, display: "flex", alignItems: "center", gap: 8 }}>
+                <KnightPic color={c} idx={i} />
+                <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <span style={{ fontSize: 14, fontWeight: 900, color: c }}>{P_NAMES[i]} {POWERS[i].race}: {POWERS[i].name}</span>
+                  <span style={{ fontSize: 11, opacity: 0.85 }}>{POWERS[i].blurb}</span>
+                </span>
               </button>
             ))}
           </div>
         </Section>
 
         <Section title="3. Your creature">
-          <div style={{ fontSize: 13, opacity: 0.8 }}>Hit enemies to fill your creature meter, then press E to turn into it for {TRANSFORM_SECS} seconds. Level up your knight to unlock more. Press Q in a level to switch.</div>
+          <div style={{ fontSize: 13, opacity: 0.8 }}>Hit enemies to fill your creature meter, then press C to turn into it for {TRANSFORM_SECS} seconds. Level up your knight to unlock more. Press Q in a level to switch.</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
             {CREATURE_IDS.map(id => {
               const Cr = CREATURES[id], open = unlocked.includes(id), on = myCreature === id;
@@ -460,7 +464,7 @@ function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick,
 
         {!solo && (
           <div style={{ fontSize: 14, padding: "10px 14px", borderRadius: 12, background: "rgba(255,255,255,0.06)" }}>
-            {partnerPick ? <>Your partner is the <b style={{ color: P_COLORS[partnerPick.color % 4] }}>{P_NAMES[partnerPick.color % 4]}</b> knight (level {partnerPick.lvl}), with a {CREATURES[partnerPick.creature]?.name}.</> : "Waiting for your partner to pick..."}
+            {partnerPick ? <>Your partner is the <b style={{ color: P_COLORS[partnerPick.color % 4] }}>{P_NAMES[partnerPick.color % 4]} {POWERS[partnerPick.color % 4].race}</b> (level {partnerPick.lvl}), with a {CREATURES[partnerPick.creature]?.name}.</> : "Waiting for your partner to pick..."}
             {partnerPick && partnerPick.color === color && <span style={{ color: "#ffd65a" }}> You're both {P_NAMES[color % 4]}: pick different colours so you can tell who's who!</span>}
           </div>
         )}
@@ -471,8 +475,8 @@ function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick,
           <button onClick={onLeave} style={{ ...menuBtn(false), padding: "12px 18px" }}>Back to the arcade</button>
         </div>
         <div style={{ fontSize: 12, opacity: 0.6, lineHeight: 1.6 }}>
-          Keys: arrows or WASD move · J attack (press again for a combo) · K heavy hit · Space jump · E become your creature · Q switch creature · Esc pause.
-          {" "}Tips: Shield Knights block your sword from the front, so hit them with K or from behind. When someone has a "!" over their head, they're about to swing: get out of the way!
+          Keys: arrows or WASD move · J attack (press again for a combo) · X your power · L bow · Space jump · C become your creature · Q switch creature · Esc pause.
+          {" "}Tips: Shield Knights block your sword and arrows from the front, so use your power, jump-attack, or hit them from behind. When someone has a "!" over their head, they're about to swing: get out of the way!
         </div>
       </div>
     </div>
@@ -508,9 +512,9 @@ function CreaturePic({ id, color, locked }) {
   const ref = useCanvas((ctx, t) => drawCreatureCard(ctx, id, 134, 86, t, color, locked), [id, color, locked], 134, 86);
   return <canvas ref={ref} style={{ width: 134, height: 86, display: "block" }} />;
 }
-function KnightPic({ color }) {
-  const ref = useCanvas((ctx, t) => drawKnight(ctx, { f: 1, walk: 0 }, 40, 92, t, color, { noStars: true }), [color], 80, 96);
-  return <canvas ref={ref} style={{ width: 80, height: 96, display: "block" }} />;
+function KnightPic({ color, idx = 0 }) {
+  const ref = useCanvas((ctx, t) => drawKnight(ctx, { f: 1, walk: 0, color: idx }, 34, 92, t, color, { noStars: true }), [color, idx], 96, 96);
+  return <canvas ref={ref} style={{ width: 96, height: 96, display: "block", flexShrink: 0 }} />;
 }
 function Banner({ color, creature }) {
   const ref = useCanvas((ctx, t) => {
@@ -520,7 +524,7 @@ function Banner({ color, creature }) {
     ctx.fillStyle = "#6fae4a"; ctx.fillRect(0, 118, 900, 32);
     ctx.font = "900 46px system-ui"; ctx.textAlign = "left"; ctx.lineWidth = 8; ctx.strokeStyle = "#1c1a24"; ctx.strokeText("Creature Crashers", 24, 62); ctx.fillStyle = "#ffd65a"; ctx.fillText("Creature Crashers", 24, 62);
     ctx.font = "800 15px system-ui"; ctx.lineWidth = 4; ctx.strokeText("Smash through castles. Turn into creatures.", 26, 92); ctx.fillStyle = "#fff"; ctx.fillText("Smash through castles. Turn into creatures.", 26, 92);
-    drawKnight(ctx, { f: 1, walk: t * 0.6, moving: true }, 560, 140, t, color, { noStars: true });
+    drawKnight(ctx, { f: 1, walk: t * 0.6, moving: true, color: P_COLORS.indexOf(color) }, 560, 140, t, color, { noStars: true });
     drawCreatureForm(ctx, creature, { f: 1, walk: t * 0.5, moving: true, act: null }, 700, creature === "raven" ? 104 : 140, t, color, 1.1);
   }, [color, creature], 900, 150, true);
   return <canvas ref={ref} style={{ width: "100%", maxWidth: 900, aspectRatio: "900 / 150", display: "block", borderRadius: 16 }} />;
@@ -575,9 +579,11 @@ function TouchPad({ keysRef, pressRef, meterFull, creature }) {
           <div style={{ position: "absolute", left: 35 + (stick?.x || 0), top: 35 + (stick?.y || 0), width: 50, height: 50, borderRadius: "50%", background: "rgba(255,255,255,0.45)" }} />
         </div>
       </div>
-      <div style={{ position: "absolute", right: 16, bottom: 20, zIndex: 21, display: "grid", gridTemplateColumns: "auto auto", gap: 12, alignItems: "center" }}>
+      <div style={{ position: "absolute", right: 16, bottom: 20, zIndex: 21, display: "grid", gridTemplateColumns: "auto auto auto", gap: 12, alignItems: "center", justifyItems: "center" }}>
+        <div {...btn("bow", creature ? "" : "BOW", 60, "200,160,110")} />
         <div {...btn("beast", creature ? "" : "BEAST", 64, "255,214,90", meterFull)} />
-        <div {...btn("hvy", creature ? "SPECIAL" : "HEAVY", 72, "200,120,255")} />
+        <div {...btn("hvy", creature ? "SPECIAL" : "POWER", 72, "200,120,255")} />
+        <div style={{ width: 1 }} />
         <div {...btn("jump", "JUMP", 72, "120,200,255")} />
         <div {...btn("atk", "ATTACK", 88, "255,110,90")} />
       </div>

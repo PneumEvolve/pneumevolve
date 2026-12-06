@@ -12,7 +12,7 @@
 // (stepPlayer). The host runs everything else: enemies, waves, hits (resolveHit),
 // health, the creature meter and transforming.
 
-import { HITS, KNIGHT, CREATURES, ENEMIES, LEVELS, TRANSFORM_SECS, METER_PER_DMG, knightHp, knightPower } from "./ccData";
+import { HITS, KNIGHT, CREATURES, ENEMIES, LEVELS, TRANSFORM_SECS, METER_PER_DMG, BOW, WEAPONS, powerOf, knightHp, knightPower } from "./ccData";
 
 export const VIEW_W = 960, VIEW_H = 540;
 export const LANE = 150;                      // depth of the walkable lane
@@ -32,7 +32,7 @@ export function newPlayer(i, { lvl = 1, color = i, creature = "wolf", x } = {}) 
     i, x: x ?? 150 + i * 50, y: 50 + i * 50, z: 0, vz: 0, f: 1,
     hp: maxHp, maxHp, lvl, color, creature,
     meter: 0, form: null, formT: 0,
-    act: null, combo: -1, comboT: 0, spCd: 0,
+    act: null, combo: -1, comboT: 0, spCd: 0, pwCd: 0, bowCd: 0,
     hurtT: 0, kx: 0, inv: 0, down: false, reviveT: 0, burrow: false,
     walk: 0, moving: false, dmgDealt: 0,
   };
@@ -50,6 +50,8 @@ export function stepPlayer(p, input, dt, bounds) {
   p.inv = Math.max(0, p.inv - dt);
   p.comboT = Math.max(0, p.comboT - dt);
   p.spCd = Math.max(0, p.spCd - dt);
+  p.pwCd = Math.max(0, (p.pwCd || 0) - dt);
+  p.bowCd = Math.max(0, (p.bowCd || 0) - dt);
   if (p.form) { p.formT -= dt; if (p.formT <= 0) { p.form = null; p.formT = 0; p.act = null; } }
   const fz = floorZ(p);
 
@@ -87,8 +89,10 @@ export function stepPlayer(p, input, dt, bounds) {
         p.combo = idx; start(p, "light", list[idx]);
       }
     } else if (input.hvy) {
-      if (!F) { if (grounded) start(p, "heavy", KNIGHT.heavy); }
+      if (!F) { if (p.pwCd <= 0) { const P = powerOf(p.color); start(p, "power", P); p.pwCd = P.cd; } }
       else if (p.spCd <= 0) { start(p, "special", F.special); p.spCd = F.special.cd; }
+    } else if (input.bow && !F && p.bowCd <= 0) {
+      start(p, "bow", BOW); p.bowCd = BOW.cd;
     }
     if (input.beast && !p.form && p.meter >= 100) out.push({ tf: true });
   }
@@ -121,6 +125,9 @@ function stepAct(p, dt, out, input = {}) {
   const hit = (kind) => out.push({ kind, x: p.x, y: p.y, z: p.z, f: p.f });
   if (d.hits) while (a.done < d.hits.length && a.t >= d.hits[a.done]) {
     if (d.shoot) out.push({ shoot: d.shoot, x: p.x, y: p.y, z: p.z, f: p.f });
+    else if (d.arrow) out.push({ arrow: 1, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
+    else if (d.wave) out.push({ wave: 1, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
+    else if (d.bolt) out.push({ bolt: d.bolt, range: d.range, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
     else hit(d.kind);
     a.done++;
   }
@@ -131,6 +138,28 @@ function stepAct(p, dt, out, input = {}) {
     if (a.slot === "light") p.comboT = 0.4;
     p.act = null;
   }
+}
+
+// Whatever a knight's move does when it lands (the host runs this for every knight).
+// Returns true if it hit something (for the "crack" sound).
+export function playerEvent(st, p, ev) {
+  if (!p || p.down) return false;
+  if (ev.tf) return transform(p);
+  if (ev.shoot) { shoot(st, p, ev); return false; }
+  if (ev.arrow) { st.proj.push({ id: uid++, kind: "parrow", owner: p.i, x: ev.x + ev.f * 26, y: ev.y, z: Math.max(30, ev.z + 34), vx: ev.f * 680, life: 1.1 }); st.events.push({ type: "sfx", s: "arrow" }); return false; }
+  if (ev.wave) { st.proj.push({ id: uid++, kind: "wave", owner: p.i, x: ev.x + ev.f * 30, y: ev.y, z: 0, vx: ev.f * 470, life: 1.0, hit: {} }); st.events.push({ type: "sfx", s: "splash" }); return false; }
+  if (ev.bolt) {                                          // lightning: the nearest few enemies in front
+    const H = HITS[ev.kind];
+    const targets = st.enemies.filter(e => e.s !== "dead" && e.s !== "down" && (e.x - ev.x) * ev.f > -20 && (e.x - ev.x) * ev.f < ev.range && Math.abs(e.y - ev.y) < 80)
+      .sort((a, b) => Math.abs(a.x - ev.x) - Math.abs(b.x - ev.x)).slice(0, ev.bolt);
+    for (const e of targets) { st.fx.push({ k: "bolt", x: e.x, y: e.y, z: 0, t: 0 }); hitEnemy(st, p, e, H, { x: e.x - ev.f * 10, f: ev.f }, knightPower(p.lvl)); }
+    st.events.push({ type: "sfx", s: "zap" });
+    if (!targets.length) st.fx.push({ k: "bolt", x: ev.x + ev.f * 160, y: ev.y, z: 0, t: 0 });
+    return targets.length > 0;
+  }
+  if (ev.kind === "o_flame") st.fx.push({ k: "flame", x: ev.x + ev.f * 46, y: ev.y, z: 34, t: 0, f: ev.f });
+  if (ev.kind === "g_spear") st.fx.push({ k: "thrust", x: ev.x + ev.f * 60, y: ev.y, z: 34, t: 0, f: ev.f });
+  return resolveHit(st, p, ev) > 0;
 }
 
 // Knocked back (on whichever device owns that knight).
@@ -196,13 +225,16 @@ function stepWaves(st, dt) {
     while (st.spawnQ.length && st.spawnQ[0].t <= 0) { const q = st.spawnQ.shift(); spawnEnemy(st, q.type, q.side); }
     if (!st.spawnQ.length && !st.enemies.some(e => e.s !== "dead")) {
       st.lock = null; st.wave++;
-      if (st.wave >= L.waves.length) { st.exit = true; if (L.waves[L.waves.length - 1].boss) finish(st); }
+      if (st.wave >= L.waves.length) { st.exit = true; st.exitT = 2.2; if (L.waves[L.waves.length - 1].boss) finish(st); }
       else st.go = 3;
       st.events.push({ type: "sfx", s: "go" });
     }
   }
   st.go = Math.max(0, st.go - dt);
-  if (st.exit && st.phase === "play" && maxX >= st.len - 90) finish(st);
+  if (st.exit && st.phase === "play") {                // every wave beaten: done (no need to find the flag)
+    st.exitT = (st.exitT ?? 2.2) - dt;
+    if (st.exitT <= 0 || maxX >= st.len - 90) finish(st);
+  }
 }
 function finish(st) {
   if (st.phase !== "play") return;
@@ -220,9 +252,13 @@ export function boundsFor(st) {
 // ── Hits ─────────────────────────────────────────────────────────────────────
 // A knight's attack lands: hurt every enemy in its hitbox.
 export function resolveHit(st, p, ev) {
-  const H = HITS[ev.kind];
+  let H = HITS[ev.kind];
   if (!H || p.down) return 0;
-  const power = p.form ? 1 + 0.05 * (p.lvl - 1) : knightPower(p.lvl);
+  let power = p.form ? 1 + 0.05 * (p.lvl - 1) : knightPower(p.lvl);
+  if (!p.form && ev.kind.startsWith("k_")) {              // a spear reaches further, an axe hits harder
+    const W = WEAPONS[powerOf(p.color).weapon] || WEAPONS.sword;
+    H = { ...H, reach: H.reach + W.reach }; power *= W.dmg;
+  }
   let landed = 0;
   for (const e of st.enemies) {
     if (e.s === "dead" || e.s === "down") continue;
@@ -244,11 +280,12 @@ export function resolveHit(st, p, ev) {
 }
 function hitEnemy(st, p, e, H, ev, power) {
   const D = ENEMIES[e.type];
+  H = { kx: 0, ...H };                                   // (a hit with no shove still has to be a number)
   let dmg = H.dmg * power;
   const dir = H.radius ? (sgn(e.x - ev.x)) : ev.f;
   // a shield knight blocks the knight's hits from the front (launches, hits from behind,
   // and anything a creature does get through)
-  if (D.blocks && !p.form && !H.kz && !H.radius && sgn(ev.x - e.x) === e.f && e.s !== "hurt" && e.s !== "fly" && e.s !== "wind") {
+  if (D.blocks && !p.form && !H.power && !H.kz && !H.radius && sgn(ev.x - e.x) === e.f && e.s !== "hurt" && e.s !== "fly" && e.s !== "wind") {
     dmg *= 0.2;
     e.x += dir * 14;
     st.fx.push({ k: "block", x: e.x - dir * 16, y: e.y, z: e.z + 34, t: 0 });
@@ -269,6 +306,8 @@ function hitEnemy(st, p, e, H, ev, power) {
     st.fx.push({ k: "hit", x: e.x - dir * 8, y: e.y, z: e.z + (D.big ? 50 : 34), t: 0, big: dmg >= 14 });
   }
   e.flash = 0.12;
+  if (H.burn) e.dot = { k: "burn", dps: H.burn.dps, t: H.burn.secs, acc: 0, owner: p.i };
+  if (H.poison) e.dot = { k: "poison", dps: H.poison.dps, t: H.poison.secs, acc: 0, owner: p.i };
   e.hp -= dmg;
   p.dmgDealt += dmg;
   if (!p.form) p.meter = Math.min(100, p.meter + dmg * METER_PER_DMG);
@@ -310,8 +349,15 @@ export function shoot(st, p, ev) {
 // ── The world, one frame (host) ───────────────────────────────────────────────
 export function stepWorld(st, dt) {
   st.t += dt;
-  if (st.phase !== "play") { stepBodies(st, dt); return; }
+  if (st.phase !== "play") {                             // the level's over: bodies still fall and effects still fade
+    stepBodies(st, dt);
+    for (const f of st.fx) f.t += dt;
+    st.fx = st.fx.filter(f => f.t < 0.6);
+    st.proj = [];
+    return;
+  }
   stepWaves(st, dt);
+  for (const e of st.enemies) stepDot(st, e, dt);
   for (const e of st.enemies) stepEnemy(st, e, dt);
   stepBodies(st, dt);
   stepProj(st, dt);
@@ -345,6 +391,22 @@ export function stepWorld(st, dt) {
   st.fx = st.fx.filter(f => f.t < 0.6);
 }
 
+// burning and poison hurt every half second
+function stepDot(st, e, dt) {
+  const d = e.dot;
+  if (!d) return;
+  if (e.s === "dead") { e.dot = null; return; }
+  d.t -= dt; d.acc += dt;
+  while (d.acc >= 0.5 && e.s !== "dead") {
+    d.acc -= 0.5;
+    const dmg = d.dps * 0.5, p = st.players[d.owner];
+    e.hp -= dmg;
+    if (p) { p.dmgDealt += dmg; if (!p.form) p.meter = Math.min(100, p.meter + dmg * METER_PER_DMG * 0.5); }
+    if (e.hp <= 0) kill(st, e, e.f ? -e.f : 1);
+  }
+  if (d.t <= 0) e.dot = null;
+}
+
 function stepBodies(st, dt) {
   for (const e of st.enemies) {
     e.flash = Math.max(0, e.flash - dt);
@@ -373,6 +435,23 @@ function stepProj(st, dt) {
       for (const p of st.players) {
         if (p.down || Math.abs(p.x - b.x) > 22 || Math.abs(p.y - b.y) > 18 || p.z > 110) continue;
         if (hurtPlayer(st, p, b.dmg, sgn(b.vx) * 160)) { b.life = 0; break; }
+      }
+    } else if (b.kind === "parrow") {
+      const p = st.players[b.owner];
+      if (!p) { b.life = 0; continue; }
+      for (const e of st.enemies) {
+        if (e.s === "dead" || e.s === "down" || Math.abs(e.x - b.x) > 24 || Math.abs(e.y - b.y) > 22 || e.z > 80) continue;
+        hitEnemy(st, p, e, HITS.bow, { x: b.x - sgn(b.vx) * 30, f: sgn(b.vx) }, knightPower(p.lvl));
+        b.life = 0; break;
+      }
+    } else if (b.kind === "wave") {
+      const p = st.players[b.owner];
+      if (!p) { b.life = 0; continue; }
+      for (const e of st.enemies) {
+        if (e.s === "dead" || b.hit[e.id] || Math.abs(e.x - b.x) > 34 || Math.abs(e.y - b.y) > 34 || e.z > 70) continue;
+        b.hit[e.id] = 1;
+        hitEnemy(st, p, e, HITS.b_wave, { x: b.x - sgn(b.vx) * 20, f: sgn(b.vx) }, knightPower(p.lvl));
+        st.fx.push({ k: "splash", x: e.x, y: e.y, z: 20, t: 0 });
       }
     } else if (b.kind === "feather") {
       const p = st.players[b.owner];
@@ -432,7 +511,7 @@ function stepEnemy(st, e, dt) {
     if (close >= 2) wantY = clamp(tgt.y + ((e.id % 3) - 1) * 40, 0, LANE);
   }
   const dx = wantX - e.x, dy = wantY - e.y;
-  const sp = D.speed;
+  const sp = D.speed * (e.dot?.k === "poison" ? 0.55 : 1);   // poison slows them down
   if (Math.abs(dx) > 6) e.x += sgn(dx) * Math.min(Math.abs(dx), sp * dt);
   if (Math.abs(dy) > 4) e.y += sgn(dy) * Math.min(Math.abs(dy), sp * 0.7 * dt);
   e.f = sgn(tgt.x - e.x);

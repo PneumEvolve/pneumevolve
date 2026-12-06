@@ -18,6 +18,12 @@ export const HITS = {
   k_l3:   { dmg: 11, reach: 64, band: 28, kx: 260, stun: 0.5 },
   k_h:    { dmg: 13, reach: 62, band: 28, kx: 120, kz: 430 },           // launcher: pops them up
   k_air:  { dmg: 9,  reach: 56, band: 30, kx: 140, kz: -200, zr: 90 },  // jump slash: slams them down
+  // each colour's power (X). Powers can't be blocked by shields.
+  r_bolt:  { dmg: 15, kx: 60, stun: 0.9, power: true },                                 // Red: each lightning strike
+  b_wave:  { dmg: 12, kx: 360, power: true },                                     // Blue: the water slash wave (it flies)
+  g_spear: { dmg: 10, reach: 124, band: 24, kx: 120, power: true, poison: { dps: 6, secs: 3.5 } },   // Green: poison spear thrust
+  o_flame: { dmg: 16, reach: 96, band: 40, kx: 260, power: true, burn: { dps: 7, secs: 2 } },          // Orange: flame slice
+  bow:     { dmg: 6, kx: 70 },                                                    // each arrow from the bow (L)
   // wolf: fast bites, lunging dash
   w_l:    { dmg: 7,  reach: 54, band: 26, kx: 70 },
   w_l3:   { dmg: 10, reach: 58, band: 28, kx: 220, stun: 0.4 },
@@ -47,13 +53,31 @@ export const HITS = {
   s_sp:   { dmg: 28, radius: 120, kx: 200, kz: 480 },
 };
 
-// The knight's moves. light = combo (press again to chain), heavy, air = attack while jumping.
+// The knight's moves. light = combo (press again to chain), air = attack while jumping.
 export const KNIGHT = {
   name: "Knight", speed: 210, jump: 560,
   light: [{ dur: 0.28, hits: [0.1], kind: "k_l1" }, { dur: 0.28, hits: [0.1], kind: "k_l2" }, { dur: 0.42, hits: [0.14], kind: "k_l3" }],
   heavy: { dur: 0.5, hits: [0.22], kind: "k_h" },
   air:   { dur: 0.3, hits: [0.08], kind: "k_air" },
 };
+
+// Each colour is its own hero (a Dwarf, an Elf, an Urgal, a Skeleton) with its own weapon
+// and power (the X button).
+//   weapon: what it fights with. reach / dmg change the normal sword hits for that weapon.
+export const POWERS = [
+  { color: "Red", race: "Dwarf",    name: "Lightning",    weapon: "hammer", blurb: "A big hammer. Raise it to call lightning down on up to 3 enemies. Dazes them!",
+    dur: 0.5, hits: [0.26], kind: "r_bolt", bolt: 3, range: 400, cd: 3 },
+  { color: "Blue", race: "Elf",   name: "Water Slash",  weapon: "sword", blurb: "A wave of water rolls forward and washes enemies away.",
+    dur: 0.45, hits: [0.18], kind: "b_wave", wave: true, cd: 2.5 },
+  { color: "Green", race: "Urgal",  name: "Poison Spear", weapon: "spear", blurb: "A long spear. Its thrust poisons everyone in a line.",
+    dur: 0.5, hits: [0.2], kind: "g_spear", cd: 2.5 },
+  { color: "Orange", race: "Skeleton", name: "Flame Slice",  weapon: "axe",   blurb: "An axe and a big shield. Its flame slice sets enemies on fire.",
+    dur: 0.5, hits: [0.22], kind: "o_flame", cd: 2.5 },
+];
+export const WEAPONS = { sword: { reach: 0, dmg: 1 }, spear: { reach: 24, dmg: 0.9 }, axe: { reach: -4, dmg: 1.2 }, hammer: { reach: -2, dmg: 1.2 } };
+export const powerOf = (color) => POWERS[((color % 4) + 4) % 4];
+// The bow (L): every knight has one. Quick arrows, little damage, and it never runs out.
+export const BOW = { dur: 0.32, hits: [0.14], kind: "bow", arrow: true, cd: 0.45 };
 
 // ── The creatures ─────────────────────────────────────────────────────────────
 // unlock: the knight level you need.  armor: how much less damage you take (0.4 = 40% less).
