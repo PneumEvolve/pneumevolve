@@ -50,6 +50,37 @@ export const HITS = {
   // land shark: fin slashes, burrow underground and burst up
   s_l:    { dmg: 11, reach: 62, band: 30, kx: 120 },
   s_sp:   { dmg: 28, radius: 120, kx: 200, kz: 480 },
+  // ── evolved creatures ──
+  // dire wolf: big clawed front arms
+  w2_l:   { dmg: 9,  reach: 60, band: 28, kx: 80 },
+  w2_l3:  { dmg: 13, reach: 64, band: 30, kx: 260, stun: 0.5 },
+  // croc brute: claws and a tail whip, and a MEGA death roll
+  c2_l:   { dmg: 14, reach: 70, band: 30, kx: 140 },
+  c2_l3:  { dmg: 18, reach: 96, band: 30, kx: 320, stun: 0.5 },
+  c2_sp:  { dmg: 9,  reach: 84, band: 42, kx: 30, stun: 0.4, multi: 0.12 },
+  c2_sp2: { dmg: 26, reach: 90, band: 46, kx: 460, kz: 380 },
+  // rhino warlord: a giant axe, and a whirlwind spin across the screen
+  r2_l:   { dmg: 16, reach: 86, band: 36, kx: 200 },
+  r2_l2:  { dmg: 22, reach: 90, band: 40, kx: 140, kz: 440 },
+  r2_sp:  { dmg: 11, radius: 100, kx: 260, multi: 0.25 },
+  // megalodrake: bites, and three earthquakes while it's underground
+  s2_l:   { dmg: 14, reach: 68, band: 32, kx: 140 },
+  s2_sp:  { dmg: 24, radius: 140, kx: 240, kz: 480 },
+  // fire lion: burning claws, and a charge with its flaming mane
+  l2_l:   { dmg: 11, reach: 66, band: 30, kx: 90 },
+  l2_l3:  { dmg: 16, reach: 70, band: 32, kx: 280, stun: 0.5, burn: { dps: 6, secs: 2 } },
+  l2_sp:  { dmg: 12, reach: 72, band: 44, kx: 300, multi: 0.4, burn: { dps: 9, secs: 3 } },
+  // phoenix: fiery pecks, and a big fireball that explodes
+  p2_l:   { dmg: 12, reach: 62, band: 32, kx: 100, zr: 200, burn: { dps: 4, secs: 1.5 } },
+  p2_fire:{ dmg: 26, radius: 110, kx: 300, kz: 260, burn: { dps: 8, secs: 3 } },
+  // bear warrior: a giant sword, and the MEGA SLASH
+  b2_l:   { dmg: 17, reach: 94, band: 40, kx: 240 },
+  b2_l3:  { dmg: 24, reach: 100, band: 44, kx: 380, stun: 0.6 },
+  b2_sp:  { dmg: 38, reach: 170, band: 70, kx: 460, kz: 200 },
+  // ninja hippo: kung fu punches and kicks, and a shadow strike from behind
+  h2_l:   { dmg: 9,  reach: 58, band: 28, kx: 70 },
+  h2_l3:  { dmg: 14, reach: 62, band: 30, kx: 300, stun: 0.6 },
+  h2_sp:  { dmg: 34, reach: 74, band: 40, kx: 420, kz: 300, stun: 1 },
 };
 
 // The knight's moves. light = combo (press again to chain).
@@ -89,51 +120,97 @@ export const CREATURES = {
     blurb: "Super fast. Quick bites and a lunging dash.",
     light: [{ dur: 0.18, hits: [0.06], kind: "w_l" }, { dur: 0.18, hits: [0.06], kind: "w_l" }, { dur: 0.3, hits: [0.1], kind: "w_l3" }],
     special: { name: "Lunge", dur: 0.4, cd: 1.4, kind: "w_sp", move: 700, every: 0.08 },
+    evo: { name: "Dire Wolf", speed: 340, armor: 0.32, size: 1.15,
+      blurb: "Huge clawed front arms. Rage makes it attack super fast!",
+      light: [{ dur: 0.16, hits: [0.06], kind: "w2_l" }, { dur: 0.16, hits: [0.06], kind: "w2_l" }, { dur: 0.26, hits: [0.09], kind: "w2_l3" }],
+      special: { name: "Rage", dur: 0.5, cd: 9, kind: "w2_l3", hits: [], rage: 5 } },   // rage: seconds of super-fast attacks
   },
   bear: {
     name: "Bear", unlock: 2, speed: 180, armor: 0.45, color: "#7a5236",
     blurb: "Tough and strong. Huge swipes and a roar that dazes everyone.",
     light: [{ dur: 0.5, hits: [0.22], kind: "b_l" }],
     special: { name: "Roar", dur: 0.8, cd: 4, kind: "b_sp", hits: [0.3] },
+    evo: { name: "Bear Warrior", speed: 195, armor: 0.52, size: 1.1, tall: true,
+      blurb: "Stands up tall with a giant sword. Its Mega Slash hits everything in front!",
+      light: [{ dur: 0.42, hits: [0.18], kind: "b2_l" }, { dur: 0.55, hits: [0.24], kind: "b2_l3" }],
+      special: { name: "Mega Slash", dur: 0.75, cd: 3.5, kind: "b2_sp", hits: [0.35] } },
   },
   lion: {
     name: "Lion", unlock: 3, speed: 260, armor: 0.3, color: "#e0a83e",
     blurb: "Fierce claw combos and a giant pounce.",
     light: [{ dur: 0.22, hits: [0.08], kind: "l_l" }, { dur: 0.22, hits: [0.08], kind: "l_l" }, { dur: 0.36, hits: [0.12], kind: "l_l3" }],
     special: { name: "Pounce", dur: 0.8, cd: 2.2, kind: "l_sp", hits: [0.74], leap: 560, move: 230 },
+    evo: { name: "Fire Lion", speed: 280, armor: 0.38, size: 1.25,
+      blurb: "Bigger, with a mane of fire. Charges in and sets enemies on fire!",
+      light: [{ dur: 0.2, hits: [0.07], kind: "l2_l" }, { dur: 0.2, hits: [0.07], kind: "l2_l" }, { dur: 0.34, hits: [0.12], kind: "l2_l3" }],
+      special: { name: "Blaze Charge", dur: 0.75, cd: 2.6, kind: "l2_sp", move: 640, every: 0.07 } },
   },
   croc: {
     name: "Crocodile", unlock: 4, speed: 200, armor: 0.4, color: "#4f8a3a",
     blurb: "Long-reach snaps and a spinning death roll.",
     light: [{ dur: 0.4, hits: [0.16], kind: "c_l" }],
     special: { name: "Death Roll", dur: 1.2, cd: 3, kind: "c_sp", every: 0.15, end: "c_sp2" },
+    evo: { name: "Croc Brute", speed: 220, armor: 0.48, size: 1.1, tall: true,
+      blurb: "Walks on two legs! Claws, a tail whip, and a Mega Death Roll.",
+      light: [{ dur: 0.3, hits: [0.12], kind: "c2_l" }, { dur: 0.3, hits: [0.12], kind: "c2_l" }, { dur: 0.45, hits: [0.18], kind: "c2_l3" }],
+      special: { name: "Mega Death Roll", dur: 1.6, cd: 3, kind: "c2_sp", every: 0.12, end: "c2_sp2" } },
   },
   hippo: {
     name: "Hippo", unlock: 5, speed: 170, armor: 0.55, color: "#8e7aa0",
     blurb: "The heaviest. Giant chomps and a belly-flop shockwave.",
     light: [{ dur: 0.55, hits: [0.24], kind: "h_l" }],
     special: { name: "Belly Flop", dur: 0.8, cd: 3, kind: "h_sp", hits: [0.62], leap: 480 },
+    evo: { name: "Ninja Hippo", speed: 250, armor: 0.5, size: 1.1, tall: true,
+      blurb: "Kung fu! Goes invisible and appears behind an enemy for a huge punch.",
+      light: [{ dur: 0.2, hits: [0.07], kind: "h2_l" }, { dur: 0.2, hits: [0.07], kind: "h2_l" }, { dur: 0.32, hits: [0.12], kind: "h2_l3" }],
+      special: { name: "Shadow Strike", dur: 0.7, cd: 3, kind: "h2_sp", hits: [0.42], blink: true } },   // blink: vanish and pop up behind the nearest enemy
   },
   rhino: {
     name: "Black Rhino", unlock: 6, speed: 220, armor: 0.5, color: "#4a4d55",
     blurb: "Tosses enemies with its horn and charges through everything.",
     light: [{ dur: 0.42, hits: [0.16], kind: "r_l" }],
     special: { name: "Charge", dur: 0.9, cd: 2.6, kind: "r_sp", move: 640, every: 0.06 },
+    evo: { name: "Rhino Warlord", speed: 230, armor: 0.55, size: 1.15, tall: true,
+      blurb: "An epic axe warrior on two legs. Whirlwind spins it across the screen!",
+      light: [{ dur: 0.42, hits: [0.18], kind: "r2_l" }, { dur: 0.5, hits: [0.22], kind: "r2_l2" }],
+      special: { name: "Whirlwind", dur: 1.3, cd: 3.2, kind: "r2_sp", move: 520, every: 0.1, spin: true } },
   },
   raven: {
     name: "Giant Raven", unlock: 7, speed: 270, armor: 0.2, color: "#2a2840", fly: 70,
     blurb: "Flies over sword swings. Pecks from the sky and a feather storm.",
     light: [{ dur: 0.26, hits: [0.1], kind: "v_l" }, { dur: 0.26, hits: [0.1], kind: "v_l" }],
     special: { name: "Feather Storm", dur: 0.6, cd: 2, kind: "v_sp", hits: [0.2], shoot: 5 },
+    evo: { name: "Phoenix", speed: 290, armor: 0.3, size: 1.15, fly: 70,
+      blurb: "A bird made of fire. Its fireball explodes and burns everyone nearby!",
+      light: [{ dur: 0.24, hits: [0.1], kind: "p2_l" }, { dur: 0.24, hits: [0.1], kind: "p2_l" }],
+      special: { name: "Fireball", dur: 0.55, cd: 2.2, kind: "p2_fire", hits: [0.25], fireball: true } },
   },
   shark: {
     name: "Land Shark", unlock: 8, speed: 250, armor: 0.35, color: "#6b8aa8",
     blurb: "Slashes with its fin, then burrows underground and bursts up.",
     light: [{ dur: 0.3, hits: [0.1], kind: "s_l" }, { dur: 0.3, hits: [0.1], kind: "s_l" }],
     special: { name: "Burrow", dur: 1.4, cd: 2.8, kind: "s_sp", hits: [1.3], burrow: true, steer: 1.7 },   // steer it underground!
+    evo: { name: "Megalodrake", speed: 270, armor: 0.42, size: 1.15,
+      blurb: "Half shark, half dragon! Burrows and makes three earthquakes in a row.",
+      light: [{ dur: 0.28, hits: [0.1], kind: "s2_l" }, { dur: 0.28, hits: [0.1], kind: "s2_l" }],
+      special: { name: "Triple Quake", dur: 1.9, cd: 3.2, kind: "s2_sp", hits: [0.6, 1.2, 1.8], burrow: true, steer: 1.9 } },
   },
 };
 export const CREATURE_IDS = Object.keys(CREATURES);
+
+// ── Creature levels and evolving ─────────────────────────────────────────────
+// A creature gets XP for every point of damage it does while you're it. At level 8
+// (EVOLVE_AT) it evolves into its "evo" form above, for good.
+export const EVOLVE_AT = 8;
+export const cxpForLevel = (lvl) => 250 + 75 * (lvl - 1);          // XP to go from lvl to lvl+1 (3325 XP in all to evolve)
+export function creatureLevelOf(xp) {
+  let lvl = 1, need = cxpForLevel(1), left = Math.max(0, xp || 0);
+  while (left >= need && lvl < EVOLVE_AT) { left -= need; lvl++; need = cxpForLevel(lvl); }
+  return { lvl, into: left, need, evolved: lvl >= EVOLVE_AT };
+}
+export const evolvedList = (cxp) => CREATURE_IDS.filter(id => creatureLevelOf(cxp?.[id]).evolved);
+// a creature's moves and numbers: its evolved form if it has evolved
+export const formDef = (id, evos) => (CREATURES[id] ? (evos?.includes(id) && CREATURES[id].evo ? { ...CREATURES[id], ...CREATURES[id].evo, base: CREATURES[id] } : CREATURES[id]) : null);
 export const TRANSFORM_SECS = 14;                // how long you stay a creature
 export const METER_PER_DMG = 1.1;                // creature meter gained per point of damage the knight deals
 

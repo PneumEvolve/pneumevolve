@@ -23,7 +23,7 @@ import { useArcadeEvent } from "../../net/useArcadeRoom";
 import { useArcadeSave } from "../../net/useArcadeSave";
 import { C } from "../../ui";
 import { sfx, unlockSfx, isMuted, setMuted } from "../walk-3d/sfx";
-import { CREATURES, CREATURE_IDS, LEVELS, KNIGHT, BOW, CLEAR_XP, TRANSFORM_SECS, POWERS, powerOf, levelOf, unlockedCreatures, knightHp } from "./ccData";
+import { CREATURES, CREATURE_IDS, LEVELS, KNIGHT, BOW, CLEAR_XP, TRANSFORM_SECS, POWERS, powerOf, levelOf, unlockedCreatures, knightHp, creatureLevelOf, evolvedList, formDef, EVOLVE_AT } from "./ccData";
 import { newPlayer, newGame, stepPlayer, stepWorld, playerEvent, transform, applyKnock, boundsFor, VIEW_W, VIEW_H, DT } from "./ccSim";
 import { drawScene, drawCreatureCard, drawCreatureForm, drawKnight, P_COLORS, P_NAMES, HATS, HAT_IDS } from "./drawCrashers";
 import { canvasDpr, frameGate } from "../creature-farm/perf";
@@ -42,7 +42,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 function actFrom(p, a) {
   if (!a) return null;
   const [slot, idx, t] = a;
-  const F = p.form ? CREATURES[p.form] : null;
+  const F = p.form ? formDef(p.form, p.evos) : null;
   const def = slot === "light" ? (F ? F.light : KNIGHT.light)[idx] : slot === "heavy" ? KNIGHT.heavy
     : slot === "power" ? powerOf(p.color) : slot === "bow" ? BOW : F?.special;
   return def ? { slot, def, t, done: 99, every: 0 } : null;
@@ -82,15 +82,17 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
 
   // ── menu picks ────────────────────────────────────────────────────────────
   const myHat = HATS[save.hat] ? save.hat : "cap";
-  const myPick = { color: save.color ?? mySlot, creature: myCreature, lvl: me.lvl, hat: myHat };
+  const myEvos = evolvedList(save.cxp);
+  const evoKey = myEvos.join(",");
+  const myPick = { color: save.color ?? mySlot, creature: myCreature, lvl: me.lvl, hat: myHat, evos: myEvos };
   // My picks go to the other device. A phone can take a few seconds longer to load the
   // game, so a single message could arrive before it's listening: keep sending every
   // couple of seconds (it's tiny). "menu" says whether I'm still on the menu.
   const sendPick = useCallback(() => {
     const L = live.current;
-    if (!L.solo) L.net.send("csel", { color: L.save.color ?? L.mySlot, creature: L.myCreature, lvl: L.lvl, hat: L.save.hat || "cap", menu: L.screen === "menu" ? 1 : 0 });
+    if (!L.solo) L.net.send("csel", { color: L.save.color ?? L.mySlot, creature: L.myCreature, lvl: L.lvl, hat: L.save.hat || "cap", evos: evolvedList(L.save.cxp), menu: L.screen === "menu" ? 1 : 0 });
   }, []);
-  useEffect(() => { sendPick(); }, [save.color, save.hat, myCreature, me.lvl, solo, screen, sendPick]);
+  useEffect(() => { sendPick(); }, [save.color, save.hat, myCreature, me.lvl, solo, screen, evoKey, sendPick]);
   useEffect(() => {
     if (solo) return;
     const id = setInterval(sendPick, 2000);
@@ -104,13 +106,13 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     let p = st.players[gi];
     if (!p) {                                             // they joined after the level started: add their knight
       const host = st.players[L.mySlot];
-      p = newPlayer(gi, { lvl: m.lvl, color: m.color, creature: m.creature, hat: m.hat, x: (host?.x ?? 150) - 40 });
+      p = newPlayer(gi, { lvl: m.lvl, color: m.color, creature: m.creature, hat: m.hat, evos: m.evos || [], x: (host?.x ?? 150) - 40 });
       st.players[gi] = p;
     }
     if (p.gone) { p.gone = false; p.down = false; p.hp = Math.max(p.hp, Math.round(p.maxHp * 0.5)); }
-    p.creature = m.creature; p.color = m.color; p.hat = m.hat || p.hat;
+    p.creature = m.creature; p.color = m.color; p.hat = m.hat || p.hat; p.evos = m.evos || p.evos || [];
     if (p.lvl !== m.lvl && st.t < 5) { p.lvl = m.lvl; p.maxHp = knightHp(m.lvl); p.hp = p.maxHp; }   // (a pick that arrived just after the start)
-    if (m.menu && st.phase === "play") L.net.send("cstart", { level: st.level, picks: st.players.map(q => q && { lvl: q.lvl, color: q.color, creature: q.creature, hat: q.hat }), x: p.x, run: runNo.current });
+    if (m.menu && st.phase === "play") L.net.send("cstart", { level: st.level, picks: st.players.map(q => q && { lvl: q.lvl, color: q.color, creature: q.creature, hat: q.hat, evos: q.evos }), x: p.x, run: runNo.current });
   });
   useArcadeEvent(net, "hello", () => sendPick());
   useArcadeEvent(net, "hello_back", () => sendPick());
@@ -123,7 +125,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
   // ── start / end a level ───────────────────────────────────────────────────
   const begin = useCallback((lv, picks) => {
     const L = live.current;
-    const players = picks.map((pk, i) => pk && newPlayer(i, { lvl: pk.lvl, color: pk.color, creature: pk.creature, hat: pk.hat }));
+    const players = picks.map((pk, i) => pk && newPlayer(i, { lvl: pk.lvl, color: pk.color, creature: pk.creature, hat: pk.hat, evos: pk.evos || [] }));
     stRef.current = newGame(lv, players.filter(Boolean));
     stRef.current.netQ = 0;
     runRef.current = { xp: 0, before: L.save.xp || 0, level: lv };
@@ -131,7 +133,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
   }, []);
   const startLevel = useCallback((lv) => {
     const L = live.current;
-    const mine = { color: L.save.color ?? L.mySlot, creature: L.myCreature, lvl: L.lvl, hat: HATS[L.save.hat] ? L.save.hat : "cap" };
+    const mine = { color: L.save.color ?? L.mySlot, creature: L.myCreature, lvl: L.lvl, hat: HATS[L.save.hat] ? L.save.hat : "cap", evos: evolvedList(L.save.cxp) };
     const theirs = partnerPickRef.current || { color: (mine.color + 1) % 4, creature: "wolf", lvl: 1, hat: mine.hat === "cap" ? "top" : "cap" };   // (their real pick follows)
     const picks = L.solo ? [mine] : L.mySlot === 0 ? [mine, theirs] : [theirs, mine];
     runNo.current = Date.now();                          // each start has its own number (so a repeat message isn't a restart)
@@ -168,6 +170,25 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     }
   }, [update]);
   useArcadeEvent(net, "cxp", (m) => { if (!live.current.host) gainXp(m.n); });
+  // creature XP: my creature levels up as I play as it, and evolves at level 8
+  const cxpNow = useRef(save.cxp || {});
+  if (save.cxp && save.cxp !== cxpNow.current && Object.keys(save.cxp).some(k => (save.cxp[k] || 0) > (cxpNow.current[k] || 0))) cxpNow.current = { ...cxpNow.current, ...save.cxp };
+  const gainFormXp = useCallback((id, n) => {
+    if (!CREATURES[id] || !(n > 0)) return;
+    const before = creatureLevelOf(cxpNow.current[id] || 0);
+    cxpNow.current = { ...cxpNow.current, [id]: (cxpNow.current[id] || 0) + n };
+    const after = creatureLevelOf(cxpNow.current[id]);
+    update(prev => ({ cxp: { ...(prev.cxp || {}), [id]: Math.max((prev.cxp || {})[id] || 0, cxpNow.current[id]) } }));
+    if (after.lvl > before.lvl) {
+      if (after.evolved) {
+        setToast(`Your ${CREATURES[id].name} EVOLVED into the ${CREATURES[id].evo.name}!`);
+        safe(() => sfx.fanfare());
+        const st = stRef.current, me = st?.players[live.current.mySlot];
+        if (me && !me.evos.includes(id)) me.evos = [...me.evos, id];      // (straight away, even mid-level)
+      } else setToast(`${CREATURES[id].name} reached level ${after.lvl}!`);
+    }
+  }, [update]);
+  useArcadeEvent(net, "cfx", (m) => { if (!live.current.host) gainFormXp(m.id, m.n); });
   // The end of a level. It can be asked for more than once (the host's game loop, the
   // host's "cend" message, the host's snapshots), but only happens once per run. The
   // unlock and the results screen come first, so nothing (a sound that won't play, a
@@ -191,7 +212,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     const st = stRef.current, L = live.current;
     if (!st || !L.host) return;
     const p = st.players[1 - L.mySlot]; if (!p || p.gone) return;
-    p.x = m.x; p.y = m.y; p.z = m.z; p.f = m.f; p.moving = !!m.m; p.walk = m.w; p.burrow = !!m.b; p.hurtT = m.h || 0; p.flatT = m.fl || 0; p.dashT = m.dt || 0;
+    p.x = m.x; p.y = m.y; p.z = m.z; p.f = m.f; p.moving = !!m.m; p.walk = m.w; p.burrow = !!m.b; p.hurtT = m.h || 0; p.flatT = m.fl || 0; p.dashT = m.dt || 0; p.rageT = m.rg || 0; p.invis = !!m.iv;
     p.act = actFrom(p, m.a); if (m.a && p.act?.slot === "light") p.combo = m.a[1];
   });
   useArcadeEvent(net, "ca", (m) => {
@@ -217,10 +238,11 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     st.t = m.t; st.phase = m.ph; st.camX = m.cam; st.lock = m.lock; st.go = m.go; st.exit = !!m.ex; st.lives = m.lv; st.wave = m.wv;
     m.p.forEach((q, i) => {
       const p = st.players[i]; if (!p || !q) return;
-      const [x, y, z, f, mv, walk, hp, maxHp, meter, form, formT, down, reviveT, act, inv, lvl, color, creature, hat, flatT, dashing] = q;
+      const [x, y, z, f, mv, walk, hp, maxHp, meter, form, formT, down, reviveT, act, inv, lvl, color, creature, hat, flatT, dashing, evos, rage, invis] = q;
       if (form !== p.form) { p.form = form; p.act = null; }
       Object.assign(p, { hp, maxHp, meter, formT, down: !!down, reviveT, lvl, color, creature, hat: hat || p.hat });
-      if (i !== L.mySlot) { Object.assign(p, { x, y, z, f, moving: !!mv, walk, inv, flatT: flatT || 0, dashT: dashing ? 0.1 : 0 }); p.act = actFrom(p, act); }
+      if (i !== L.mySlot && typeof evos === "string") p.evos = evos ? evos.split(",") : [];
+      if (i !== L.mySlot) { Object.assign(p, { x, y, z, f, moving: !!mv, walk, inv, flatT: flatT || 0, dashT: dashing ? 0.1 : 0, rageT: rage || 0, invis: !!invis }); p.act = actFrom(p, act); }
     });
     const seen = new Set();
     for (const q of m.e) {
@@ -298,7 +320,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
         acc -= DT;
         if (me && !paused) {
           try {
-            const evs = stepPlayer(me, input, DT, boundsFor(st));
+            const evs = stepPlayer(me, input, DT, boundsFor(st), st);
             input.atk = input.hvy = input.dash = input.beast = input.bow = false;
             for (const ev of evs) {
               if (L.host) {
@@ -320,6 +342,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
             try {
             if (ev.type === "knock") { if (ev.i === L.mySlot) applyKnock(me, ev.kx, ev.kz, ev.fl); else L.net.send("ck", { kx: ev.kx, kz: ev.kz, fl: ev.fl || 0 }); }
             else if (ev.type === "xp") { gainXp(ev.n); if (!L.solo) L.net.send("cxp", { n: ev.n }); }
+            else if (ev.type === "fxp") { if (ev.i === L.mySlot) gainFormXp(ev.id, ev.n); else if (!L.solo) L.net.send("cfx", { id: ev.id, n: ev.n }); }
             else if (ev.type === "sfx") { playSfx(ev.s); sfxQ.push(ev.s); }
             } catch (err) { oops(err); }
           }
@@ -346,7 +369,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
       if (!L.solo) {
         if (!L.host && now - lastSend > SEND_MS && me) {
           lastSend = now;
-          L.net.send("cp", { x: r1(me.x), y: r1(me.y), z: r1(me.z), f: me.f, m: me.moving ? 1 : 0, w: r1(me.walk), a: actTo(me), b: me.burrow ? 1 : 0, h: me.hurtT > 0 ? r1(me.hurtT) : 0, fl: me.flatT > 0 ? r1(me.flatT) : 0, dt: me.dashT > 0 ? Math.round(me.dashT * 100) / 100 : 0 }, { volatile: true });
+          L.net.send("cp", { x: r1(me.x), y: r1(me.y), z: r1(me.z), f: me.f, m: me.moving ? 1 : 0, w: r1(me.walk), a: actTo(me), b: me.burrow ? 1 : 0, h: me.hurtT > 0 ? r1(me.hurtT) : 0, fl: me.flatT > 0 ? r1(me.flatT) : 0, dt: me.dashT > 0 ? Math.round(me.dashT * 100) / 100 : 0, rg: me.rageT > 0 ? r1(me.rageT) : 0, iv: me.invis ? 1 : 0 }, { volatile: true });
         }
         if (L.host && now - lastSnap > SNAP_MS) {
           lastSnap = now;
@@ -354,7 +377,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
           fxNew.forEach(f => { f.sent = 1; });
           L.net.send("cs", {
             rn: runNo.current, fw: st.failWhy || null, t: r1(st.t), ph: st.phase, cam: r1(st.camX), lock: st.lock == null ? null : r1(st.lock), go: r1(st.go), ex: st.exit ? 1 : 0, lv: st.lives, wv: st.wave,
-            p: st.players.map(p => p && [r1(p.x), r1(p.y), r1(p.z), p.f, p.moving ? 1 : 0, r1(p.walk), Math.ceil(p.hp), p.maxHp, Math.floor(p.meter), p.form, r1(p.formT), p.down ? 1 : 0, r1(p.reviveT), actTo(p), r1(p.inv), p.lvl, p.color, p.creature, p.hat, p.flatT > 0 ? r1(p.flatT) : 0, p.dashT > 0 ? 1 : 0]),
+            p: st.players.map(p => p && [r1(p.x), r1(p.y), r1(p.z), p.f, p.moving ? 1 : 0, r1(p.walk), Math.ceil(p.hp), p.maxHp, Math.floor(p.meter), p.form, r1(p.formT), p.down ? 1 : 0, r1(p.reviveT), actTo(p), r1(p.inv), p.lvl, p.color, p.creature, p.hat, p.flatT > 0 ? r1(p.flatT) : 0, p.dashT > 0 ? 1 : 0, (p.evos || []).join(","), p.rageT > 0 ? r1(p.rageT) : 0, p.invis ? 1 : 0]),
             e: st.enemies.map(e => [e.id, e.type, r1(e.x), r1(e.y), r1(e.z), e.f, e.s, Math.ceil(e.hp), e.maxHp, e.moving ? 1 : 0, e.flash > 0.08 ? 1 : 0, r1(e.t), e.dot ? (e.dot.k === "burn" ? 1 : 2) : 0]),
             b: st.proj.map(b => [b.kind, r1(b.x), r1(b.y), r1(b.z), b.vx]),
             d: st.drops.map(d => [d.id, r1(d.x), r1(d.y)]),
@@ -377,7 +400,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     };
     raf = requestAnimationFrame(frame);
     return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
-  }, [screen, gainXp, endLevel, swapCreature]);
+  }, [screen, gainXp, gainFormXp, endLevel, swapCreature]);
 
   // ── screens ───────────────────────────────────────────────────────────────
   if (screen === "menu") {
@@ -449,7 +472,7 @@ function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick,
   return (
     <div style={{ minHeight: "100svh", background: "linear-gradient(#2a1f45, #120d22)", color: "#fff", fontFamily: "system-ui, sans-serif", padding: "56px 16px 32px", boxSizing: "border-box" }}>
       <div style={{ maxWidth: 980, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
-        <Banner color={P_COLORS[color % 4]} creature={myCreature} hat={myPick.hat} />
+        <Banner color={P_COLORS[color % 4]} creature={myCreature} hat={myPick.hat} evos={myPick.evos} />
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ fontWeight: 900, fontSize: 18 }}>Knight level {me.lvl}</div>
           <div style={{ flex: "1 1 200px", maxWidth: 360 }}><Bar frac={me.into / me.need} color="#ffd65a" /></div>
@@ -488,16 +511,23 @@ function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick,
         </Section>
 
         <Section title="3. Your creature">
-          <div style={{ fontSize: 13, opacity: 0.8 }}>Hit enemies to fill your creature meter, then press C to turn into it for {TRANSFORM_SECS} seconds. Level up your knight to unlock more. Press Q in a level to switch.</div>
+          <div style={{ fontSize: 13, opacity: 0.8 }}>Hit enemies to fill your creature meter, then press C to turn into it for {TRANSFORM_SECS} seconds. Level up your knight to unlock more. Press Q in a level to switch. The more you fight as a creature, the more it levels up: at level {EVOLVE_AT} it evolves!</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
             {CREATURE_IDS.map(id => {
               const Cr = CREATURES[id], open = unlocked.includes(id), on = myCreature === id;
+              const cl = creatureLevelOf((save.cxp || {})[id]), F = cl.evolved ? formDef(id, [id]) : Cr;
               return (
                 <button key={id} data-creature={id} disabled={!open} onClick={() => update({ creature: id })}
                   style={{ ...card(on), padding: 8, textAlign: "left", cursor: open ? "pointer" : "default" }}>
-                  <CreaturePic id={id} color={P_COLORS[color % 4]} locked={!open} hat={myPick.hat} />
-                  <div style={{ fontWeight: 900, fontSize: 15 }}>{open ? Cr.name : "???"}</div>
-                  <div style={{ fontSize: 11, opacity: 0.8, minHeight: 30 }}>{open ? `${Cr.blurb} Special: ${Cr.special.name}.` : `Unlocks at knight level ${Cr.unlock}`}</div>
+                  <CreaturePic id={id} color={P_COLORS[color % 4]} locked={!open} hat={myPick.hat} evolved={cl.evolved} />
+                  <div style={{ fontWeight: 900, fontSize: 15, color: cl.evolved ? "#ffd65a" : undefined }}>{open ? F.name : "???"}</div>
+                  {open && (cl.evolved
+                    ? <div style={{ fontSize: 11, fontWeight: 800, color: "#ffd65a" }}>Evolved! (was a {Cr.name})</div>
+                    : <div data-clevel={id} style={{ fontSize: 11, fontWeight: 800 }}>
+                        Level {cl.lvl} · evolves at {EVOLVE_AT}
+                        <div style={{ height: 6, borderRadius: 3, background: "rgba(255,255,255,0.15)", marginTop: 3, overflow: "hidden" }}><div style={{ width: `${Math.round(100 * cl.into / cl.need)}%`, height: "100%", background: Cr.color }} /></div>
+                      </div>)}
+                  <div style={{ fontSize: 11, opacity: 0.8, minHeight: 30 }}>{open ? `${F.blurb} Special: ${F.special.name}.` : `Unlocks at knight level ${Cr.unlock}`}</div>
                 </button>
               );
             })}
@@ -509,7 +539,7 @@ function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick,
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             {HAT_IDS.map(h => (
               <button key={h} data-hat={h} onClick={() => update({ hat: h })} style={{ ...card(myPick.hat === h), padding: 8, width: 150, cursor: "pointer" }}>
-                <CreaturePic id={myCreature} color={P_COLORS[color % 4]} hat={h} />
+                <CreaturePic id={myCreature} color={P_COLORS[color % 4]} hat={h} evolved={myPick.evos.includes(myCreature)} />
                 <div style={{ fontWeight: 900, fontSize: 14 }}>{HATS[h]}</div>
               </button>
             ))}
@@ -518,7 +548,7 @@ function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick,
 
         {!solo && (
           <div style={{ fontSize: 14, padding: "10px 14px", borderRadius: 12, background: "rgba(255,255,255,0.06)" }}>
-            {partnerPick ? <>Your partner is the <b style={{ color: P_COLORS[partnerPick.color % 4] }}>{P_NAMES[partnerPick.color % 4]} {POWERS[partnerPick.color % 4].race}</b> (level {partnerPick.lvl}), with a {CREATURES[partnerPick.creature]?.name}.</> : "Waiting for your partner to pick..."}
+            {partnerPick ? <>Your partner is the <b style={{ color: P_COLORS[partnerPick.color % 4] }}>{P_NAMES[partnerPick.color % 4]} {POWERS[partnerPick.color % 4].race}</b> (level {partnerPick.lvl}), with a {formDef(partnerPick.creature, partnerPick.evos)?.name}.</> : "Waiting for your partner to pick..."}
             {partnerPick && partnerPick.color === color && <span style={{ color: "#ffd65a" }}> You're both {P_NAMES[color % 4]}: pick different colours so you can tell who's who!</span>}
           </div>
         )}
@@ -562,15 +592,15 @@ function useCanvas(draw, deps, w, h, animate = false) {
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
   return ref;
 }
-function CreaturePic({ id, color, locked, hat }) {
-  const ref = useCanvas((ctx, t) => drawCreatureCard(ctx, id, 134, 86, t, color, locked, hat), [id, color, locked, hat], 134, 86);
+function CreaturePic({ id, color, locked, hat, evolved }) {
+  const ref = useCanvas((ctx, t) => drawCreatureCard(ctx, id, 134, 86, t, color, locked, hat, evolved), [id, color, locked, hat, evolved], 134, 86);
   return <canvas ref={ref} style={{ width: 134, height: 86, display: "block" }} />;
 }
 function KnightPic({ color, idx = 0 }) {
   const ref = useCanvas((ctx, t) => drawKnight(ctx, { f: 1, walk: 0, color: idx }, 34, 92, t, color, { noStars: true }), [color, idx], 96, 96);
   return <canvas ref={ref} style={{ width: 96, height: 96, display: "block", flexShrink: 0 }} />;
 }
-function Banner({ color, creature, hat }) {
+function Banner({ color, creature, hat, evos = [] }) {
   const ref = useCanvas((ctx, t) => {
     const g = ctx.createLinearGradient(0, 0, 0, 150); g.addColorStop(0, "#7cc4ef"); g.addColorStop(1, "#d6efff");
     ctx.fillStyle = g; ctx.fillRect(0, 0, 900, 150);
@@ -579,8 +609,9 @@ function Banner({ color, creature, hat }) {
     ctx.font = "900 46px system-ui"; ctx.textAlign = "left"; ctx.lineWidth = 8; ctx.strokeStyle = "#1c1a24"; ctx.strokeText("Creature Crashers", 24, 62); ctx.fillStyle = "#ffd65a"; ctx.fillText("Creature Crashers", 24, 62);
     ctx.font = "800 15px system-ui"; ctx.lineWidth = 4; ctx.strokeText("Smash through castles. Turn into creatures.", 26, 92); ctx.fillStyle = "#fff"; ctx.fillText("Smash through castles. Turn into creatures.", 26, 92);
     drawKnight(ctx, { f: 1, walk: t * 0.6, moving: true, color: P_COLORS.indexOf(color) }, 560, 140, t, color, { noStars: true });
-    drawCreatureForm(ctx, creature, { f: 1, walk: t * 0.5, moving: true, act: null, hat }, 700, creature === "raven" ? 104 : 140, t, color, 1.1);
-  }, [color, creature, hat], 900, 150, true);
+    const ev = evos.includes(creature) && CREATURES[creature]?.evo;
+    drawCreatureForm(ctx, creature, { f: 1, walk: t * 0.5, moving: true, act: null, hat, evos }, ev && !ev.tall ? 690 : 700, creature === "raven" ? 104 : 140, t, color, ev ? (ev.tall ? 0.75 : 0.95) : 1.1);
+  }, [color, creature, hat, evos.join(",")], 900, 150, true);
   return <canvas ref={ref} style={{ width: "100%", maxWidth: 900, aspectRatio: "900 / 150", display: "block", borderRadius: 16 }} />;
 }
 
