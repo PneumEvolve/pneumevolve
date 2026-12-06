@@ -8,7 +8,7 @@
 //   3. Add its id to KNOWN_GAMES in backend routers/arcade.py.
 
 import { lazy } from "react";
-import { CreatureFarmIcon, Walk3DIcon } from "./GameIcon";
+import { CreatureFarmIcon, CreatureCrashersIcon, Walk3DIcon } from "./GameIcon";
 
 // Each game's code downloads the first time you open it. After a new deploy,
 // a page that was opened BEFORE the deploy asks for old file names that no
@@ -33,11 +33,11 @@ export const GAMES = [
   {
     id: "creature-crashers",
     name: "Creature Crashers",
-    icon: "🐉",
+    icon: CreatureCrashersIcon,
     blurb: "Smash through castles together. Transform into awesome creatures.",
-    status: "soon",
+    status: "ready",
     allowSolo: true,
-    component: null,
+    component: lazyGame(() => import("./creature-crashers/CreatureCrashers")),
   },
   {
     id: "walk-3d",

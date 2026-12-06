@@ -5,6 +5,7 @@
 import React, { useEffect, useRef } from "react";
 import { drawCreature } from "./creature-farm/drawFarm";
 import { drawSignpost } from "./creature-farm/drawFarm";
+import { drawKnight, drawCreatureForm } from "./creature-crashers/drawCrashers";
 
 export default function GameIcon({ icon, size = 34 }) {
   if (!icon) return null;
@@ -47,3 +48,10 @@ const drawWalk3DIcon = (ctx) => {
   ctx.fillStyle = "#1b1530"; ctx.beginPath(); ctx.arc(cx - 3.5, cy - 9.6, 1.3, 0, Math.PI * 2); ctx.arc(cx + 3.5, cy - 9.6, 1.3, 0, Math.PI * 2); ctx.fill();
 };
 export function Walk3DIcon({ size = 34 }) { return <CanvasIcon size={size} draw={drawWalk3DIcon} />; }
+
+// Creature Crashers: a red knight with a wolf at its side.
+const drawCrashersIcon = (ctx) => {
+  ctx.save(); ctx.translate(44, 60); ctx.scale(0.42, 0.42); drawCreatureForm(ctx, "wolf", { f: -1, walk: 0, act: null }, 0, 0, 0.5, "#3d7be0"); ctx.restore();
+  ctx.save(); ctx.translate(22, 62); ctx.scale(0.62, 0.62); drawKnight(ctx, { f: 1, walk: 0 }, 0, 0, 0, "#e2453c", { noStars: true }); ctx.restore();
+};
+export function CreatureCrashersIcon({ size = 34 }) { return <CanvasIcon size={size} draw={drawCrashersIcon} />; }

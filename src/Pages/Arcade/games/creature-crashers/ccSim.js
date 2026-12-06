@@ -1,0 +1,511 @@
+// src/Pages/Arcade/games/creature-crashers/ccSim.js
+//
+// The rules of Creature Crashers, with no drawing and no network in here (so it can
+// be tested on its own). A side-scrolling brawler: walk right, the screen locks, a
+// wave of barbarians comes in, beat them all, walk on. Hit things as the knight to
+// fill your creature meter, then turn into a creature for a while.
+//
+// The world: x runs along the level, y is how far into the lane (0 back .. LANE front),
+// z is height off the ground (jumps, launches, the raven flying).
+//
+// Who runs what (see CreatureCrashers.jsx): each device moves its OWN knight
+// (stepPlayer). The host runs everything else: enemies, waves, hits (resolveHit),
+// health, the creature meter and transforming.
+
+import { HITS, KNIGHT, CREATURES, ENEMIES, LEVELS, TRANSFORM_SECS, METER_PER_DMG, knightHp, knightPower } from "./ccData";
+
+export const VIEW_W = 960, VIEW_H = 540;
+export const LANE = 150;                      // depth of the walkable lane
+export const GRAV = 1500;
+export const LIVES = 2;                       // extra lives per level (shared)
+const DT = 1 / 60;
+export { DT };
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const sgn = (v) => (v < 0 ? -1 : 1);
+let uid = 1;
+
+// ── Players ───────────────────────────────────────────────────────────────────
+export function newPlayer(i, { lvl = 1, color = i, creature = "wolf", x } = {}) {
+  const maxHp = knightHp(lvl);
+  return {
+    i, x: x ?? 150 + i * 50, y: 50 + i * 50, z: 0, vz: 0, f: 1,
+    hp: maxHp, maxHp, lvl, color, creature,
+    meter: 0, form: null, formT: 0,
+    act: null, combo: -1, comboT: 0, spCd: 0,
+    hurtT: 0, kx: 0, inv: 0, down: false, reviveT: 0, burrow: false,
+    walk: 0, moving: false, dmgDealt: 0,
+  };
+}
+const formOf = (p) => (p.form ? CREATURES[p.form] : null);
+export const floorZ = (p) => (p.form && CREATURES[p.form].fly ? CREATURES[p.form].fly : 0);
+
+// Move my own knight for one frame. input: { left, right, up, down, atk, hvy, jump, beast }
+// (atk / hvy / jump / beast are "just pressed this frame").
+// Returns what happened: [{ kind, x, y, z, f }] attack hits to resolve, { shoot } feathers,
+// { tf: true } wants to turn into its creature.
+export function stepPlayer(p, input, dt, bounds) {
+  const out = [];
+  const F = formOf(p);
+  p.inv = Math.max(0, p.inv - dt);
+  p.comboT = Math.max(0, p.comboT - dt);
+  p.spCd = Math.max(0, p.spCd - dt);
+  if (p.form) { p.formT -= dt; if (p.formT <= 0) { p.form = null; p.formT = 0; p.act = null; } }
+  const fz = floorZ(p);
+
+  if (p.down) { p.act = null; p.burrow = false; p.vz = 0; p.z = Math.max(0, p.z - 300 * dt); return out; }
+
+  // gravity (the raven hovers at its flying height and bobs)
+  if (p.z > fz || p.vz !== 0) {
+    p.vz -= GRAV * dt; p.z += p.vz * dt;
+    if (p.z <= fz) { p.z = fz; p.vz = 0; }
+  }
+  if (fz && p.z <= fz + 1) p.z = fz + Math.sin(performance_now() * 0.004 + p.i) * 4;
+  const grounded = p.z <= fz + 6 && p.vz <= 0;
+
+  if (p.hurtT > 0) {                                    // knocked back: no control for a moment
+    p.hurtT -= dt; p.x += p.kx * dt; p.kx *= Math.pow(0.02, dt);
+    p.act = null;
+  } else if (p.act) {
+    stepAct(p, dt, out, input);
+  } else {
+    // walk
+    const sp = F ? F.speed : KNIGHT.speed;
+    let mx = (input.right ? 1 : 0) - (input.left ? 1 : 0), my = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+    if (mx || my) { const n = Math.hypot(mx, my * 0.7) || 1; p.x += (mx / n) * sp * dt; p.y += ((my * 0.7) / n) * sp * dt; }
+    if (mx) p.f = mx;
+    p.moving = !!(mx || my);
+    if (p.moving) p.walk += dt * (sp / 60);
+    // jump (not while flying or a heavy creature that can't)
+    if (input.jump && grounded && !fz) { p.vz = KNIGHT.jump * (F ? 0.85 : 1); p.z += 1; }
+    // attacks
+    if (input.atk) {
+      if (!F && !grounded) start(p, "air", KNIGHT.air);
+      else {
+        const list = F ? F.light : KNIGHT.light;
+        const idx = p.comboT > 0 ? (p.combo + 1) % list.length : 0;
+        p.combo = idx; start(p, "light", list[idx]);
+      }
+    } else if (input.hvy) {
+      if (!F) { if (grounded) start(p, "heavy", KNIGHT.heavy); }
+      else if (p.spCd <= 0) { start(p, "special", F.special); p.spCd = F.special.cd; }
+    }
+    if (input.beast && !p.form && p.meter >= 100) out.push({ tf: true });
+  }
+  // a combo press during the end of a light hit chains straight into the next one
+  if (input.atk && p.act && p.act.slot === "light" && p.act.t > p.act.def.dur * 0.55 && p.hurtT <= 0) {
+    const list = F ? F.light : KNIGHT.light;
+    if (list.length > 1) { const idx = (p.combo + 1) % list.length; p.combo = idx; start(p, "light", list[idx]); }
+  }
+  p.x = clamp(p.x, bounds.x0, bounds.x1);
+  p.y = clamp(p.y, 0, LANE);
+  return out;
+}
+// (performance.now only exists in browsers/node 16+; tests run in node, which has it)
+const performance_now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+function start(p, slot, def) {
+  p.act = { slot, def, t: 0, done: 0, every: 0 };
+  if (def.leap) { p.vz = def.leap; p.z += 1; }
+  if (def.burrow) { p.burrow = true; }
+  p.moving = false;
+}
+function stepAct(p, dt, out, input = {}) {
+  const a = p.act, d = a.def;
+  a.t += dt;
+  if (d.move) p.x += p.f * d.move * dt;
+  if (d.steer) {                                        // (the land shark steers while it's underground)
+    const sp = KNIGHT.speed * d.steer, mx = (input.right ? 1 : 0) - (input.left ? 1 : 0), my = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+    p.x += mx * sp * dt; p.y += my * sp * 0.7 * dt; if (mx) p.f = mx;
+  }
+  const hit = (kind) => out.push({ kind, x: p.x, y: p.y, z: p.z, f: p.f });
+  if (d.hits) while (a.done < d.hits.length && a.t >= d.hits[a.done]) {
+    if (d.shoot) out.push({ shoot: d.shoot, x: p.x, y: p.y, z: p.z, f: p.f });
+    else hit(d.kind);
+    a.done++;
+  }
+  if (d.every) { a.every += dt; while (a.every >= d.every) { a.every -= d.every; hit(d.kind); } }
+  if (a.t >= d.dur) {
+    if (d.end) hit(d.end);
+    if (d.burrow) p.burrow = false;
+    if (a.slot === "light") p.comboT = 0.4;
+    p.act = null;
+  }
+}
+
+// Knocked back (on whichever device owns that knight).
+export function applyKnock(p, kx, kz) {
+  p.hurtT = 0.32; p.kx = kx; p.act = null; p.burrow = false;
+  if (kz) { p.vz = kz; p.z += 1; }
+}
+
+// Turn into the chosen creature (host decides; needs a full meter).
+export function transform(p) {
+  if (p.form || p.meter < 100 || p.down || !CREATURES[p.creature]) return false;
+  p.form = p.creature; p.formT = TRANSFORM_SECS; p.meter = 0; p.act = null; p.spCd = 0.4;
+  return true;
+}
+
+// ── A level ───────────────────────────────────────────────────────────────────
+export function newGame(levelIdx, players, opts = {}) {
+  const L = LEVELS[levelIdx];
+  const n = players.length;
+  return {
+    level: levelIdx, len: L.len, phase: "play", t: 0,
+    players,
+    enemies: [], proj: [], drops: [], fx: [], events: [],
+    camX: 0, lock: null, wave: 0, spawnQ: [], go: 0, exit: false, bossDead: false,
+    lives: LIVES, upT: 0,                                // if everyone's knocked out, a life gets you all back up
+    hpMul: (L.tough || 1) * (1 + 0.5 * (n - 1)), dmgMul: 1 + 0.1 * levelIdx,
+    rand: opts.rand || Math.random,
+  };
+}
+
+export function spawnEnemy(st, type, side) {
+  const D = ENEMIES[type];
+  const x = side < 0 ? st.camX - 70 : st.camX + VIEW_W + 70;
+  const e = {
+    id: uid++, type, x, y: 20 + st.rand() * (LANE - 40), z: 0, vz: 0, vx: 0, f: -side,
+    hp: Math.round(D.hp * st.hpMul), maxHp: Math.round(D.hp * st.hpMul),
+    s: "walk", t: 0, cd: 0.6 + st.rand() * 1.2, stun: 0, hitBy: {}, flash: 0, gone: 0,
+    special: 6 + st.rand() * 2, slam: 10, summoned: 0, hitP: {},
+  };
+  st.enemies.push(e);
+  return e;
+}
+
+// The camera, the waves and the level's end.
+function stepWaves(st, dt) {
+  const L = LEVELS[st.level];
+  const up = st.players.filter(p => !p.down);
+  const xs = (up.length ? up : st.players).map(p => p.x);
+  const maxX = Math.max(...xs), minX = Math.min(...xs);
+  if (st.lock == null) {
+    const want = clamp(Math.min(maxX - VIEW_W * 0.5, minX - 40), st.camX, st.len - VIEW_W);
+    st.camX += (want - st.camX) * Math.min(1, dt * 6);
+    const w = L.waves[st.wave];
+    if (w && maxX >= w.at) {
+      st.lock = clamp(w.at - VIEW_W * 0.45, st.camX, st.len - VIEW_W);
+      w.foes.forEach((type, k) => st.spawnQ.push({ type, side: w.boss ? 1 : (k % 2 ? -1 : 1), t: 0.4 + k * 0.7 }));
+      st.go = 0;
+      st.events.push({ type: "sfx", s: w.boss ? "boss" : "wave" });
+    }
+  } else {
+    st.camX += (st.lock - st.camX) * Math.min(1, dt * 4);
+    for (const q of st.spawnQ) q.t -= dt;
+    while (st.spawnQ.length && st.spawnQ[0].t <= 0) { const q = st.spawnQ.shift(); spawnEnemy(st, q.type, q.side); }
+    if (!st.spawnQ.length && !st.enemies.some(e => e.s !== "dead")) {
+      st.lock = null; st.wave++;
+      if (st.wave >= L.waves.length) { st.exit = true; if (L.waves[L.waves.length - 1].boss) finish(st); }
+      else st.go = 3;
+      st.events.push({ type: "sfx", s: "go" });
+    }
+  }
+  st.go = Math.max(0, st.go - dt);
+  if (st.exit && st.phase === "play" && maxX >= st.len - 90) finish(st);
+}
+function finish(st) {
+  if (st.phase !== "play") return;
+  st.phase = "clear";
+  st.events.push({ type: "clear" });
+}
+
+// Bounds my knight can walk in this frame.
+export function boundsFor(st) {
+  const cx = st.lock != null ? st.lock : st.camX;
+  const right = st.lock != null ? cx + VIEW_W - 30 : st.exit ? st.len - 20 : cx + VIEW_W - 30;
+  return { x0: Math.max(20, Math.min(st.camX, cx) + 30), x1: right };
+}
+
+// ── Hits ─────────────────────────────────────────────────────────────────────
+// A knight's attack lands: hurt every enemy in its hitbox.
+export function resolveHit(st, p, ev) {
+  const H = HITS[ev.kind];
+  if (!H || p.down) return 0;
+  const power = p.form ? 1 + 0.05 * (p.lvl - 1) : knightPower(p.lvl);
+  let landed = 0;
+  for (const e of st.enemies) {
+    if (e.s === "dead" || e.s === "down") continue;
+    const D = ENEMIES[e.type];
+    if (H.radius) {
+      if (Math.hypot(e.x - ev.x, (e.y - ev.y) * 1.6) > H.radius || Math.abs(e.z - ev.z) > 140) continue;
+    } else {
+      const dx = (e.x - ev.x) * ev.f;
+      if (dx < -14 || dx > H.reach + (D.big ? 26 : 0)) continue;
+      if (Math.abs(e.y - ev.y) > H.band + (D.big ? 10 : 0)) continue;
+      if (Math.abs(e.z - ev.z) > (H.zr || 70)) continue;
+    }
+    const key = `${p.i}:${ev.kind}`;
+    if (H.multi) { if (st.t - (e.hitBy[key] ?? -9) < H.multi) continue; e.hitBy[key] = st.t; }
+    hitEnemy(st, p, e, H, ev, power);
+    landed++;
+  }
+  return landed;
+}
+function hitEnemy(st, p, e, H, ev, power) {
+  const D = ENEMIES[e.type];
+  let dmg = H.dmg * power;
+  const dir = H.radius ? (sgn(e.x - ev.x)) : ev.f;
+  // a shield knight blocks the knight's hits from the front (launches, hits from behind,
+  // and anything a creature does get through)
+  if (D.blocks && !p.form && !H.kz && !H.radius && sgn(ev.x - e.x) === e.f && e.s !== "hurt" && e.s !== "fly" && e.s !== "wind") {
+    dmg *= 0.2;
+    e.x += dir * 14;
+    st.fx.push({ k: "block", x: e.x - dir * 16, y: e.y, z: e.z + 34, t: 0 });
+    st.events.push({ type: "sfx", s: "block" });
+  } else {
+    const heavy = H.kz > 0 || (H.stun || 0) >= 0.5 || dmg >= 15;
+    if (D.boss) {                                         // the King can't be launched; only big hits stagger him
+      e.vx = dir * H.kx * 0.15;
+      if (heavy && e.s !== "charge" && e.s !== "slam") { e.stun = Math.min(0.5, H.stun || 0.35); e.s = "hurt"; e.t = 0; }
+    } else if (D.armor && !heavy) {
+      e.vx = dir * H.kx * 0.2;                            // a brute shrugs off little hits
+    } else {
+      e.vx = dir * H.kx * (D.big ? 0.45 : 1);
+      if (H.kz && (H.kz > 0 || e.z > 0)) { e.vz = H.kz * (D.big ? 0.55 : 1); e.z = Math.max(e.z, 1); e.s = "fly"; }
+      else { e.s = "hurt"; e.stun = Math.max(H.stun || 0.28, 0.2); }
+      e.t = 0;
+    }
+    st.fx.push({ k: "hit", x: e.x - dir * 8, y: e.y, z: e.z + (D.big ? 50 : 34), t: 0, big: dmg >= 14 });
+  }
+  e.flash = 0.12;
+  e.hp -= dmg;
+  p.dmgDealt += dmg;
+  if (!p.form) p.meter = Math.min(100, p.meter + dmg * METER_PER_DMG);
+  if (e.hp <= 0) kill(st, e, dir);
+}
+function kill(st, e, dir) {
+  const D = ENEMIES[e.type];
+  e.hp = 0; e.s = "dead"; e.t = 0; e.vz = 300; e.z = Math.max(1, e.z); e.vx = dir * 220;
+  st.events.push({ type: "xp", n: D.xp, x: e.x, y: e.y });
+  st.events.push({ type: "sfx", s: D.boss ? "bossdown" : "ko" });
+  if (D.boss) { st.bossDead = true; for (const o of st.enemies) if (o !== e && o.s !== "dead") { o.hp = 0; o.s = "dead"; o.t = 0; o.vz = 200; o.z = 1; } }
+  if (D.drop && st.rand() < D.drop) st.drops.push({ id: uid++, x: e.x, y: e.y, kind: "apple", t: 0 });
+}
+
+// Hurt a knight (host). Returns the knock to apply on that knight's own device, or null.
+export function hurtPlayer(st, p, dmg, kx, kz = 0) {
+  if (p.down || p.inv > 0 || p.burrow) return null;
+  const F = formOf(p);
+  dmg *= st.dmgMul * (F ? 1 - F.armor : 1);
+  p.hp -= dmg; p.inv = 0.55;
+  st.fx.push({ k: "ouch", x: p.x, y: p.y, z: p.z + 40, t: 0 });
+  st.events.push({ type: "sfx", s: "ouch" });
+  if (p.hp <= 0) {
+    p.hp = 0; p.down = true; p.form = null; p.formT = 0; p.reviveT = 0;
+    st.events.push({ type: "sfx", s: "down" });
+  }
+  const knock = { i: p.i, kx: F ? kx * 0.4 : kx, kz: F ? 0 : kz };
+  st.events.push({ type: "knock", ...knock });
+  return knock;
+}
+
+// Feathers from the raven's special.
+export function shoot(st, p, ev) {
+  for (let k = 0; k < ev.shoot; k++) {
+    st.proj.push({ id: uid++, kind: "feather", owner: p.i, x: ev.x + ev.f * 20, y: clamp(ev.y + (k - (ev.shoot - 1) / 2) * 16, 0, LANE), z: Math.max(20, ev.z), vx: ev.f * 560, life: 1.1, dz: -ev.z / 1.1 * 0.6 });
+  }
+}
+
+// ── The world, one frame (host) ───────────────────────────────────────────────
+export function stepWorld(st, dt) {
+  st.t += dt;
+  if (st.phase !== "play") { stepBodies(st, dt); return; }
+  stepWaves(st, dt);
+  for (const e of st.enemies) stepEnemy(st, e, dt);
+  stepBodies(st, dt);
+  stepProj(st, dt);
+  // apples heal 25
+  for (const d of st.drops) {
+    d.t += dt;
+    const p = st.players.find(q => !q.down && Math.abs(q.x - d.x) < 34 && Math.abs(q.y - d.y) < 26 && q.z < 90);
+    if (p) { p.hp = Math.min(p.maxHp, p.hp + 25); d.gone = true; st.fx.push({ k: "heal", x: p.x, y: p.y, z: p.z + 60, t: 0 }); st.events.push({ type: "sfx", s: "heal" }); }
+    if (d.t > 18) d.gone = true;
+  }
+  st.drops = st.drops.filter(d => !d.gone);
+  // revive a downed partner by standing next to them
+  for (const p of st.players) {
+    if (!p.down) continue;
+    const helper = st.players.find(q => q !== p && !q.down && Math.abs(q.x - p.x) < 70 && Math.abs(q.y - p.y) < 40);
+    p.reviveT = helper ? p.reviveT + dt : Math.max(0, p.reviveT - dt * 0.5);
+    if (p.reviveT >= 1.6) { p.down = false; p.hp = Math.round(p.maxHp * 0.45); p.inv = 2; p.reviveT = 0; st.events.push({ type: "sfx", s: "revive" }); st.events.push({ type: "revive", i: p.i }); }
+  }
+  if (st.players.every(p => p.down)) {
+    if (st.lives > 0) {                                  // everyone's down: spend a life and all get back up
+      st.upT += dt;
+      if (st.upT >= 1.6) {
+        st.lives--; st.upT = 0;
+        for (const p of st.players) { p.down = false; p.hp = Math.round(p.maxHp * 0.6); p.inv = 2.5; p.reviveT = 0; st.events.push({ type: "revive", i: p.i }); }
+        for (const e of st.enemies) if (e.s !== "dead" && !ENEMIES[e.type].boss) { e.vx = sgn(e.x - st.players[0].x) * 380; e.s = "hurt"; e.stun = 0.8; }
+        st.events.push({ type: "sfx", s: "revive" });
+      }
+    } else { st.phase = "fail"; st.events.push({ type: "fail" }); }
+  } else st.upT = 0;
+  for (const f of st.fx) f.t += dt;
+  st.fx = st.fx.filter(f => f.t < 0.6);
+}
+
+function stepBodies(st, dt) {
+  for (const e of st.enemies) {
+    e.flash = Math.max(0, e.flash - dt);
+    if (e.z > 0 || e.vz) {
+      e.vz -= GRAV * dt; e.z += e.vz * dt;
+      if (e.z <= 0) {
+        e.z = 0;
+        if (e.s === "fly") { e.s = "down"; e.t = 0; e.vz = 0; st.fx.push({ k: "dust", x: e.x, y: e.y, z: 0, t: 0 }); }
+        else if (e.s === "dead") { e.vz = 0; }
+        else e.vz = 0;
+      }
+    }
+    e.x += e.vx * dt;
+    e.vx *= Math.pow(e.z > 0 ? 0.5 : 0.006, dt);
+    if (e.s === "dead") { e.t += dt; if (e.t > 1.4) e.gone = 1; }
+    e.y = clamp(e.y, 0, LANE);
+  }
+  st.enemies = st.enemies.filter(e => !e.gone);
+}
+
+function stepProj(st, dt) {
+  for (const b of st.proj) {
+    b.x += b.vx * dt; b.life -= dt;
+    if (b.dz) b.z = Math.max(8, b.z + b.dz * dt);
+    if (b.kind === "arrow") {
+      for (const p of st.players) {
+        if (p.down || Math.abs(p.x - b.x) > 22 || Math.abs(p.y - b.y) > 18 || p.z > 110) continue;
+        if (hurtPlayer(st, p, b.dmg, sgn(b.vx) * 160)) { b.life = 0; break; }
+      }
+    } else if (b.kind === "feather") {
+      const p = st.players[b.owner];
+      for (const e of st.enemies) {
+        if (e.s === "dead" || e.s === "down" || Math.abs(e.x - b.x) > 26 || Math.abs(e.y - b.y) > 22) continue;
+        hitEnemy(st, p, e, { dmg: HITS.v_sp.dmg, kx: 120, stun: 0.3 }, { x: b.x, f: sgn(b.vx) }, 1 + 0.05 * (p.lvl - 1));
+        b.life = 0; break;
+      }
+    }
+  }
+  st.proj = st.proj.filter(b => b.life > 0 && b.x > st.camX - 200 && b.x < st.camX + VIEW_W + 200);
+}
+
+// ── Enemy brains ─────────────────────────────────────────────────────────────
+function stepEnemy(st, e, dt) {
+  const D = ENEMIES[e.type];
+  e.t += dt;
+  if (e.s === "dead" || e.s === "fly") return;
+  if (e.s === "down") { if (e.t > (D.big ? 0.5 : 0.75)) { e.s = "walk"; e.t = 0; e.cd = Math.max(e.cd, 0.4); } return; }
+  if (e.s === "hurt") { e.stun -= dt; if (e.stun <= 0) { e.s = "walk"; e.t = 0; } return; }
+  const up = st.players.filter(p => !p.down);
+  if (!up.length) return;
+  let tgt = up[0];
+  for (const p of up) if (Math.abs(p.x - e.x) + Math.abs(p.y - e.y) < Math.abs(tgt.x - e.x) + Math.abs(tgt.y - e.y)) tgt = p;
+  e.cd -= dt;
+  if (D.boss) return stepKing(st, e, tgt, dt);
+  if (e.s === "wind") {
+    if (e.t >= D.wind) {
+      if (D.ranged) {
+        st.proj.push({ id: uid++, kind: "arrow", x: e.x + e.f * 24, y: e.y, z: 38, vx: e.f * 420, life: 2.4, dmg: D.dmg });
+        st.events.push({ type: "sfx", s: "arrow" });
+      } else {
+        for (const p of up) {
+          const dx = (p.x - e.x) * e.f;
+          if (dx > -10 && dx < D.reach + 14 && Math.abs(p.y - e.y) < (D.big ? 34 : 24) && p.z < 46) hurtPlayer(st, p, D.dmg, e.f * (D.big ? 360 : 220), D.big ? 220 : 0);
+        }
+        st.events.push({ type: "sfx", s: D.big ? "smash" : "swing" });
+      }
+      e.s = "rest"; e.t = 0; e.cd = D.cd * (0.8 + st.rand() * 0.5);
+    }
+    return;
+  }
+  if (e.s === "rest") { if (e.t > 0.3) { e.s = "walk"; e.t = 0; } return; }
+  // walk: melee foes take turns (two at a time per knight get close, the rest hang back);
+  // archers keep their distance and line up a shot
+  const side = sgn(e.x - tgt.x);
+  let wantX, wantY = tgt.y;
+  if (D.ranged) {                                       // keep back, but stay on screen (swap sides if there's no room)
+    wantX = tgt.x + side * 250;
+    if (wantX < st.camX + 50 || wantX > st.camX + VIEW_W - 50) wantX = tgt.x - side * 250;
+    wantX = clamp(wantX, st.camX + 50, st.camX + VIEW_W - 50);
+  }
+  else {
+    const close = st.enemies.filter(o => o.s !== "dead" && !ENEMIES[o.type].ranged && Math.abs(o.x - tgt.x) < Math.abs(e.x - tgt.x) && o !== e).length;
+    const hold = close < 2 ? D.reach * 0.75 : 150 + close * 26;
+    wantX = tgt.x + side * hold;
+    if (close >= 2) wantY = clamp(tgt.y + ((e.id % 3) - 1) * 40, 0, LANE);
+  }
+  const dx = wantX - e.x, dy = wantY - e.y;
+  const sp = D.speed;
+  if (Math.abs(dx) > 6) e.x += sgn(dx) * Math.min(Math.abs(dx), sp * dt);
+  if (Math.abs(dy) > 4) e.y += sgn(dy) * Math.min(Math.abs(dy), sp * 0.7 * dt);
+  e.f = sgn(tgt.x - e.x);
+  e.moving = Math.abs(dx) > 6 || Math.abs(dy) > 4;
+  // stay roughly on screen (and walk in from the edges)
+  e.x = clamp(e.x, st.camX - 80, st.camX + VIEW_W + 80);
+  if (e.x < st.camX + 30) e.x += sp * 0.6 * dt; else if (e.x > st.camX + VIEW_W - 30) e.x -= sp * 0.6 * dt;
+  const inX = Math.abs(tgt.x - e.x), inY = Math.abs(tgt.y - e.y);
+  const onScreen = e.x > st.camX + 10 && e.x < st.camX + VIEW_W - 10;
+  if (e.cd <= 0 && onScreen && tgt.z < 46 && (D.ranged ? inY < 16 && inX > 110 && inX < D.range : inX <= D.reach && inY < 20)) { e.s = "wind"; e.t = 0; }
+  // keep foes from standing inside each other
+  for (const o of st.enemies) {
+    if (o === e || o.s === "dead") continue;
+    const ox = e.x - o.x, oy = e.y - o.y;
+    if (Math.abs(ox) < 26 && Math.abs(oy) < 14) { e.y = clamp(e.y + (oy >= 0 ? 1 : -1) * 40 * dt, 0, LANE); e.x += (ox >= 0 ? 1 : -1) * 20 * dt; }
+  }
+}
+
+// The Barbarian King: big club swings, a charge across the room, and a jumping
+// slam that sends a shockwave along the floor (jump over it!). Calls for help twice.
+function stepKing(st, e, tgt, dt) {
+  const D = ENEMIES.king;
+  e.special -= dt; e.slam -= dt;
+  const hurtAll = (test, dmg, kx, kz) => { for (const p of st.players) if (!p.down && test(p) && !e.hitP[p.i]) { if (hurtPlayer(st, p, dmg, kx(p), kz)) e.hitP[p.i] = 1; } };
+  for (const [frac, k] of [[0.66, 1], [0.33, 2]]) {
+    if (e.hp < e.maxHp * frac && e.summoned < k) {
+      e.summoned = k;
+      spawnEnemy(st, "grunt", -1); spawnEnemy(st, "grunt", 1); if (k === 2) spawnEnemy(st, "archer", 1);
+      st.events.push({ type: "sfx", s: "horn" });
+    }
+  }
+  switch (e.s) {
+    case "wind":
+      if (e.t >= D.wind) {
+        e.hitP = {};
+        hurtAll(p => { const dx = (p.x - e.x) * e.f; return dx > -20 && dx < D.reach + 20 && Math.abs(p.y - e.y) < 40 && p.z < 50; }, D.dmg, () => e.f * 380, 260);
+        st.events.push({ type: "sfx", s: "smash" });
+        e.s = "rest"; e.t = 0; e.cd = D.cd;
+      }
+      return;
+    case "cwind":                                         // stomping, about to charge
+      if (e.t >= 0.9) { e.s = "charge"; e.t = 0; e.hitP = {}; st.events.push({ type: "sfx", s: "charge" }); }
+      return;
+    case "charge":
+      e.x += e.f * 560 * dt;
+      hurtAll(p => Math.abs(p.x - e.x) < 50 && Math.abs(p.y - e.y) < 34 && p.z < 46, 16, () => e.f * 420, 200);
+      if (e.t > 1.5 || e.x < st.camX + 40 || e.x > st.camX + VIEW_W - 40) { e.x = clamp(e.x, st.camX + 40, st.camX + VIEW_W - 40); e.s = "rest"; e.t = -0.6; e.special = 7 + st.rand() * 2; }
+      return;
+    case "swind":                                         // crouching, about to jump
+      if (e.t >= 0.6) { e.s = "slam"; e.t = 0; e.vz = 760; e.z = 1; e.landed = false; }
+      return;
+    case "slam":
+      e.x += sgn(tgt.x - e.x) * Math.min(Math.abs(tgt.x - e.x), 260 * dt);
+      if (e.t > 0.2 && e.z <= 0 && !e.landed) {
+        e.landed = true; e.hitP = {};
+        st.fx.push({ k: "wave", x: e.x, y: e.y, z: 0, t: 0 });
+        hurtAll(p => Math.hypot(p.x - e.x, (p.y - e.y) * 1.5) < 240 && p.z < 16, 15, (p) => sgn(p.x - e.x) * 300, 320);
+        st.events.push({ type: "sfx", s: "boom" });
+        e.s = "rest"; e.t = -0.4; e.slam = 10 + st.rand() * 3;
+      }
+      return;
+    case "rest":
+      if (e.t > 0.4) { e.s = "walk"; e.t = 0; }
+      return;
+    default: {
+      const dx = tgt.x - e.x, dy = tgt.y - e.y;
+      e.f = sgn(dx);
+      if (e.special <= 0 && Math.abs(dy) < 50) { e.s = "cwind"; e.t = 0; return; }
+      if (e.slam <= 0) { e.s = "swind"; e.t = 0; return; }
+      if (Math.abs(dx) > D.reach * 0.8) e.x += sgn(dx) * D.speed * dt;
+      if (Math.abs(dy) > 6) e.y += sgn(dy) * D.speed * 0.6 * dt;
+      e.moving = Math.abs(dx) > D.reach * 0.8 || Math.abs(dy) > 6;
+      if (e.cd <= 0 && Math.abs(dx) <= D.reach && Math.abs(dy) < 30) { e.s = "wind"; e.t = 0; }
+    }
+  }
+}

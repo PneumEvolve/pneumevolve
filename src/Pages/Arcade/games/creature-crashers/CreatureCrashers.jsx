@@ -1,0 +1,569 @@
+// src/Pages/Arcade/games/creature-crashers/CreatureCrashers.jsx
+//
+// Creature Crashers: a side-scrolling brawler for one or two players (like Castle
+// Crashers). Smash through barbarians as a knight, fill your creature meter, and turn
+// into a wolf, a bear, a lion, a crocodile, a hippo, a black rhino, a giant raven or a
+// land shark. Levelling up your knight unlocks more creatures.
+//
+// Netcode (host = p1, or you when solo):
+//   • Each device moves its OWN knight (instant controls) and sends where it is
+//     ~20/s ("cp"), plus each attack the moment it lands ("ca").
+//   • The host runs everything else: enemies, waves, damage, health, the creature
+//     meter, transforming. It sends a snapshot ~15/s ("cs"); the guest smooths
+//     enemies toward it. Knockbacks on the guest arrive as "ck".
+//   • Menu picks go both ways ("csel"); the host starts a level ("cstart") and ends
+//     it ("cend"). XP is shared out with "cxp" and saved on each player's own account.
+//
+// Controls: arrows / WASD move · J or Z attack · K or X heavy (special as a creature)
+// · Space jump · E become your creature · Q switch creature · Esc menu.
+// Touch: joystick on the left, buttons on the right. No emojis: all drawn in code.
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useArcadeEvent } from "../../net/useArcadeRoom";
+import { useArcadeSave } from "../../net/useArcadeSave";
+import { C } from "../../ui";
+import { sfx, unlockSfx, isMuted, setMuted } from "../walk-3d/sfx";
+import { CREATURES, CREATURE_IDS, LEVELS, KNIGHT, CLEAR_XP, TRANSFORM_SECS, levelOf, unlockedCreatures } from "./ccData";
+import { newPlayer, newGame, stepPlayer, stepWorld, resolveHit, shoot, transform, applyKnock, boundsFor, VIEW_W, VIEW_H, DT } from "./ccSim";
+import { drawScene, drawCreatureCard, drawCreatureForm, drawKnight, P_COLORS, P_NAMES } from "./drawCrashers";
+import { canvasDpr, frameGate } from "../creature-farm/perf";
+
+const SEND_MS = 50, SNAP_MS = 66;
+const isTouch = () => typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
+const KEYMAP = {
+  ArrowLeft: "left", a: "left", A: "left", ArrowRight: "right", d: "right", D: "right",
+  ArrowUp: "up", w: "up", W: "up", ArrowDown: "down", s: "down", S: "down",
+  j: "atk", J: "atk", z: "atk", Z: "atk", k: "hvy", K: "hvy", x: "hvy", X: "hvy",
+  " ": "jump", l: "jump", L: "jump", e: "beast", E: "beast", c: "beast", C: "beast", q: "swap", Q: "swap",
+};
+const r1 = (v) => Math.round(v * 10) / 10;
+
+// rebuild a knight's current move from [slot, index, t] (sent over the network)
+function actFrom(p, a) {
+  if (!a) return null;
+  const [slot, idx, t] = a;
+  const F = p.form ? CREATURES[p.form] : null;
+  const def = slot === "light" ? (F ? F.light : KNIGHT.light)[idx] : slot === "heavy" ? KNIGHT.heavy : slot === "air" ? KNIGHT.air : F?.special;
+  return def ? { slot, def, t, done: 99, every: 0 } : null;
+}
+const actTo = (p) => (p.act ? [p.act.slot, p.act.slot === "light" ? Math.max(0, p.combo) : 0, r1(p.act.t)] : null);
+
+export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
+  const mySlot = solo ? 0 : role === "p2" ? 1 : 0;
+  const host = !!isHost;
+  const { data: save, update } = useArcadeSave("creature-crashers", { xp: 0, maxLevel: 1, color: mySlot, creature: "wolf" });
+  const me = levelOf(save.xp);
+  const unlocked = unlockedCreatures(me.lvl);
+  const myCreature = unlocked.includes(save.creature) ? save.creature : unlocked[0];
+
+  const [screen, setScreen] = useState("menu");           // menu | play
+  const [level, setLevel] = useState(0);
+  const [partnerPick, setPartnerPick] = useState(null);
+  const [result, setResult] = useState(null);              // { won, xp, before, after, level }
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [muted, setMutedUi] = useState(isMuted());
+  const [toast, setToast] = useState(null);
+
+  const canvasRef = useRef(null);
+  const keysRef = useRef({});
+  const pressRef = useRef({});
+  const stRef = useRef(null);
+  const live = useRef({});
+  live.current = { net, host, mySlot, solo, save, myCreature, screen, unlocked, lvl: me.lvl };
+  const runRef = useRef({ xp: 0, before: 0 });
+  const partnerPickRef = useRef(null);
+  partnerPickRef.current = partnerPick;
+  const xpNow = useRef(save.xp || 0);                      // (counts up straight away, before the save catches up)
+  if ((save.xp || 0) > xpNow.current) xpNow.current = save.xp || 0;
+
+  // ── menu picks ────────────────────────────────────────────────────────────
+  const myPick = { color: save.color ?? mySlot, creature: myCreature, lvl: me.lvl };
+  const sendPick = useCallback(() => { if (!live.current.solo) live.current.net.send("csel", { color: live.current.save.color ?? live.current.mySlot, creature: live.current.myCreature, lvl: live.current.lvl }); }, []);
+  useEffect(() => { sendPick(); }, [save.color, myCreature, me.lvl, solo, sendPick]);
+  useArcadeEvent(net, "csel", (m) => {
+    setPartnerPick(m);
+    const st = stRef.current, L = live.current;
+    if (st && L.host) { const p = st.players[1 - L.mySlot]; if (p) { p.creature = m.creature; p.color = m.color; } }
+  });
+  useArcadeEvent(net, "hello", () => sendPick());
+  useArcadeEvent(net, "hello_back", () => sendPick());
+  useArcadeEvent(net, "partner_disconnected", () => {
+    setPartnerPick(null);
+    const st = stRef.current;
+    if (st && live.current.host && st.players[1]) { st.players[1].down = true; st.players[1].gone = true; }
+  });
+
+  // ── start / end a level ───────────────────────────────────────────────────
+  const begin = useCallback((lv, picks) => {
+    const L = live.current;
+    const players = picks.map((pk, i) => pk && newPlayer(i, { lvl: pk.lvl, color: pk.color, creature: pk.creature }));
+    stRef.current = newGame(lv, players.filter(Boolean));
+    stRef.current.netQ = 0;
+    runRef.current = { xp: 0, before: L.save.xp || 0, level: lv };
+    setLevel(lv); setResult(null); setMenuOpen(false); setScreen("play");
+  }, []);
+  const startLevel = useCallback((lv) => {
+    const L = live.current;
+    const mine = { color: L.save.color ?? L.mySlot, creature: L.myCreature, lvl: L.lvl };
+    const picks = L.solo || !partnerPickRef.current ? [mine] : L.mySlot === 0 ? [mine, partnerPickRef.current] : [partnerPickRef.current, mine];
+    if (!L.solo && partnerPickRef.current) L.net.send("cstart", { level: lv, picks });
+    begin(lv, picks);
+  }, [begin]);
+  useArcadeEvent(net, "cstart", (m) => { if (!live.current.host) begin(m.level, m.picks); });
+  const backToMenu = useCallback((tell) => {
+    if (tell && !live.current.solo) live.current.net.send("cmenu", {});
+    stRef.current = null; setScreen("menu"); setMenuOpen(false);
+  }, []);
+  useArcadeEvent(net, "cmenu", () => backToMenu(false));
+
+  const gainXp = useCallback((n) => {
+    runRef.current.xp += n;
+    const before = levelOf(xpNow.current).lvl;
+    xpNow.current += n;
+    update(prev => ({ xp: (prev.xp || 0) + n }));
+    const after = levelOf(xpNow.current).lvl;
+    if (after > before) {
+      const fresh = CREATURE_IDS.filter(id => CREATURES[id].unlock === after);
+      setToast(`Level up! You're level ${after}${fresh.length ? `: ${CREATURES[fresh[0]].name} unlocked!` : "!"}`);
+      sfx.fanfare();
+    }
+  }, [update]);
+  useArcadeEvent(net, "cxp", (m) => { if (!live.current.host) gainXp(m.n); });
+  const endLevel = useCallback((won) => {
+    const lv = runRef.current.level;
+    if (won) {
+      gainXp(CLEAR_XP);
+      update(prev => ({ maxLevel: Math.max(prev.maxLevel || 1, Math.min(LEVELS.length, lv + 2)) }));
+      sfx.fanfare();
+    }
+    setResult({ won, xp: runRef.current.xp, before: runRef.current.before, level: lv });
+  }, [gainXp, update]);
+  useArcadeEvent(net, "cend", (m) => { if (!live.current.host) endLevel(m.won); });
+  useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 3500); return () => clearTimeout(id); }, [toast]);
+
+  // ── network: the guest's knight on the host, the host's snapshot on the guest ──
+  useArcadeEvent(net, "cp", (m) => {
+    const st = stRef.current, L = live.current;
+    if (!st || !L.host) return;
+    const p = st.players[1 - L.mySlot]; if (!p || p.gone) return;
+    p.x = m.x; p.y = m.y; p.z = m.z; p.f = m.f; p.moving = !!m.m; p.walk = m.w; p.burrow = !!m.b; p.hurtT = m.h || 0;
+    p.act = actFrom(p, m.a); if (m.a && p.act?.slot === "light") p.combo = m.a[1];
+  });
+  useArcadeEvent(net, "ca", (m) => {
+    const st = stRef.current, L = live.current;
+    if (!st || !L.host || st.phase !== "play") return;
+    const p = st.players[1 - L.mySlot]; if (!p) return;
+    if (m.tf) { if (transform(p)) sfx.boom(); return; }
+    if (m.shoot) return shoot(st, p, m);
+    if (resolveHit(st, p, m)) st.events.push({ type: "sfx", s: "hit" });
+  });
+  useArcadeEvent(net, "ck", (m) => {
+    const st = stRef.current, L = live.current;
+    if (!st || L.host) return;
+    applyKnock(st.players[L.mySlot], m.kx, m.kz);
+  });
+  useArcadeEvent(net, "cs", (m) => {
+    const st = stRef.current, L = live.current;
+    if (!st || L.host) return;
+    st.t = m.t; st.phase = m.ph; st.camX = m.cam; st.lock = m.lock; st.go = m.go; st.exit = !!m.ex; st.lives = m.lv; st.wave = m.wv;
+    m.p.forEach((q, i) => {
+      const p = st.players[i]; if (!p || !q) return;
+      const [x, y, z, f, mv, walk, hp, maxHp, meter, form, formT, down, reviveT, act, inv, lvl, color, creature] = q;
+      if (form !== p.form) { p.form = form; p.act = null; }
+      Object.assign(p, { hp, maxHp, meter, formT, down: !!down, reviveT, lvl, color, creature });
+      if (i !== L.mySlot) { Object.assign(p, { x, y, z, f, moving: !!mv, walk, inv }); p.act = actFrom(p, act); }
+    });
+    const seen = new Set();
+    for (const q of m.e) {
+      const [id, type, x, y, z, f, s, hp, maxHp, moving, flash, t] = q;
+      seen.add(id);
+      let e = st.enemies.find(o => o.id === id);
+      if (!e) { e = { id, type, x, y, z, f, s, hp, maxHp, t, hitBy: {}, flash: 0 }; st.enemies.push(e); }
+      Object.assign(e, { type, f, s, hp, maxHp, moving: !!moving, t, tx: x, ty: y, tz: z });
+      if (flash) e.flash = 0.12;
+    }
+    st.enemies = st.enemies.filter(e => seen.has(e.id));
+    st.proj = m.b.map(([kind, x, y, z, vx]) => ({ kind, x, y, z, vx }));
+    st.drops = m.d.map(([id, x, y]) => ({ id, x, y }));
+    for (const [k, x, y, z, big] of m.fx) st.fx.push({ k, x, y, z, big: !!big, t: 0 });
+    for (const s of m.s || []) playSfx(s);
+  });
+
+  // ── keyboard ──────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const down = (e) => {
+      unlockSfx();
+      if (e.key === "Escape") { if (live.current.screen === "play") setMenuOpen(o => !o); return; }
+      const k = KEYMAP[e.key];
+      if (!k || live.current.screen !== "play") return;
+      e.preventDefault();
+      if (!keysRef.current[k]) pressRef.current[k] = true;
+      keysRef.current[k] = true;
+    };
+    const up = (e) => { const k = KEYMAP[e.key]; if (k) delete keysRef.current[k]; };
+    const blur = () => { keysRef.current = {}; };
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+  }, []);
+
+  // switching creature mid-level (only while a knight)
+  const swapCreature = useCallback(() => {
+    const L = live.current, list = L.unlocked;
+    if (list.length < 2) return;
+    const next = list[(list.indexOf(L.myCreature) + 1) % list.length];
+    update({ creature: next });
+    const st = stRef.current; if (st) { const p = st.players[L.mySlot]; if (p && !p.form) p.creature = next; }
+  }, [update]);
+
+  // ── the game loop ─────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (screen !== "play") return;
+    const canvas = canvasRef.current; if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    let raf = 0, last = performance.now(), lastSend = 0, lastSnap = 0, acc = 0, ended = false;
+    let sfxQ = [];
+    if (typeof window !== "undefined" && window.__ARCADE_DEBUG__) window.__ARCADE_DEBUG__.cc = { st: stRef, keys: keysRef, press: pressRef };
+    const gate = frameGate(60);                            // (120Hz tablets would draw twice as often)
+    const resize = () => {
+      const dpr = canvasDpr(2);                            // a bit softer on tablets, and much cooler
+      canvas.width = Math.round(canvas.clientWidth * dpr); canvas.height = Math.round(canvas.clientHeight * dpr);
+    };
+    resize(); window.addEventListener("resize", resize);
+
+    const frame = (now) => {
+      raf = requestAnimationFrame(frame);
+      const L = live.current, st = stRef.current;
+      if (!st || !gate(now)) return;
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const me = st.players[L.mySlot];
+      const input = { ...keysRef.current, atk: !!pressRef.current.atk, hvy: !!pressRef.current.hvy, jump: !!pressRef.current.jump, beast: !!pressRef.current.beast };
+      if (pressRef.current.swap) swapCreature();
+      pressRef.current = {};
+      const paused = st.phase !== "play";
+      acc += dt;
+      while (acc >= DT) {
+        acc -= DT;
+        if (me && !paused) {
+          const evs = stepPlayer(me, input, DT, boundsFor(st));
+          input.atk = input.hvy = input.jump = input.beast = false;
+          for (const ev of evs) {
+            if (L.host) {
+              if (ev.tf) { if (transform(me)) playSfx("transform"); }
+              else if (ev.shoot) shoot(st, me, ev);
+              else if (resolveHit(st, me, ev)) st.events.push({ type: "sfx", s: "hit" });
+            } else L.net.send("ca", ev);
+          }
+        }
+        if (L.host) {
+          // the guest's knight: its timers run here (the host owns health, meter and form)
+          const other = st.players[1 - L.mySlot];
+          if (other && other !== me) {
+            other.inv = Math.max(0, other.inv - DT);
+            if (other.form) { other.formT -= DT; if (other.formT <= 0) { other.form = null; other.formT = 0; } }
+          }
+          stepWorld(st, DT);
+          for (const ev of st.events) {
+            if (ev.type === "knock") { if (ev.i === L.mySlot) applyKnock(me, ev.kx, ev.kz); else L.net.send("ck", { kx: ev.kx, kz: ev.kz }); }
+            else if (ev.type === "xp") { gainXp(ev.n); if (!L.solo) L.net.send("cxp", { n: ev.n }); }
+            else if (ev.type === "sfx") { playSfx(ev.s); sfxQ.push(ev.s); }
+            else if ((ev.type === "clear" || ev.type === "fail") && !ended) {
+              ended = true;
+              const won = ev.type === "clear";
+              if (!L.solo) L.net.send("cend", { won });
+              setTimeout(() => endLevel(won), won ? 900 : 1400);
+            }
+          }
+          st.events.length = 0;
+        } else {
+          // guest: smooth the enemies toward the host's snapshot, age the effects
+          for (const e of st.enemies) if (e.tx != null) { const k = Math.min(1, DT * 14); e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.z += (e.tz - e.z) * k; e.flash = Math.max(0, (e.flash || 0) - DT); }
+          for (const b of st.proj) b.x += b.vx * DT;
+          for (const f of st.fx) f.t += DT;
+          st.fx = st.fx.filter(f => f.t < 0.6);
+          st.t += DT;
+        }
+      }
+      // network out
+      if (!L.solo) {
+        if (!L.host && now - lastSend > SEND_MS && me) {
+          lastSend = now;
+          L.net.send("cp", { x: r1(me.x), y: r1(me.y), z: r1(me.z), f: me.f, m: me.moving ? 1 : 0, w: r1(me.walk), a: actTo(me), b: me.burrow ? 1 : 0, h: me.hurtT > 0 ? r1(me.hurtT) : 0 }, { volatile: true });
+        }
+        if (L.host && now - lastSnap > SNAP_MS) {
+          lastSnap = now;
+          const fxNew = st.fx.filter(f => f.t <= 0.08 && !f.sent);
+          fxNew.forEach(f => { f.sent = 1; });
+          L.net.send("cs", {
+            t: r1(st.t), ph: st.phase, cam: r1(st.camX), lock: st.lock == null ? null : r1(st.lock), go: r1(st.go), ex: st.exit ? 1 : 0, lv: st.lives, wv: st.wave,
+            p: st.players.map(p => p && [r1(p.x), r1(p.y), r1(p.z), p.f, p.moving ? 1 : 0, r1(p.walk), Math.ceil(p.hp), p.maxHp, Math.floor(p.meter), p.form, r1(p.formT), p.down ? 1 : 0, r1(p.reviveT), actTo(p), r1(p.inv), p.lvl, p.color, p.creature]),
+            e: st.enemies.map(e => [e.id, e.type, r1(e.x), r1(e.y), r1(e.z), e.f, e.s, Math.ceil(e.hp), e.maxHp, e.moving ? 1 : 0, e.flash > 0.08 ? 1 : 0, r1(e.t)]),
+            b: st.proj.map(b => [b.kind, r1(b.x), r1(b.y), r1(b.z), b.vx]),
+            d: st.drops.map(d => [d.id, r1(d.x), r1(d.y)]),
+            fx: fxNew.map(f => [f.k, r1(f.x), r1(f.y), r1(f.z), f.big ? 1 : 0]),
+            s: sfxQ,
+          }, { volatile: true });
+          sfxQ = [];
+        }
+      }
+      // draw: fit the 960x540 stage into the screen
+      const cw = canvas.width, ch = canvas.height, sc = Math.min(cw / VIEW_W, ch / VIEW_H);
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#0e0b18"; ctx.fillRect(0, 0, cw, ch);
+      ctx.setTransform(sc, 0, 0, sc, (cw - VIEW_W * sc) / 2, (ch - VIEW_H * sc) / 2);
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, VIEW_W, VIEW_H); ctx.clip();
+      drawScene(ctx, st, now / 1000, { me: L.mySlot });
+      ctx.restore();
+    };
+    raf = requestAnimationFrame(frame);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
+  }, [screen, gainXp, endLevel, swapCreature]);
+
+  // ── screens ───────────────────────────────────────────────────────────────
+  if (screen === "menu") {
+    return <Menu save={save} update={update} me={me} unlocked={unlocked} myCreature={myCreature} host={host} solo={solo}
+      partnerPick={partnerPick} mySlot={mySlot} level={level} setLevel={setLevel} onStart={startLevel} onLeave={onLeave} myPick={myPick} />;
+  }
+  const st = stRef.current;
+  const meP = st?.players[mySlot];
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100svh", background: "#0e0b18", overflow: "hidden", touchAction: "none", userSelect: "none" }}>
+      <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+      <button onClick={() => setMenuOpen(true)} style={{ ...chip, position: "absolute", top: 8, left: "calc(50% + 70px)", zIndex: 55 }} aria-label="Menu">Menu</button>
+      {isTouch() && !result && <TouchPad keysRef={keysRef} pressRef={pressRef} meterFull={meP && !meP.form && meP.meter >= 100} creature={meP?.form} />}
+      {toast && <div style={{ position: "absolute", top: 96, left: "50%", transform: "translateX(-50%)", zIndex: 40, padding: "10px 18px", borderRadius: 14, background: "rgba(20,16,32,0.92)", border: "2px solid #ffd65a", color: "#ffd65a", fontWeight: 900, fontFamily: "system-ui, sans-serif", textAlign: "center" }}>{toast}</div>}
+      {menuOpen && !result && (
+        <Overlay onClose={() => setMenuOpen(false)}>
+          <div style={{ fontSize: 20, fontWeight: 900 }}>Paused</div>
+          <div style={{ fontSize: 13, color: C.dim, textAlign: "left", lineHeight: 1.6 }}>
+            Move: arrows or WASD<br />Attack: J (press again for a combo)<br />Heavy hit: K (as a creature: its special move)<br />Jump: Space (attack in the air to slam down)<br />Become your creature: E (when the meter is full)<br />Switch creature: Q
+          </div>
+          <button onClick={() => setMenuOpen(false)} style={menuBtn(true)}>Keep playing</button>
+          {(host || solo) && <button onClick={() => backToMenu(true)} style={menuBtn(false)}>Back to level select</button>}
+          <button onClick={() => { const m = !muted; setMuted(m); setMutedUi(m); }} style={menuBtn(false)}>{muted ? "Sound on" : "Sound off"}</button>
+          <button onClick={onLeave} style={menuBtn(false)}>Leave the arcade game</button>
+        </Overlay>
+      )}
+      {result && <Result result={result} save={save} host={host || solo} onNext={() => startLevel(Math.min(LEVELS.length - 1, result.level + 1))} onRetry={() => startLevel(result.level)} onMenu={() => backToMenu(true)} />}
+    </div>
+  );
+}
+
+// sounds for the game's events (all made by the shared arcade synth)
+function playSfx(s) {
+  switch (s) {
+    case "hit": sfx.crack(); break;
+    case "ko": sfx.pop(); break;
+    case "swing": case "charge": sfx.whoosh(); break;
+    case "smash": case "boom": case "transform": sfx.boom(); break;
+    case "arrow": case "block": sfx.tick(); break;
+    case "ouch": sfx.honk(); break;
+    case "down": sfx.slip(); break;
+    case "revive": case "heal": sfx.pop(); break;
+    case "wave": sfx.beep(); break;
+    case "go": sfx.beep(true); break;
+    case "boss": case "horn": sfx.whistle(); break;
+    case "bossdown": sfx.fanfare(); break;
+    default: break;
+  }
+}
+
+// ── The menu: level, knight colour, creature ─────────────────────────────────
+function Menu({ save, update, me, unlocked, myCreature, host, solo, partnerPick, mySlot, level, setLevel, onStart, onLeave, myPick }) {
+  const maxLevel = Math.min(LEVELS.length, save.maxLevel || 1);
+  const canStart = host || solo;
+  const color = myPick.color;
+  return (
+    <div style={{ minHeight: "100svh", background: "linear-gradient(#2a1f45, #120d22)", color: "#fff", fontFamily: "system-ui, sans-serif", padding: "56px 16px 32px", boxSizing: "border-box" }}>
+      <div style={{ maxWidth: 980, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
+        <Banner color={P_COLORS[color % 4]} creature={myCreature} />
+        <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+          <div style={{ fontWeight: 900, fontSize: 18 }}>Knight level {me.lvl}</div>
+          <div style={{ flex: "1 1 200px", maxWidth: 360 }}><Bar frac={me.into / me.need} color="#ffd65a" /></div>
+          <div style={{ fontSize: 13, color: "rgba(255,255,255,0.7)" }}>{me.need - me.into} XP to level {me.lvl + 1}</div>
+        </div>
+
+        <Section title="1. Pick a level">
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {LEVELS.map((L, i) => {
+              const open = i < maxLevel, on = level === i;
+              return (
+                <button key={i} data-level={i} disabled={!open || !canStart} onClick={() => setLevel(i)}
+                  style={{ ...card(on), width: 210, opacity: open ? 1 : 0.45, cursor: open && canStart ? "pointer" : "default" }}>
+                  <div style={{ fontWeight: 900, fontSize: 15 }}>{i + 1}. {L.name}</div>
+                  <div style={{ fontSize: 12, opacity: 0.8 }}>{open ? L.blurb : `Beat level ${i} to open`}</div>
+                </button>
+              );
+            })}
+          </div>
+          {!canStart && <div style={{ fontSize: 13, opacity: 0.75 }}>Your partner picks the level and starts the game.</div>}
+        </Section>
+
+        <Section title="2. Your knight's colour">
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {P_COLORS.map((c, i) => (
+              <button key={i} data-color={i} onClick={() => update({ color: i })} aria-label={P_NAMES[i]}
+                style={{ ...card(color === i), width: 92, padding: 6, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                <KnightPic color={c} />
+                <span style={{ fontSize: 12, fontWeight: 800 }}>{P_NAMES[i]}</span>
+              </button>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="3. Your creature">
+          <div style={{ fontSize: 13, opacity: 0.8 }}>Hit enemies to fill your creature meter, then press E to turn into it for {TRANSFORM_SECS} seconds. Level up your knight to unlock more. Press Q in a level to switch.</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
+            {CREATURE_IDS.map(id => {
+              const Cr = CREATURES[id], open = unlocked.includes(id), on = myCreature === id;
+              return (
+                <button key={id} data-creature={id} disabled={!open} onClick={() => update({ creature: id })}
+                  style={{ ...card(on), padding: 8, textAlign: "left", cursor: open ? "pointer" : "default" }}>
+                  <CreaturePic id={id} color={P_COLORS[color % 4]} locked={!open} />
+                  <div style={{ fontWeight: 900, fontSize: 15 }}>{open ? Cr.name : "???"}</div>
+                  <div style={{ fontSize: 11, opacity: 0.8, minHeight: 30 }}>{open ? `${Cr.blurb} Special: ${Cr.special.name}.` : `Unlocks at knight level ${Cr.unlock}`}</div>
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+
+        {!solo && (
+          <div style={{ fontSize: 14, padding: "10px 14px", borderRadius: 12, background: "rgba(255,255,255,0.06)" }}>
+            {partnerPick ? <>Your partner is the <b style={{ color: P_COLORS[partnerPick.color % 4] }}>{P_NAMES[partnerPick.color % 4]}</b> knight (level {partnerPick.lvl}), with a {CREATURES[partnerPick.creature]?.name}.</> : "Waiting for your partner to pick..."}
+            {partnerPick && partnerPick.color === color && <span style={{ color: "#ffd65a" }}> You're both {P_NAMES[color % 4]}: pick different colours so you can tell who's who!</span>}
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          {canStart
+            ? <button data-start onClick={() => onStart(level)} style={{ ...menuBtn(true), fontSize: 18, padding: "14px 28px" }}>Start: {LEVELS[level].name}</button>
+            : <div style={{ fontWeight: 800, color: "#ffd65a" }}>Ready! Waiting for your partner to start.</div>}
+          <button onClick={onLeave} style={{ ...menuBtn(false), padding: "12px 18px" }}>Back to the arcade</button>
+        </div>
+        <div style={{ fontSize: 12, opacity: 0.6, lineHeight: 1.6 }}>
+          Keys: arrows or WASD move · J attack (press again for a combo) · K heavy hit · Space jump · E become your creature · Q switch creature · Esc pause.
+          {" "}Tips: Shield Knights block your sword from the front, so hit them with K or from behind. When someone has a "!" over their head, they're about to swing: get out of the way!
+        </div>
+      </div>
+    </div>
+  );
+}
+function Section({ title, children }) {
+  return <section style={{ display: "flex", flexDirection: "column", gap: 10 }}><div style={{ fontWeight: 900, fontSize: 17, color: "#ffd65a" }}>{title}</div>{children}</section>;
+}
+const card = (on) => ({
+  padding: 12, borderRadius: 14, border: `2px solid ${on ? "#ffd65a" : "rgba(255,255,255,0.15)"}`, background: on ? "rgba(255,214,90,0.14)" : "rgba(255,255,255,0.05)",
+  color: "#fff", fontFamily: "inherit", textAlign: "left",
+});
+function Bar({ frac, color }) {
+  return <div style={{ height: 12, borderRadius: 6, background: "rgba(0,0,0,0.45)", overflow: "hidden" }}><div style={{ width: `${Math.max(2, Math.min(100, frac * 100))}%`, height: "100%", background: color }} /></div>;
+}
+
+// pictures for the menu, drawn with the game's own art
+function useCanvas(draw, deps, w, h, animate = false) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const cv = ref.current; if (!cv) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = w * dpr; cv.height = h * dpr;
+    const ctx = cv.getContext("2d");
+    let raf = 0;
+    const go = (now) => { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h); draw(ctx, now / 1000); if (animate) raf = requestAnimationFrame(go); };
+    go(performance.now());
+    return () => cancelAnimationFrame(raf);
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  return ref;
+}
+function CreaturePic({ id, color, locked }) {
+  const ref = useCanvas((ctx, t) => drawCreatureCard(ctx, id, 134, 86, t, color, locked), [id, color, locked], 134, 86);
+  return <canvas ref={ref} style={{ width: 134, height: 86, display: "block" }} />;
+}
+function KnightPic({ color }) {
+  const ref = useCanvas((ctx, t) => drawKnight(ctx, { f: 1, walk: 0 }, 40, 92, t, color, { noStars: true }), [color], 80, 96);
+  return <canvas ref={ref} style={{ width: 80, height: 96, display: "block" }} />;
+}
+function Banner({ color, creature }) {
+  const ref = useCanvas((ctx, t) => {
+    const g = ctx.createLinearGradient(0, 0, 0, 150); g.addColorStop(0, "#7cc4ef"); g.addColorStop(1, "#d6efff");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 900, 150);
+    ctx.fillStyle = "#b9b0a2"; ctx.fillRect(0, 70, 900, 50); for (let k = 0; k < 900; k += 30) ctx.fillRect(k + 2, 58, 20, 14);
+    ctx.fillStyle = "#6fae4a"; ctx.fillRect(0, 118, 900, 32);
+    ctx.font = "900 46px system-ui"; ctx.textAlign = "left"; ctx.lineWidth = 8; ctx.strokeStyle = "#1c1a24"; ctx.strokeText("Creature Crashers", 24, 62); ctx.fillStyle = "#ffd65a"; ctx.fillText("Creature Crashers", 24, 62);
+    ctx.font = "800 15px system-ui"; ctx.lineWidth = 4; ctx.strokeText("Smash through castles. Turn into creatures.", 26, 92); ctx.fillStyle = "#fff"; ctx.fillText("Smash through castles. Turn into creatures.", 26, 92);
+    drawKnight(ctx, { f: 1, walk: t * 0.6, moving: true }, 560, 140, t, color, { noStars: true });
+    drawCreatureForm(ctx, creature, { f: 1, walk: t * 0.5, moving: true, act: null }, 700, creature === "raven" ? 104 : 140, t, color, 1.1);
+  }, [color, creature], 900, 150, true);
+  return <canvas ref={ref} style={{ width: "100%", maxWidth: 900, aspectRatio: "900 / 150", display: "block", borderRadius: 16 }} />;
+}
+
+function Result({ result, save, host, onNext, onRetry, onMenu }) {
+  const before = levelOf(result.before), after = levelOf(save.xp);
+  const fresh = CREATURE_IDS.filter(id => CREATURES[id].unlock > before.lvl && CREATURES[id].unlock <= after.lvl);
+  const last = result.level >= LEVELS.length - 1;
+  return (
+    <Overlay>
+      <div style={{ fontSize: 26, fontWeight: 900, color: result.won ? "#ffd65a" : "#ff8ab8" }}>{result.won ? (last ? "You saved the castle!" : "Level cleared!") : "The barbarians won this time"}</div>
+      <div style={{ fontSize: 15 }}>{result.won ? `${LEVELS[result.level].name} is safe.` : "Try again: jump over the King's shockwave, and watch for the \"!\""}</div>
+      <div style={{ fontSize: 15, fontWeight: 800 }}>+{result.xp} XP{after.lvl > before.lvl ? ` · Knight level ${after.lvl}!` : ""}</div>
+      {fresh.map(id => <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "center" }}><CreaturePic id={id} color="#ffd65a" /><b style={{ color: "#ffd65a" }}>New creature: {CREATURES[id].name}!</b></div>)}
+      {host ? (
+        <>
+          {result.won && !last && <button data-next onClick={onNext} style={menuBtn(true)}>Next level</button>}
+          <button data-retry onClick={onRetry} style={menuBtn(!result.won || last)}>{result.won ? "Play it again" : "Try again"}</button>
+          <button onClick={onMenu} style={menuBtn(false)}>Level select</button>
+        </>
+      ) : <div style={{ fontSize: 13, opacity: 0.8 }}>Your partner picks what's next.</div>}
+    </Overlay>
+  );
+}
+
+// ── Touch controls: a joystick on the left, buttons on the right ─────────────
+function TouchPad({ keysRef, pressRef, meterFull, creature }) {
+  const [stick, setStick] = useState(null);
+  const base = useRef(null);
+  const setDir = (dx, dy) => {
+    const k = keysRef.current, dead = 14;
+    k.left = dx < -dead; k.right = dx > dead; k.up = dy < -dead; k.down = dy > dead;
+  };
+  const onDown = (e) => { e.preventDefault(); unlockSfx(); e.currentTarget.setPointerCapture?.(e.pointerId); base.current = { x: e.clientX, y: e.clientY }; setStick({ x: 0, y: 0 }); };
+  const onMove = (e) => { if (!base.current) return; const dx = Math.max(-50, Math.min(50, e.clientX - base.current.x)), dy = Math.max(-50, Math.min(50, e.clientY - base.current.y)); setDir(dx, dy); setStick({ x: dx, y: dy }); };
+  const onUp = () => { base.current = null; setDir(0, 0); setStick(null); };
+  const btn = (key, label, size, tint, glow) => ({
+    onPointerDown: (e) => { e.preventDefault(); unlockSfx(); pressRef.current[key] = true; keysRef.current[key] = true; },
+    onPointerUp: () => { delete keysRef.current[key]; }, onPointerCancel: () => { delete keysRef.current[key]; },
+    onContextMenu: (e) => e.preventDefault(),
+    style: { width: size, height: size, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", touchAction: "none",
+      background: glow ? "rgba(255,214,90,0.6)" : `rgba(${tint},0.32)`, border: `2px solid rgba(${tint},0.85)`, color: "#fff", fontWeight: 900, fontSize: 13,
+      fontFamily: "system-ui, sans-serif", userSelect: "none", WebkitUserSelect: "none", boxShadow: glow ? "0 0 18px #ffd65a" : "none" },
+    children: label,
+  });
+  return (
+    <>
+      <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+        style={{ position: "absolute", left: 0, bottom: 0, width: "45%", height: "55%", zIndex: 20, touchAction: "none" }}>
+        <div style={{ position: "absolute", left: 40, bottom: 40, width: 120, height: 120, borderRadius: "50%", border: "2px solid rgba(255,255,255,0.35)", background: "rgba(0,0,0,0.18)" }}>
+          <div style={{ position: "absolute", left: 35 + (stick?.x || 0), top: 35 + (stick?.y || 0), width: 50, height: 50, borderRadius: "50%", background: "rgba(255,255,255,0.45)" }} />
+        </div>
+      </div>
+      <div style={{ position: "absolute", right: 16, bottom: 20, zIndex: 21, display: "grid", gridTemplateColumns: "auto auto", gap: 12, alignItems: "center" }}>
+        <div {...btn("beast", creature ? "" : "BEAST", 64, "255,214,90", meterFull)} />
+        <div {...btn("hvy", creature ? "SPECIAL" : "HEAVY", 72, "200,120,255")} />
+        <div {...btn("jump", "JUMP", 72, "120,200,255")} />
+        <div {...btn("atk", "ATTACK", 88, "255,110,90")} />
+      </div>
+    </>
+  );
+}
+
+function Overlay({ children, onClose }) {
+  return (
+    <div onClick={onClose} style={{ position: "absolute", inset: 0, zIndex: 60, background: "rgba(10,6,20,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, fontFamily: "system-ui, sans-serif" }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 380, maxHeight: "calc(100svh - 32px)", overflowY: "auto", boxSizing: "border-box", background: "#1a1630", border: `1px solid ${C.border}`, borderRadius: 18, padding: 20, display: "flex", flexDirection: "column", gap: 12, color: C.text, textAlign: "center" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+const chip = { padding: "8px 12px", borderRadius: 10, cursor: "pointer", fontFamily: "system-ui, sans-serif", fontSize: 13, fontWeight: 800, background: "rgba(20,16,32,0.6)", border: "1px solid rgba(255,255,255,0.35)", color: "#fff" };
+function menuBtn(primary) {
+  return { padding: "13px", borderRadius: 12, fontSize: 15, fontWeight: 800, cursor: "pointer", fontFamily: "system-ui, sans-serif",
+    ...(primary ? { background: "#ffd65a", color: "#1a1300", border: "none" } : { background: "transparent", color: "#d8d2ea", border: "1px solid rgba(255,255,255,0.25)" }) };
+}
