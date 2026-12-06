@@ -64,6 +64,10 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [muted, setMutedUi] = useState(isMuted());
   const [toast, setToast] = useState(null);
+  const [loopKey, setLoopKey] = useState(0);               // bumped to restart the game loop if it ever stops
+  const [trouble, setTrouble] = useState(null);            // a problem to show on screen (so you can tell Claude what it said)
+  const [waiting, setWaiting] = useState(false);           // (guest) no word from the host's game for a while
+  const lastFrameAt = useRef(0), lastSnapAt = useRef(0), overSince = useRef(0);
 
   const canvasRef = useRef(null);
   const keysRef = useRef({});
@@ -231,6 +235,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     const st = stRef.current, L = live.current;
     if (!st || L.host) return;
     if (m.rn != null && m.rn !== runNo.current) return;     // (a late snapshot from the level before)
+    lastSnapAt.current = performance.now();
     if (m.ph !== "play" && !endSoon.current && endedRun.current !== runNo.current) {
       const won = m.ph === "clear", fw = m.fw;
       endSoon.current = setTimeout(() => { endSoon.current = null; endLevel(won, fw); }, won ? 1400 : 1800);
@@ -308,6 +313,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     const frame = (now) => {
       raf = requestAnimationFrame(frame);
       const L = live.current, st = stRef.current;
+      lastFrameAt.current = performance.now();
       if (!st || !gate(now)) return;
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
       const me = st.players[L.mySlot];
@@ -400,7 +406,27 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
     };
     raf = requestAnimationFrame(frame);
     return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
-  }, [screen, gainXp, gainFormXp, endLevel, swapCreature]);
+  }, [screen, loopKey, gainXp, gainFormXp, endLevel, swapCreature]);
+
+  // ── the watchdog: a separate timer that doesn't depend on the game loop ──────
+  // If the level is over but no results screen has come up, it brings it up.
+  // If the game loop has stopped running, it starts it again.
+  useEffect(() => {
+    if (screen !== "play") return;
+    lastFrameAt.current = performance.now(); lastSnapAt.current = performance.now(); overSince.current = 0;
+    const id = setInterval(() => {
+      const st = stRef.current, L = live.current, now = performance.now();
+      if (!st) return;
+      if (st.phase !== "play" && endedRun.current !== runNo.current) {
+        if (!overSince.current) overSince.current = now;
+        else if (now - overSince.current > 2500) endLevel(st.phase === "clear", st.failWhy || null);
+      } else overSince.current = 0;
+      if (now - lastFrameAt.current > 2500) { setLoopKey(k => k + 1); lastFrameAt.current = now; oops(new Error("the game loop stopped, restarting it")); }
+      if (!L.host && !L.solo) setWaiting(now - lastSnapAt.current > 4000);
+      if (lastOops) { setTrouble(lastOops); lastOops = null; }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [screen, endLevel]);
 
   // ── screens ───────────────────────────────────────────────────────────────
   if (screen === "menu") {
@@ -414,6 +440,8 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
       <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
       <button onClick={() => setMenuOpen(true)} style={{ ...chip, position: "absolute", top: 8, left: "calc(50% + 70px)", zIndex: 55 }} aria-label="Menu">Menu</button>
       {isTouch() && !result && <TouchPad keysRef={keysRef} pressRef={pressRef} meterFull={meP && !meP.form && meP.meter >= 100} creature={meP?.form} />}
+      {waiting && !result && <div style={{ position: "absolute", top: 150, left: "50%", transform: "translateX(-50%)", zIndex: 40, padding: "8px 14px", borderRadius: 12, background: "rgba(20,16,32,0.9)", color: "#ffd65a", fontWeight: 800, fontFamily: "system-ui, sans-serif", fontSize: 14 }}>Waiting for your partner's game...</div>}
+      {trouble && <div onClick={() => setTrouble(null)} style={{ position: "absolute", left: 8, bottom: 8, zIndex: 45, maxWidth: "60%", padding: "6px 10px", borderRadius: 10, background: "rgba(80,10,20,0.85)", color: "#ffd0d6", fontFamily: "system-ui, sans-serif", fontSize: 11 }}>Problem: {trouble} (tap to hide)</div>}
       {toast && <div style={{ position: "absolute", top: 96, left: "50%", transform: "translateX(-50%)", zIndex: 40, padding: "10px 18px", borderRadius: 14, background: "rgba(20,16,32,0.92)", border: "2px solid #ffd65a", color: "#ffd65a", fontWeight: 900, fontFamily: "system-ui, sans-serif", textAlign: "center" }}>{toast}</div>}
       {menuOpen && !result && (
         <Overlay onClose={() => setMenuOpen(false)}>
@@ -421,6 +449,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
           <div style={{ fontSize: 13, color: C.dim, textAlign: "left", lineHeight: 1.6 }}>
             Move: arrows or WASD<br />Attack: J (press again for a combo)<br />Power: X ({powerOf(meP?.color ?? 0).name}; as a creature: its special move)<br />Bow: L<br />Dash: Space (nothing can hurt you mid-dash!)<br />Become your creature: C (when the meter is full)<br />Switch creature: Q
           </div>
+          {st && <div style={{ fontSize: 11, color: C.dim }}>Level info: wave {Math.min(st.wave + 1, LEVELS[st.level].waves.length)} of {LEVELS[st.level].waves.length} · enemies left {st.enemies.filter(e => e.s !== "dead").length} · {st.phase}{host ? " · you're the host" : ""}</div>}
           <button onClick={() => setMenuOpen(false)} style={menuBtn(true)}>Keep playing</button>
           {(host || solo) && <button onClick={() => backToMenu(true)} style={menuBtn(false)}>Back to level select</button>}
           <button onClick={() => { const m = !muted; setMuted(m); setMutedUi(m); }} style={menuBtn(false)}>{muted ? "Sound on" : "Sound off"}</button>
@@ -435,8 +464,8 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
 // sounds for the game's events (all made by the shared arcade synth)
 // run something that mustn't stop the game if it goes wrong (sounds on some tablets, say)
 function safe(fn) { try { fn(); } catch (err) { oops(err); } }
-let oopsed = 0;
-function oops(err) { if (oopsed++ < 5) console.error("[creature-crashers]", err); }
+let oopsed = 0, lastOops = null;
+function oops(err) { lastOops = String(err?.message || err).slice(0, 120); if (oopsed++ < 5) console.error("[creature-crashers]", err); }
 function playSfx(s) {
   try { playSfxRaw(s); } catch (err) { oops(err); }
 }
@@ -626,7 +655,6 @@ function Result({ result, save, host, onNext, onRetry, onMenu }) {
       <div style={{ fontSize: 26, fontWeight: 900, color: result.won ? "#ffd65a" : "#ff8ab8" }}>{result.won ? (Lv.win || "Level cleared!") : lost}</div>
       <div style={{ fontSize: 15 }}>{result.won ? (last ? "That's every level, for now!" : `${Lv.name}: done!`) : tip}</div>
       <div style={{ fontSize: 15, fontWeight: 800 }}>+{result.xp} XP{after.lvl > before.lvl ? ` · Knight level ${after.lvl}!` : ""}</div>
-      {fresh.map(id => <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "center" }}><CreaturePic id={id} color="#ffd65a" /><b style={{ color: "#ffd65a" }}>New creature: {CREATURES[id].name}!</b></div>)}
       {host ? (
         <>
           {result.won && !last && <button data-next onClick={onNext} style={menuBtn(true)}>Next level</button>}
@@ -634,6 +662,7 @@ function Result({ result, save, host, onNext, onRetry, onMenu }) {
           <button onClick={onMenu} style={menuBtn(false)}>Level select</button>
         </>
       ) : <div style={{ fontSize: 13, opacity: 0.8 }}>Your partner picks what's next.</div>}
+      {fresh.map(id => <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "center" }}><CreaturePic id={id} color="#ffd65a" /><b style={{ color: "#ffd65a" }}>New creature: {CREATURES[id].name}!</b></div>)}
     </Overlay>
   );
 }
