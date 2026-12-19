@@ -81,6 +81,25 @@ export const HITS = {
   h2_l:   { dmg: 9,  reach: 58, band: 28, kx: 70 },
   h2_l3:  { dmg: 14, reach: 62, band: 30, kx: 300, stun: 0.6 },
   h2_sp:  { dmg: 34, reach: 74, band: 40, kx: 420, kz: 300, stun: 1 },
+  // ── cheetah: quick swipes, and a dash too fast to see ──
+  ch_l:   { dmg: 7,  reach: 56, band: 28, kx: 70 },
+  ch_sp:  { dmg: 10, reach: 50, band: 40, kx: 200, multi: 0.3 },
+  ch2_l:  { dmg: 10, reach: 60, band: 30, kx: 90 },
+  ch2_sp: { dmg: 12, reach: 56, band: 44, kx: 240, stun: 0.8, multi: 0.25 },    // lightning dash: dazes them
+  // ── panther: claws, and a sneak attack that does triple damage ──
+  pa_l:   { dmg: 10, reach: 60, band: 30, kx: 110 },
+  pa2_l:  { dmg: 13, reach: 64, band: 32, kx: 130 },
+  pa2_sp: { dmg: 18, reach: 70, band: 40, kx: 180, stun: 0.5 },
+  // ── dragon: flies, bites, breathes fire ──
+  dr_l:   { dmg: 12, reach: 64, band: 32, kx: 140, zr: 200 },
+  dr_sp:  { dmg: 8,  reach: 160, band: 50, kx: 60, multi: 0.15, zr: 200, burn: { dps: 6, secs: 2 } },
+  dr2_l:  { dmg: 15, reach: 70, band: 34, kx: 180, zr: 200 },
+  dr2_meteor: { dmg: 28, radius: 90, kx: 200, kz: 300, burn: { dps: 8, secs: 3 } },
+  // ── Cerberus: three heads, three bites ──
+  cb_l:   { dmg: 6,  reach: 58, band: 32, kx: 40 },
+  cb_fire:{ dmg: 18, radius: 70, kx: 220, kz: 200, burn: { dps: 6, secs: 2.5 } },
+  cb2_l:  { dmg: 8,  reach: 62, band: 34, kx: 60, burn: { dps: 3, secs: 1 } },
+  cb2_sp: { dmg: 22, radius: 170, kx: 340, kz: 300, burn: { dps: 10, secs: 3 } },
 };
 
 // The knight's moves. light = combo (press again to chain).
@@ -183,7 +202,7 @@ export const CREATURES = {
     evo: { name: "Phoenix", speed: 290, armor: 0.3, size: 1.15, fly: 70,
       blurb: "A bird made of fire. Its fireball explodes and burns everyone nearby!",
       light: [{ dur: 0.24, hits: [0.1], kind: "p2_l" }, { dur: 0.24, hits: [0.1], kind: "p2_l" }],
-      special: { name: "Fireball", dur: 0.55, cd: 2.2, kind: "p2_fire", hits: [0.25], fireball: true } },
+      special: { name: "Fireball", dur: 0.55, cd: 2.2, kind: "p2_fire", hits: [0.25], fireball: 1 } },
   },
   shark: {
     name: "Land Shark", unlock: 8, speed: 250, armor: 0.35, color: "#6b8aa8",
@@ -194,6 +213,46 @@ export const CREATURES = {
       blurb: "Half shark, half dragon! Burrows and makes three earthquakes in a row.",
       light: [{ dur: 0.28, hits: [0.1], kind: "s2_l" }, { dur: 0.28, hits: [0.1], kind: "s2_l" }],
       special: { name: "Triple Quake", dur: 1.9, cd: 3.2, kind: "s2_sp", hits: [0.6, 1.2, 1.8], burrow: true, steer: 1.9 } },
+  },
+  cheetah: {
+    name: "Cheetah", unlock: 9, speed: 400, armor: 0.2, color: "#e8b84a",
+    blurb: "The fastest creature of all. Blur Dash zips across the screen, hitting everyone!",
+    light: [{ dur: 0.16, hits: [0.06], kind: "ch_l" }, { dur: 0.16, hits: [0.06], kind: "ch_l" }, { dur: 0.22, hits: [0.08], kind: "ch_l" }],
+    special: { name: "Blur Dash", dur: 0.45, cd: 2, kind: "ch_sp", move: 980, every: 0.06 },
+    evo: { name: "Storm Cheetah", speed: 430, armor: 0.28, size: 1.1,
+      blurb: "Crackling with lightning. Its Lightning Dash stuns everything it runs through!",
+      light: [{ dur: 0.15, hits: [0.05], kind: "ch2_l" }, { dur: 0.15, hits: [0.05], kind: "ch2_l" }, { dur: 0.2, hits: [0.07], kind: "ch2_l" }],
+      special: { name: "Lightning Dash", dur: 0.6, cd: 2.2, kind: "ch2_sp", move: 1050, every: 0.05 } },
+  },
+  panther: {
+    name: "Panther", unlock: 10, speed: 300, armor: 0.3, color: "#2f2c3a",
+    blurb: "Stalk fades you out for 3 seconds (nothing can hit you), and your next hit does TRIPLE damage.",
+    light: [{ dur: 0.24, hits: [0.09], kind: "pa_l" }, { dur: 0.24, hits: [0.09], kind: "pa_l" }],
+    special: { name: "Stalk", dur: 0.3, cd: 6, kind: "pa_l", hits: [], stalk: 3 },   // stalk: seconds of sneaking
+    evo: { name: "Shadow Panther", speed: 320, armor: 0.36, size: 1.15,
+      blurb: "Made of shadow. Night Pounce vanishes, appears behind an enemy and claws three times.",
+      light: [{ dur: 0.22, hits: [0.08], kind: "pa2_l" }, { dur: 0.22, hits: [0.08], kind: "pa2_l" }],
+      special: { name: "Night Pounce", dur: 0.8, cd: 3, kind: "pa2_sp", hits: [0.36, 0.5, 0.64], blink: true } },
+  },
+  dragon: {
+    name: "Dragon", unlock: 11, speed: 240, armor: 0.45, color: "#c8402a", fly: 60,
+    blurb: "It flies! Fire Breath sets everything in front of it on fire.",
+    light: [{ dur: 0.3, hits: [0.12], kind: "dr_l" }, { dur: 0.3, hits: [0.12], kind: "dr_l" }],
+    special: { name: "Fire Breath", dur: 1.0, cd: 2.6, kind: "dr_sp", every: 0.15 },
+    evo: { name: "Elder Dragon", speed: 250, armor: 0.55, size: 1.2, fly: 70,
+      blurb: "A huge ancient dragon. Meteor Rain drops flaming rocks on up to 5 enemies!",
+      light: [{ dur: 0.3, hits: [0.12], kind: "dr2_l" }, { dur: 0.3, hits: [0.12], kind: "dr2_l" }],
+      special: { name: "Meteor Rain", dur: 0.8, cd: 4, kind: "dr2_meteor", hits: [0.3], meteor: 5 } },
+  },
+  cerberus: {
+    name: "Cerberus", unlock: 12, speed: 260, armor: 0.4, color: "#ff7a2a",
+    blurb: "The flaming three-headed dog. Three bites every attack, and Triple Flame shoots three fireballs!",
+    light: [{ dur: 0.32, hits: [0.08, 0.15, 0.22], kind: "cb_l" }],
+    special: { name: "Triple Flame", dur: 0.5, cd: 2.4, kind: "cb_fire", hits: [0.2], fireball: 3 },   // fireball: how many
+    evo: { name: "Underworld Cerberus", speed: 280, armor: 0.5, size: 1.2,
+      blurb: "Burning with blue underworld fire. Inferno Ring blasts fire all around it, three times!",
+      light: [{ dur: 0.32, hits: [0.08, 0.15, 0.22], kind: "cb2_l" }],
+      special: { name: "Inferno Ring", dur: 1.1, cd: 4, kind: "cb2_sp", hits: [0.25, 0.6, 0.95] } },
   },
 };
 export const CREATURE_IDS = Object.keys(CREATURES);

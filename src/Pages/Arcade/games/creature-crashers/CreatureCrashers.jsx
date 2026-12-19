@@ -259,7 +259,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
       if (flash) e.flash = 0.12;
     }
     st.enemies = st.enemies.filter(e => seen.has(e.id));
-    st.proj = m.b.map(([kind, x, y, z, vx]) => ({ kind, x, y, z, vx }));
+    st.proj = m.b.map(([kind, x, y, z, vx, vz]) => ({ kind, x, y, z, vx, vz: vz || 0 }));
     st.drops = m.d.map(([id, x, y]) => ({ id, x, y }));
     if (m.hu) m.hu.forEach((hp, k) => { if (st.huts[k]) st.huts[k].hp = hp; });
     st.village = m.vg ?? st.village;
@@ -363,7 +363,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
         } else {
           // guest: smooth the enemies toward the host's snapshot, age the effects
           for (const e of st.enemies) if (e.tx != null) { const k = Math.min(1, DT * 14); e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.z += (e.tz - e.z) * k; e.flash = Math.max(0, (e.flash || 0) - DT); }
-          for (const b of st.proj) b.x += b.vx * DT;
+          for (const b of st.proj) { b.x += b.vx * DT; if (b.vz) b.z = Math.max(0, b.z + b.vz * DT); }
           for (const b of st.haz) { if (b.warn > 0) b.warn -= DT; else b.x += b.vx * DT; }
           if (st.banner) { st.banner.t -= DT; if (st.banner.t <= 0) st.banner = null; }
           for (const f of st.fx) f.t += DT;
@@ -385,7 +385,7 @@ export default function CreatureCrashers({ net, role, isHost, solo, onLeave }) {
             rn: runNo.current, fw: st.failWhy || null, t: r1(st.t), ph: st.phase, cam: r1(st.camX), lock: st.lock == null ? null : r1(st.lock), go: r1(st.go), ex: st.exit ? 1 : 0, lv: st.lives, wv: st.wave,
             p: st.players.map(p => p && [r1(p.x), r1(p.y), r1(p.z), p.f, p.moving ? 1 : 0, r1(p.walk), Math.ceil(p.hp), p.maxHp, Math.floor(p.meter), p.form, r1(p.formT), p.down ? 1 : 0, r1(p.reviveT), actTo(p), r1(p.inv), p.lvl, p.color, p.creature, p.hat, p.flatT > 0 ? r1(p.flatT) : 0, p.dashT > 0 ? 1 : 0, (p.evos || []).join(","), p.rageT > 0 ? r1(p.rageT) : 0, p.invis ? 1 : 0]),
             e: st.enemies.map(e => [e.id, e.type, r1(e.x), r1(e.y), r1(e.z), e.f, e.s, Math.ceil(e.hp), e.maxHp, e.moving ? 1 : 0, e.flash > 0.08 ? 1 : 0, r1(e.t), e.dot ? (e.dot.k === "burn" ? 1 : 2) : 0]),
-            b: st.proj.map(b => [b.kind, r1(b.x), r1(b.y), r1(b.z), b.vx]),
+            b: st.proj.map(b => [b.kind, r1(b.x), r1(b.y), r1(b.z), b.vx, b.vz || 0]),
             d: st.drops.map(d => [d.id, r1(d.x), r1(d.y)]),
             fx: fxNew.map(f => [f.k, r1(f.x), r1(f.y), r1(f.z), f.big ? 1 : 0, f.f || 0]),
             hu: st.huts.length ? st.huts.map(h => Math.ceil(h.hp)) : undefined, vg: st.villageMax ? Math.ceil(st.village) : undefined,

@@ -579,13 +579,13 @@ export function drawCreatureForm(ctx, id, p, sx, sy, t, color, size = 1) {
   const run = p.moving || (A && (A.def.move || A.def.steer)) ? p.walk * 7 + t * (A ? 18 : 0) : 0;
   const leg = (i) => (p.moving || (A && A.def.move) ? Math.sin(run + i * Math.PI) * 7 : 0);
   const evolved = !!(p.evos && p.evos.includes(id) && CREATURES[id]?.evo);
-  const drawers = evolved ? EVO_ART : { wolf, bear, lion, croc, hippo, rhino, raven, shark };
+  const drawers = evolved ? EVO_ART : { wolf, bear, lion, croc, hippo, rhino, raven, shark, cheetah, panther, dragon, cerberus };
   wearing = { hat: p.hat || "cap", color };
   if (p.rageT > 0) {                                     // the Dire Wolf's rage: a pulsing red glow
     const g = ctx.createRadialGradient(0, -44, 6, 0, -44, 74); g.addColorStop(0, `rgba(255,60,40,${0.35 + 0.15 * Math.sin(t * 18)})`); g.addColorStop(1, "rgba(255,60,40,0)");
     ctx.fillStyle = g; ctx.fillRect(-80, -120, 160, 130);
   }
-  if (p.invis) ctx.globalAlpha *= 0.16;                   // the Ninja Hippo, vanished
+  if (p.invis) ctx.globalAlpha *= id === "panther" ? 0.32 : 0.16;   // the Ninja Hippo vanished, the panther sneaking
   (drawers[id] || wolf)(ctx, { atk, k, leg, t, act: A, color, p, run });
   ctx.restore();
 }
@@ -993,7 +993,145 @@ function ninjaHippo(ctx, { atk, t, act, p }) {            // Ninja Hippo: kung f
   ctx.restore();
   if (punch > 0.4) for (let k = 0; k < 3; k++) { ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(30, -80 + k * 6); ctx.lineTo(48 + k * 4, -80 + k * 6); ctx.stroke(); }
 }
-const EVO_ART = { wolf: direWolf, croc: crocBrute, rhino: rhinoWarlord, shark: megalodrake, lion: fireLion, raven: phoenix, bear: bearWarrior, hippo: ninjaHippo };
+// ── Cheetah, Panther, Dragon, Cerberus (and what they evolve into) ──
+function bigCat(ctx, { atk, leg, t, act }, o) {          // a sleek cat: the cheetah and the panther share a body shape
+  const { c, d, spots, eyeCol, longLegs = 0, glow = null } = o;
+  if (glow) { const g = ctx.createRadialGradient(0, -40, 6, 0, -40, 80); g.addColorStop(0, glow); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(-90, -120, 180, 130); }
+  // long curling tail
+  ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(-30, -40); ctx.quadraticCurveTo(-62, -36 + Math.sin(t * 4) * 8, -66, -62 + Math.sin(t * 4 + 1) * 6); ctx.stroke();
+  ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.stroke(); ctx.lineCap = "butt";
+  if (o.tailRings) for (const k of [0.55, 0.75, 0.92]) ell(ctx, -30 - 36 * k, -40 - 18 * k * k + Math.sin(t * 4) * 6 * k, 2.5, 2.5, INK);
+  legs4(ctx, [-26, -14, 14, 26], -28, 28 + longLegs, 7, d, leg);
+  ell(ctx, -2, -40, 32, 13, c, INK);
+  ell(ctx, 2, -32, 22, 5, o.belly || c);
+  for (const [x, y] of spots || []) ell(ctx, x, y, 2.6, 2.2, o.spotCol || INK);
+  ctx.save(); ctx.translate(32 + atk * 10, -50);
+  poly(ctx, [-6, -9, -3, -21, 4, -11], c, INK, 2); poly(ctx, [4, -11, 9, -21, 13, -9], c, INK, 2);
+  ell(ctx, 4, -1, 14, 12, c, INK);
+  ell(ctx, 15, 4, 8, 6 + atk * 3, o.muzzle || c, INK, 1.8);
+  ell(ctx, 21, 1, 2.8, 2.4, INK);
+  ell(ctx, 8, -4, 3.6, 3, eyeCol, INK, 1.3); ctx.fillStyle = INK; ctx.fillRect(8, -6, 1.5, 4);
+  if (o.tears) { ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(10, -1); ctx.quadraticCurveTo(13, 4, 12, 8); ctx.stroke(); }   // the cheetah's black "tear lines"
+  wear(ctx, 3, -18, 8, -4, 0.95);
+  ctx.restore();
+  if (act && act.slot === "light" && atk > 0.2) { ctx.strokeStyle = o.slash || "rgba(255,255,255,0.85)"; ctx.lineWidth = 3; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(46, -40 + k * 8, 15, -1, 0.4); ctx.stroke(); } }
+}
+const CHEETAH_SPOTS = [[-24, -44], [-16, -48], [-8, -43], [0, -49], [8, -44], [16, -47], [-20, -37], [-4, -38], [12, -38], [22, -42]];
+function cheetah(ctx, a) {
+  if (a.act && a.act.slot === "special") speedLines(ctx, "rgba(255,255,255,0.85)");
+  bigCat(ctx, a, { c: "#e8b84a", d: "#d09a34", belly: "#f6e2b0", muzzle: "#f6e2b0", spots: CHEETAH_SPOTS, eyeCol: "#ffd23a", tears: true, tailRings: true, longLegs: 4 });
+}
+function stormCheetah(ctx, a) {
+  if (a.act && a.act.slot === "special") { speedLines(ctx, "rgba(160,220,255,0.9)"); zigzag(ctx, -20, -60, -110, -30, a.t); zigzag(ctx, -20, -30, -120, -50, a.t + 1); }
+  bigCat(ctx, a, { c: "#dfe9f6", d: "#b8c8de", belly: "#ffffff", muzzle: "#ffffff", spots: CHEETAH_SPOTS, spotCol: "#3a8ce0", eyeCol: "#ffe066", tears: true, tailRings: true, longLegs: 4, glow: "rgba(120,190,255,0.35)", slash: "rgba(140,210,255,0.95)" });
+  if (Math.sin(a.t * 13) > 0.3) zigzag(ctx, -10, -56, 18, -64, a.t);   // sparks crackling on its back
+}
+function panther(ctx, a) {
+  bigCat(ctx, a, { c: "#2f2c3a", d: "#211f2a", belly: "#3c3848", muzzle: "#3c3848", eyeCol: "#c8f04a" });
+  ctx.strokeStyle = "rgba(160,140,220,0.5)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-26, -50); ctx.quadraticCurveTo(0, -56, 26, -50); ctx.stroke();   // a shine on its back
+}
+function shadowPanther(ctx, a) {
+  for (let k = 0; k < 6; k++) { const ph = (a.t * 0.8 + k / 6) % 1; ell(ctx, -40 + k * 14, -30 - ph * 50, 10 * (1 - ph), 10 * (1 - ph), `rgba(130,80,200,${0.35 * (1 - ph)})`); }   // smoky shadow rising
+  bigCat(ctx, a, { c: "#16141e", d: "#0e0c14", belly: "#231f30", muzzle: "#231f30", eyeCol: "#d080ff", glow: "rgba(140,70,220,0.35)", slash: "rgba(200,140,255,0.95)" });
+  ctx.strokeStyle = "#b06cff"; ctx.lineWidth = 2;
+  for (const [x1, y1, x2, y2] of [[-20, -50, -6, -44], [-4, -52, 10, -46], [12, -50, 24, -44]]) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }   // glowing stripes
+}
+function speedLines(ctx, col) { ctx.strokeStyle = col; ctx.lineCap = "round"; for (let k = 0; k < 4; k++) { ctx.lineWidth = 3 - k * 0.5; ctx.beginPath(); ctx.moveTo(-36, -60 + k * 12); ctx.lineTo(-36 - 50 - (k % 2) * 24, -60 + k * 12); ctx.stroke(); } ctx.lineCap = "butt"; }
+function zigzag(ctx, x1, y1, x2, y2, t) {
+  ctx.strokeStyle = "#bfe6ff"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x1, y1);
+  for (let k = 1; k <= 4; k++) { const f = k / 4; ctx.lineTo(x1 + (x2 - x1) * f + (k < 4 ? Math.sin(t * 30 + k * 2) * 6 : 0), y1 + (y2 - y1) * f + (k < 4 ? (k % 2 ? -6 : 6) : 0)); }
+  ctx.stroke();
+}
+function dragonBody(ctx, { atk, t, act }, o) {            // a dragon, flying (both the Dragon and the Elder Dragon)
+  const { c, d, belly, wing, horn, eyeCol } = o;
+  const flap = Math.sin(t * 9) * (act ? 0.4 : 1);
+  ctx.save(); ctx.translate(0, -38 + Math.sin(t * 5) * 3);
+  // tail with a spade on the end
+  ctx.strokeStyle = INK; ctx.lineWidth = 9; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(-24, 4); ctx.quadraticCurveTo(-56, 18 + Math.sin(t * 3) * 6, -76, 4); ctx.stroke();
+  ctx.strokeStyle = c; ctx.lineWidth = 6; ctx.stroke(); ctx.lineCap = "butt";
+  poly(ctx, [-74, 4, -90, -6, -86, 6, -92, 16, -74, 10], d, INK, 2);
+  // far wing
+  ctx.save(); ctx.translate(-4, -10); ctx.rotate(-0.3 - flap * 0.6); poly(ctx, [0, 0, -30, -50, -40, -36, -52, -38, -50, -20, -60, -16, -26, 4], d, INK, 2); ctx.restore();
+  for (const [x, s2] of [[-14, 0], [14, 1]]) rr(ctx, x - 4, 8, 9, 16 + (s2 ? Math.sin(t * 4) * 2 : 0), 4, d, INK, 2);   // dangling legs
+  ell(ctx, 0, 0, 30, 17, c, INK);
+  ell(ctx, 4, 7, 22, 8, belly);
+  for (let k = 0; k < 5; k++) poly(ctx, [-20 + k * 9, -15 + Math.abs(k - 2), -16 + k * 9, -24 + Math.abs(k - 2), -12 + k * 9, -15 + Math.abs(k - 2)], horn);   // back spikes
+  // neck and head
+  ctx.save(); ctx.translate(26 + atk * 8, -16);
+  rr(ctx, -6, -6, 18, 14, 7, c, INK, 2);
+  ctx.translate(16, -8);
+  for (const hx of (o.horns || [[-6, -10, -16, -22, -2, -12]])) poly(ctx, hx, horn, INK, 1.5);
+  ell(ctx, 0, 0, 13, 11, c, INK);
+  const open = act && act.slot === "special" ? 0.6 : atk * 0.5;
+  ctx.save(); ctx.rotate(-open * 0.3); rr(ctx, 4, -7, 22, 9, 4, c, INK, 2); ctx.restore();
+  ctx.save(); ctx.rotate(open * 0.4); rr(ctx, 4, 1, 20, 6, 3, belly, INK, 1.8); ctx.restore();
+  ell(ctx, 23, -4, 1.8, 1.4, INK);
+  ell(ctx, 3, -4, 3.6, 3.2, eyeCol, INK, 1.3); ctx.fillStyle = INK; ctx.fillRect(3, -6, 1.5, 4);
+  wear(ctx, -1, -11, 4, -4, 0.85);
+  if (o.breath && act && act.slot === "special") {         // FIRE BREATH
+    for (let k = 0; k < 9; k++) { const f = ((t * 3 + k / 9) % 1), len = 20 + f * 150, spread = 8 + f * 40;
+      ell(ctx, 26 + len, Math.sin(t * 20 + k) * spread * 0.4, 8 + f * 16, 6 + f * 12, ["#ff5a1a", "#ffa02a", "#ffe066"][k % 3]); }
+  }
+  ctx.restore();
+  // near wing
+  ctx.save(); ctx.translate(2, -10); ctx.rotate(0.15 + flap * 0.7); poly(ctx, [0, 0, -34, -56, -44, -40, -58, -42, -56, -22, -68, -18, -28, 6], wing, INK, 2);
+  ctx.strokeStyle = d; ctx.lineWidth = 2; for (const [x, y] of [[-44, -40], [-56, -22]]) { ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(x, y); ctx.stroke(); }
+  ctx.restore();
+  if (o.cracks) { ctx.strokeStyle = "#ffa02a"; ctx.lineWidth = 2; for (const [x1, y1, x2, y2] of [[-16, -6, -6, 2], [2, -8, 10, 0], [-6, 4, 6, 8]]) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); } }   // glowing cracks in its scales
+  ctx.restore();
+}
+function dragon(ctx, a) { dragonBody(ctx, a, { c: "#c8402a", d: "#9a2e1e", belly: "#f6c860", wing: "#e0603a", horn: "#f4ead0", eyeCol: "#ffe066", breath: true }); }
+function elderDragon(ctx, a) {
+  const g = ctx.createRadialGradient(0, -40, 6, 0, -40, 90); g.addColorStop(0, "rgba(255,140,40,0.25)"); g.addColorStop(1, "rgba(255,140,40,0)"); ctx.fillStyle = g; ctx.fillRect(-100, -130, 200, 140);
+  dragonBody(ctx, a, { c: "#3a2a4e", d: "#261a34", belly: "#e8b84a", wing: "#5a3a6e", horn: "#e8b84a", eyeCol: "#ff7a2a", cracks: true, breath: false,
+    horns: [[-6, -10, -18, -26, -2, -12], [-1, -11, -6, -30, 4, -11], [-8, -4, -22, -12, -6, -1]] });
+}
+function cerberusBody(ctx, { atk, leg, t, act }, o) {    // three heads, flaming manes
+  const { c, d, fl, eyeCol, collar } = o;
+  const fire = (x, y, n, len, seed) => {
+    for (const [col, m] of fl) for (let k = 0; k < n; k++) { const a = -Math.PI * (0.1 + 0.8 * k / (n - 1)), L = (len + Math.sin(t * 13 + k * 1.9 + seed) * len * 0.35) * m;
+      poly(ctx, [x + Math.cos(a - 0.3) * 8, y + Math.sin(a - 0.3) * 8, x + Math.cos(a) * (8 + L), y + Math.sin(a) * (8 + L), x + Math.cos(a + 0.3) * 8, y + Math.sin(a + 0.3) * 8], col); }
+  };
+  // flaming tail
+  ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(-32, -42); ctx.quadraticCurveTo(-52, -54, -50, -70); ctx.stroke();
+  ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.stroke();
+  fire(-50, -72, 4, 10, 3);
+  legs4(ctx, [-26, -14, 14, 26], -28, 28, 10, d, leg);
+  for (const x of [-26, -14, 14, 26]) ell(ctx, x + leg(0) * 0, -1, 6, 3, fl[1][0]);        // glowing ember paws
+  ell(ctx, -2, -42, 34, 17, c, INK);
+  ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 2; for (let k = -20; k < 20; k += 8) { ctx.beginPath(); ctx.moveTo(k, -54); ctx.lineTo(k + 4, -46); ctx.stroke(); }
+  const bite = act && act.slot === "light" ? act.t / act.def.dur : -1;
+  // the three heads, each on its own neck: back (high), middle, front (low). Each snaps in turn when it bites.
+  const heads = [[12, -84, 0.9, 0, -0.35], [34, -66, 0.95, 1, -0.08], [48, -42, 1, 2, 0.18]];
+  for (const [hx, hy] of heads) {                          // necks first, so the heads sit on top
+    ctx.strokeStyle = INK; ctx.lineWidth = 15; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(14, -48); ctx.lineTo(hx - 4, hy + 4); ctx.stroke();
+    ctx.strokeStyle = c; ctx.lineWidth = 11; ctx.stroke(); ctx.lineCap = "butt";
+  }
+  for (const [hx, hy, sc, n, rot] of heads) {
+    const snap = bite >= 0 && Math.floor(bite * 3) === n ? 1 : 0;
+    ctx.save(); ctx.translate(hx + snap * 8, hy); ctx.rotate(rot); ctx.scale(sc, sc);
+    rr(ctx, -10, 5, 16, 5, 2, collar, INK, 1.2); for (const x of [-7, -1, 5]) poly(ctx, [x - 2, 5, x, 0, x + 2, 5], "#c8ccd6");   // spiked collar
+    fire(-2, -6, 7, 12, n * 2.1);
+    poly(ctx, [-6, -8, -10, -20, 0, -10], d, INK, 1.8);       // ear
+    ell(ctx, 2, 0, 12, 10, c, INK);
+    rr(ctx, 6, -3, 17, 9, 4, c, INK, 2);
+    ctx.save(); ctx.rotate(snap * 0.35 + atk * 0.1); rr(ctx, 6, 4, 15, 5, 2, d, INK, 1.5); poly(ctx, [9, 4, 11, 8, 13, 4], "#fff"); poly(ctx, [15, 4, 17, 8, 19, 4], "#fff"); ctx.restore();
+    ell(ctx, 22, -1, 2.4, 2, INK);
+    ell(ctx, 5, -3, 3.2, 2.6, eyeCol, INK, 1.2);
+    if (n === 1) wear(ctx, 1, -10, 6, -3, 0.9);              // the hat goes on the middle head
+    ctx.restore();
+  }
+}
+const FIRE = [["#ff5a1a", 1], ["#ffa02a", 0.72], ["#ffe066", 0.42]];
+const BLUE_FIRE = [["#2a6cff", 1], ["#4ab8ff", 0.72], ["#c8f4ff", 0.42]];
+function cerberus(ctx, a) { cerberusBody(ctx, a, { c: "#4a3a38", d: "#33282a", fl: FIRE, eyeCol: "#ff3a2a", collar: "#7a2a1a" }); }
+function underworldCerberus(ctx, a) {
+  const g = ctx.createRadialGradient(0, -44, 6, 0, -44, 90); g.addColorStop(0, "rgba(60,140,255,0.3)"); g.addColorStop(1, "rgba(60,140,255,0)"); ctx.fillStyle = g; ctx.fillRect(-100, -130, 200, 140);
+  cerberusBody(ctx, a, { c: "#2a2838", d: "#1a1824", fl: BLUE_FIRE, eyeCol: "#7ff0ff", collar: "#c8a040" });
+}
+const EVO_ART = { wolf: direWolf, croc: crocBrute, rhino: rhinoWarlord, shark: megalodrake, lion: fireLion, raven: phoenix, bear: bearWarrior, hippo: ninjaHippo,
+  cheetah: stormCheetah, panther: shadowPanther, dragon: elderDragon, cerberus: underworldCerberus };
 
 // ── Effects, projectiles, pick-ups ───────────────────────────────────────────
 function drawFx(ctx, f, sx, sy) {
@@ -1053,6 +1191,11 @@ function drawFx(ctx, f, sx, sy) {
     ell(ctx, sx, sy, 40 + k * 110, 10 + k * 26, null, "#c9a46a", 5);
     for (let i = 0; i < 7; i++) { const a = -Math.PI * (0.1 + 0.8 * i / 6), d2 = 20 + k * 70; poly(ctx, [sx + Math.cos(a) * d2 - 6, sy + Math.sin(a) * d2 + k * k * 50, sx + Math.cos(a) * d2, sy + Math.sin(a) * d2 - 9 + k * k * 50, sx + Math.cos(a) * d2 + 6, sy + Math.sin(a) * d2 + k * k * 50], "#8a7050", INK, 1.5); }
     ctx.globalAlpha = 1;
+  } else if (f.k === "firering") {                     // the Underworld Cerberus's Inferno Ring
+    ctx.globalAlpha = 1 - k;
+    for (const [m, col] of [[1, "#2a6cff"], [0.85, "#4ab8ff"], [0.7, "#c8f4ff"]]) ell(ctx, sx, sy, (40 + k * 150) * m, (12 + k * 46) * m, null, col, 8 * (1 - k) + 2);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, r = 40 + k * 150; poly(ctx, [sx + Math.cos(a) * r - 6, sy + Math.sin(a) * r * 0.3, sx + Math.cos(a) * r, sy + Math.sin(a) * r * 0.3 - 26 * (1 - k), sx + Math.cos(a) * r + 6, sy + Math.sin(a) * r * 0.3], "#4ab8ff"); }
+    ctx.globalAlpha = 1;
   } else if (f.k === "fireboom") {                      // the Phoenix's fireball exploding
     ctx.globalAlpha = 1 - k;
     for (const [r, col] of [[1, "#ff5a1a"], [0.75, "#ffa02a"], [0.45, "#ffe066"]]) ell(ctx, sx, sy, (40 + k * 80) * r, (30 + k * 60) * r, col);
@@ -1074,6 +1217,18 @@ function drawProj(ctx, b, sx, sy) {
     ctx.strokeStyle = "#1f4a8a"; ctx.lineWidth = 2.5; ctx.stroke();
     ctx.fillStyle = "#fff"; for (let i = 0; i < 4; i++) ell(ctx, 6 + i * 5, -46 + Math.sin(i) * 3, 3, 2, "#ffffff");
     ctx.restore();
+    return;
+  }
+  if (b.kind === "meteor") {                            // the Elder Dragon's meteors: a flaming rock with its landing spot marked
+    const gy = sy + b.z;
+    ell(ctx, sx, gy, 20, 6, "rgba(255,90,40,0.35)", "rgba(255,90,40,0.8)", 2);
+    for (let i = 1; i < 6; i++) ell(ctx, sx - f * i * 6, sy - i * 14, 14 - i * 2, 14 - i * 2, ["#ff5a1a", "#ff7a2a", "#ffa02a", "#ffc04a", "#ffe066"][i - 1]);
+    ell(ctx, sx, sy, 15, 13, "#6a4a3a", INK, 2); ell(ctx, sx + 4, sy - 3, 5, 4, "#ffa02a");
+    return;
+  }
+  if (b.kind === "sfireball") {                         // Cerberus's fireballs (smaller)
+    for (let i = 1; i < 4; i++) ell(ctx, sx - f * i * 10, sy, 12 - i * 2.5, 10 - i * 2, ["#ff5a1a", "#ffa02a", "#ffe066"][i - 1]);
+    ell(ctx, sx, sy, 15, 13, "#ff5a1a", "#b8300f", 2); ell(ctx, sx + f * 2, sy, 9, 8, "#ffa02a"); ell(ctx, sx + f * 4, sy - 1, 5, 4, "#fff3b0");
     return;
   }
   if (b.kind === "fireball") {                          // the Phoenix's fireball

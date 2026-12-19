@@ -58,7 +58,8 @@ export function stepPlayer(p, input, dt, bounds, world = null) {
   p.bowCd = Math.max(0, (p.bowCd || 0) - dt);
   p.dashCd = Math.max(0, (p.dashCd || 0) - dt);
   p.rageT = Math.max(0, (p.rageT || 0) - dt);
-  if (p.form) { p.formT -= dt; if (p.formT <= 0) { p.form = null; p.formT = 0; p.act = null; p.rageT = 0; p.invis = false; } }
+  if (p.stalkT > 0) { p.stalkT = Math.max(0, p.stalkT - dt); p.invis = p.stalkT > 0; }   // the panther sneaking
+  if (p.form) { p.formT -= dt; if (p.formT <= 0) { p.form = null; p.formT = 0; p.act = null; p.rageT = 0; p.invis = false; p.stalkT = 0; } }
   const fz = floorZ(p);
 
   if (p.down) { p.act = null; p.burrow = false; p.vz = 0; p.z = Math.max(0, p.z - 300 * dt); return out; }
@@ -81,7 +82,7 @@ export function stepPlayer(p, input, dt, bounds, world = null) {
     if (!mx && !my) mx = p.f;
     const n = Math.hypot(mx, my * 0.8) || 1;
     p.dvx = mx / n; p.dvy = (my * 0.8) / n; if (mx) p.f = mx;
-    p.dashT = DASH.secs; p.dashCd = DASH.cd; p.act = null; p.burrow = false; p.invis = false;
+    p.dashT = DASH.secs; p.dashCd = DASH.cd; p.act = null; p.burrow = false; p.invis = false; p.stalkT = 0;
   }
   if (p.dashT > 0) {                                    // mid-dash: zoom!
     const sp = DASH.speed * (F ? 0.85 : 1);
@@ -132,6 +133,7 @@ function start(p, slot, def) {
   if (def.leap) { p.vz = def.leap; p.z += 1; }
   if (def.burrow) { p.burrow = true; }
   if (def.rage) p.rageT = def.rage;
+  if (def.stalk) { p.stalkT = def.stalk; p.invis = true; }
   if (def.blink) p.invis = true;
   p.moving = false;
 }
@@ -149,13 +151,18 @@ function stepAct(p, dt, out, input = {}, world = null) {
     const sp = KNIGHT.speed * d.steer, mx = (input.right ? 1 : 0) - (input.left ? 1 : 0), my = (input.down ? 1 : 0) - (input.up ? 1 : 0);
     p.x += mx * sp * dt; p.y += my * sp * 0.7 * dt; if (mx) p.f = mx;
   }
-  const hit = (kind) => out.push({ kind, x: p.x, y: p.y, z: p.z, f: p.f });
+  const hit = (kind) => {
+    const ev = { kind, x: p.x, y: p.y, z: p.z, f: p.f };
+    if (p.stalkT > 0 && a.slot === "light") { ev.amb = 1; p.stalkT = 0; p.invis = false; }   // the panther's sneak attack: TRIPLE damage
+    out.push(ev);
+  };
   if (d.hits) while (a.done < d.hits.length && a.t >= d.hits[a.done]) {
     if (d.shoot) out.push({ shoot: d.shoot, x: p.x, y: p.y, z: p.z, f: p.f });
     else if (d.arrow) out.push({ arrow: 1, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
     else if (d.wave) out.push({ wave: 1, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
     else if (d.bolt) out.push({ bolt: d.bolt, range: d.range, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
-    else if (d.fireball) out.push({ fireball: 1, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
+    else if (d.fireball) out.push({ fireball: d.fireball === true ? 1 : d.fireball, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
+    else if (d.meteor) out.push({ meteor: d.meteor, kind: d.kind, x: p.x, y: p.y, z: p.z, f: p.f });
     else { if (d.blink) p.invis = false; hit(d.kind); }
     a.done++;
   }
@@ -186,7 +193,21 @@ export function playerEvent(st, p, ev) {
     if (!targets.length) st.fx.push({ k: "bolt", x: ev.x + ev.f * 160, y: ev.y, z: 0, t: 0 });
     return targets.length > 0;
   }
-  if (ev.fireball) { st.proj.push({ id: uid++, kind: "fireball", owner: p.i, x: ev.x + ev.f * 30, y: ev.y, z: Math.max(30, ev.z + 20), vx: ev.f * 520, life: 1.4 }); st.events.push({ type: "sfx", s: "fire" }); return false; }
+  if (ev.fireball) {                                      // the Phoenix's fireball, or Cerberus's three (one from each head)
+    const n = ev.fireball;
+    for (let k = 0; k < n; k++) st.proj.push({ id: uid++, kind: n > 1 ? "sfireball" : "fireball", boom: ev.kind, owner: p.i, x: ev.x + ev.f * 30, y: clamp(ev.y + (k - (n - 1) / 2) * 36, 0, LANE), z: Math.max(30, ev.z + 20), vx: ev.f * 520, life: 1.4 });
+    st.events.push({ type: "sfx", s: "fire" }); return false;
+  }
+  if (ev.meteor) {                                        // the Elder Dragon's Meteor Rain: a flaming rock falls on each of the nearest enemies
+    const near = st.enemies.filter(e => e.s !== "dead" && e.x > st.camX - 20 && e.x < st.camX + VIEW_W + 20)
+      .sort((a, b) => Math.abs(a.x - ev.x) - Math.abs(b.x - ev.x)).slice(0, ev.meteor);
+    for (let k = 0; k < ev.meteor; k++) {
+      const e = near[k], x = e ? e.x : ev.x + ev.f * (120 + k * 110), y = e ? e.y : clamp(ev.y + (k % 2 ? 40 : -40), 0, LANE);
+      st.proj.push({ id: uid++, kind: "meteor", boom: ev.kind, owner: p.i, x: x - ev.f * 60, y, z: 440 + k * 70, vx: ev.f * 80, vz: -760, life: 3 });
+    }
+    st.events.push({ type: "sfx", s: "fire" }); return false;
+  }
+  if (ev.kind === "cb2_sp") { st.fx.push({ k: "firering", x: ev.x, y: ev.y, z: 0, t: 0 }); st.events.push({ type: "sfx", s: "boom" }); }
   if (ev.kind === "s2_sp") { st.fx.push({ k: "quake", x: ev.x, y: ev.y, z: 0, t: 0 }); st.events.push({ type: "sfx", s: "boom" }); }
   if (ev.kind === "b2_sp") st.fx.push({ k: "slash", x: ev.x + ev.f * 60, y: ev.y, z: 50, t: 0, f: ev.f });
   if (ev.kind === "h2_sp") st.fx.push({ k: "hit", x: ev.x + ev.f * 50, y: ev.y, z: 50, t: 0, big: true });
@@ -331,6 +352,7 @@ export function resolveHit(st, p, ev) {
   let H = HITS[ev.kind];
   if (!H || p.down) return 0;
   let power = p.form ? 1 + 0.05 * (p.lvl - 1) : knightPower(p.lvl);
+  if (ev.amb) { power *= 3; st.fx.push({ k: "hit", x: ev.x + ev.f * 50, y: ev.y, z: 40, t: 0, big: true }); }
   if (!p.form && ev.kind.startsWith("k_")) {              // a spear reaches further, an axe hits harder
     const W = WEAPONS[powerOf(p.color).weapon] || WEAPONS.sword;
     H = { ...H, reach: H.reach + W.reach }; power *= W.dmg;
@@ -543,7 +565,15 @@ function stepProj(st, dt) {
         hitEnemy(st, p, e, HITS.b_wave, { x: b.x - sgn(b.vx) * 20, f: sgn(b.vx) }, knightPower(p.lvl));
         st.fx.push({ k: "splash", x: e.x, y: e.y, z: 20, t: 0 });
       }
-    } else if (b.kind === "fireball") {                  // the Phoenix's fireball: explodes on the first enemy it touches
+    } else if (b.kind === "meteor") {                    // falls from the sky and explodes where it lands
+      b.z += b.vz * dt;
+      if (b.z <= 0) {
+        const p = st.players[b.owner], H = HITS[b.boom || "dr2_meteor"], ev = { x: b.x, y: b.y, z: 0, f: sgn(b.vx) || 1 };
+        if (p) for (const e of st.enemies) if (e.s !== "dead" && e.s !== "down" && Math.hypot(e.x - b.x, (e.y - b.y) * 1.6) < H.radius) hitEnemy(st, p, e, H, ev, 1 + 0.05 * (p.lvl - 1));
+        st.fx.push({ k: "fireboom", x: b.x, y: b.y, z: 0, t: 0 }); st.events.push({ type: "sfx", s: "boom" });
+        b.life = 0;
+      }
+    } else if (b.kind === "fireball" || b.kind === "sfireball") {   // the Phoenix's fireball (and Cerberus's): explodes on the first enemy it touches
       const p = st.players[b.owner];
       if (!p) { b.life = 0; continue; }
       const touch = st.enemies.some(e => e.s !== "dead" && e.s !== "down" && Math.abs(e.x - b.x) < 30 && Math.abs(e.y - b.y) < 28 && e.z < 90);
