@@ -1119,7 +1119,7 @@ function cerberusBody(ctx, { atk, leg, t, act }, o) {    // three heads, flaming
     ctx.save(); ctx.rotate(snap * 0.35 + atk * 0.1); rr(ctx, 6, 4, 15, 5, 2, d, INK, 1.5); poly(ctx, [9, 4, 11, 8, 13, 4], "#fff"); poly(ctx, [15, 4, 17, 8, 19, 4], "#fff"); ctx.restore();
     ell(ctx, 22, -1, 2.4, 2, INK);
     ell(ctx, 5, -3, 3.2, 2.6, eyeCol, INK, 1.2);
-    if (n === 1) wear(ctx, 1, -10, 6, -3, 0.9);              // the hat goes on the middle head
+    wear(ctx, 1, -10, 6, -3, 0.9);                          // a hat on every head!
     ctx.restore();
   }
 }
