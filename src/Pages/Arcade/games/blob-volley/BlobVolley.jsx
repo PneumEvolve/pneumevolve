@@ -1,7 +1,11 @@
 // src/Pages/Arcade/games/blob-volley/BlobVolley.jsx
 //
-// Blob Volleyball — two half-circle blobs, a net, one ball. First to 7.
-// p1 (host) plays on the left, p2 on the right. Solo = you vs the CPU.
+// Blob Volleyball — half-circle blobs, a net, one ball. First to 7.
+// Online: p1 (host) plays on the left, p2 on the right, one blob each.
+// On one screen ("Play solo for now"): singles or doubles, and every blob can be
+// Player 1, Player 2 or the CPU (picked on the "Who's playing?" screen).
+//   Player 1: A D move, W / space jump.   Player 2: arrow keys.
+//   Touch: with two players, Player 1's buttons are bottom-left, Player 2's bottom-right.
 //
 // Netcode: "whoever's side the ball is on, runs the ball"
 //   • Both devices simulate the ball every frame with the same physics.
@@ -22,7 +26,7 @@
 //   vping / vpong { t }                      measures the delay between devices
 //   rematch {}                               guest → host
 //
-// Controls: ← → / A D to move, ↑ / W / space to jump. Touch: on-screen buttons.
+// Controls (one player): ← → / A D to move, ↑ / W / space to jump. Touch: on-screen buttons.
 // No emojis: everything is drawn in code.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -48,6 +52,12 @@ const POINT_PAUSE = 1.4;
 const SUBSTEPS    = 6;          // stops a fast ball tunnelling through blobs or the net
 const LEFT = 0, RIGHT = 1;
 const HOME_X = [200, 600];
+// doubles: where each team's two blobs stand (back, front), and the part of the court each CPU covers
+const DHOME = [[120, 285], [680, 515]];
+const DZONE = [[[0, 205], [205, 400]], [[595, 800], [400, 595]]];
+const DEFAULT_LOCAL = { doubles: false, ctrl: [["p1", "p2"], ["cpu", "cpu"]] };   // singles uses the first of each pair
+const CTRL_NEXT = { p1: "p2", p2: "cpu", cpu: "p1" };
+const CTRL_NAME = { p1: "Player 1", p2: "Player 2", cpu: "CPU" };
 const COLORS = ["#7ee081", "#7ee0ff", "#ffcc4d", "#ff7ac8", "#b48cff", "#ff8a4d"];
 const CPU_AIM_ERROR = 90;       // bigger = easier CPU
 
@@ -55,24 +65,55 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const isTouch = () => typeof window !== "undefined" && "ontouchstart" in window;
 const sideOf = (x) => (x < NET_X ? LEFT : RIGHT);
 
+// [who, action]. With only one person playing, both sets of keys move them.
 const KEYMAP = {
-  ArrowLeft: "left", a: "left", A: "left",
-  ArrowRight: "right", d: "right", D: "right",
-  ArrowUp: "jump", w: "jump", W: "jump", " ": "jump",
+  a: ["p1", "left"], A: ["p1", "left"], d: ["p1", "right"], D: ["p1", "right"], w: ["p1", "jump"], W: ["p1", "jump"], " ": ["p1", "jump"],
+  ArrowLeft: ["p2", "left"], ArrowRight: ["p2", "right"], ArrowUp: ["p2", "jump"],
 };
+const both = (k) => ({ left: k.p1.left || k.p2.left, right: k.p1.right || k.p2.right, jump: k.p1.jump || k.p2.jump });
 
 // ── State helpers ─────────────────────────────────────────────────────────────
-function mkSlime(side) {
-  return { x: HOME_X[side], y: GROUND, vx: 0, vy: 0, color: COLORS[side], seen: false,
-           rx: HOME_X[side], ry: GROUND, rvx: 0, rvy: 0, rAt: 0, squash: 0, blinkAt: 2 + Math.random() * 3 };
+function mkSlime(side, home = HOME_X[side]) {
+  return { side, home, x: home, y: GROUND, vx: 0, vy: 0, color: COLORS[side], seen: false, ctrl: null, zone: null, label: "",
+           rx: home, ry: GROUND, rvx: 0, rvy: 0, rAt: 0, squash: 0, blinkAt: 2 + Math.random() * 3 };
 }
-function serveBall(side) {
-  return { x: HOME_X[side], y: 170, vx: 0, vy: 0, ox: 0, oy: 0, rot: 0, frozen: false, frozeAt: 0 };
+function serveBall(side, doubles = false) {
+  return { x: doubles ? DHOME[side][0] : HOME_X[side], y: 170, vx: 0, vy: 0, ox: 0, oy: 0, rot: 0, frozen: false, frozeAt: 0 };
 }
-function newMatch(server = LEFT) {
+// the blobs for a one-screen match: singles or doubles, each one Player 1, Player 2 or CPU
+function localSlimes(setup, colors) {
+  const out = [], used = new Set([colors.p1, colors.p2]);
+  const spare = COLORS.filter(c => !used.has(c));
+  for (const side of [LEFT, RIGHT]) {
+    const n = setup.doubles ? 2 : 1;
+    for (let k = 0; k < n; k++) {
+      const s = mkSlime(side, setup.doubles ? DHOME[side][k] : HOME_X[side]);
+      s.ctrl = setup.ctrl[side][k] || "cpu";
+      s.zone = setup.doubles ? DZONE[side][k] : null;
+      s.color = s.ctrl === "cpu" ? (spare.shift() || COLORS[side]) : colors[s.ctrl];
+      s.label = s.ctrl === "cpu" ? "cpu" : s.ctrl === "p1" ? "P1" : "P2";
+      s.seen = true;
+      out.push(s);
+    }
+  }
+  return out;
+}
+function validSetup(v) {
+  const ok = (c) => c === "p1" || c === "p2" || c === "cpu";
+  if (!v || !Array.isArray(v.ctrl) || v.ctrl.length !== 2) return DEFAULT_LOCAL;
+  return { doubles: !!v.doubles, ctrl: v.ctrl.map((t, side) => [0, 1].map(k => ok(t?.[k]) ? t[k] : DEFAULT_LOCAL.ctrl[side][k])) };
+}
+// a player can only be one blob: if they're on two (say, after switching to doubles), the extra one becomes a CPU
+function noDuplicates(setup) {
+  const n = setup.doubles ? 2 : 1, seen = new Set();
+  return { ...setup, ctrl: setup.ctrl.map(t => t.map((c, k) => { if (k >= n || c === "cpu") return c; if (seen.has(c)) return "cpu"; seen.add(c); return c; })) };
+}
+const twoHumans = (st) => { const c = new Set(st.slimes.map(s => s.ctrl)); return c.has("p1") && c.has("p2"); };
+function newMatch(server = LEFT, setup = null, colors = null) {
   return {
-    slimes: [mkSlime(LEFT), mkSlime(RIGHT)],
-    ball: serveBall(server),
+    slimes: setup ? localSlimes(setup, colors) : [mkSlime(LEFT), mkSlime(RIGHT)],
+    doubles: !!(setup && setup.doubles), local: !!setup,
+    ball: serveBall(server, !!(setup && setup.doubles)),
     phase: "serve", timer: SERVE_PAUSE, server, rally: 1,
     score: [0, 0], winner: null, flash: null, scoreBump: [0, 0],
     fx: [], trail: [], shake: 0,
@@ -125,9 +166,20 @@ function stepBall(b, h, slimes) {
   if (b.x > W - BR) { b.x = W - BR; b.vx = -Math.abs(b.vx); }
   collideNet(b);
   let hit = null;
-  if (slimes) slimes.forEach((s, side) => { if (s && collideSlime(b, s)) hit = side; });
+  if (slimes) for (const s of slimes) if (s && collideSlime(b, s)) hit = s.side;
   if (b.y + BR >= GROUND) { b.y = GROUND - BR; return { ground: true, hit }; }
   return { ground: false, hit };
+}
+// doubles: teammates bump into each other instead of overlapping
+function separateTeammates(slimes) {
+  for (let i = 0; i < slimes.length; i++) for (let j = i + 1; j < slimes.length; j++) {
+    const a = slimes[i], b = slimes[j];
+    if (a.side !== b.side || Math.abs(a.y - b.y) > SR) continue;
+    const dx = b.x - a.x, gap = SR * 1.7;
+    if (Math.abs(dx) >= gap) continue;
+    const dir = dx >= 0 ? 1 : -1, push = (gap - Math.abs(dx)) / 2;
+    a.x = clampSlimeX(a.side, a.x - dir * push); b.x = clampSlimeX(b.side, b.x + dir * push);
+  }
 }
 // Push a ball forward in time (used to catch up on network delay).
 function extrapolate(b, secs, slimes) {
@@ -147,15 +199,17 @@ function predictLandingX(b) {
   }
   return p.x;
 }
+// In doubles a CPU covers its own part of the court (s.zone) and leaves the rest to its teammate.
 function cpuThink(s, b, side, phase) {
   const mine = side === RIGHT ? b.x > NET_X - 10 : b.x < NET_X + 10;
   const coming = side === RIGHT ? b.vx > 0 : b.vx < 0;
   const incoming = phase === "play" && (mine || coming);
   if (incoming && !s.cpuTracking) s.cpuErr = (Math.random() - 0.5) * CPU_AIM_ERROR;
   s.cpuTracking = incoming;
-  let target = HOME_X[side];
-  if (incoming) target = predictLandingX(b) + (side === RIGHT ? 16 : -16) + (s.cpuErr || 0);
-  if (phase === "serve" && mine) target = b.x + (side === RIGHT ? 10 : -10);
+  const inZone = (x) => !s.zone || (x > s.zone[0] - 30 && x < s.zone[1] + 30);
+  let target = s.home ?? HOME_X[side];
+  if (incoming) { const land = predictLandingX(b); if (inZone(land)) target = land + (side === RIGHT ? 16 : -16) + (s.cpuErr || 0); }
+  if (phase === "serve" && mine && inZone(b.x)) target = b.x + (side === RIGHT ? 10 : -10);
   const dx = target - s.x;
   s.vx = Math.abs(dx) < 6 ? 0 : Math.sign(dx) * SLIME_SPEED * 0.82;
   if (phase === "play" && mine && s.y >= GROUND && Math.abs(b.x - s.x) < 70 &&
@@ -169,17 +223,20 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
   const authority = !!isHost;   // RoomGate passes isHost || solo — the host keeps score
 
   const { data: save, update, syncState } = useArcadeSave("blob-volley", {
-    color: COLORS[mySide], vsFriend: { wins: 0, played: 0 }, vsCpu: { wins: 0, played: 0 },
+    color: COLORS[mySide], color2: COLORS[1], vsFriend: { wins: 0, played: 0 }, vsCpu: { wins: 0, played: 0 },
+    local: DEFAULT_LOCAL, p1vp2: { p1: 0, p2: 0 },
   });
+  const setup = validSetup(save.local);
+  const colors = { p1: save.color, p2: save.color2 && save.color2 !== save.color ? save.color2 : COLORS.find(c => c !== save.color) };
 
   const canvasRef = useRef(null);
-  const keysRef   = useRef({});
+  const keysRef   = useRef({ p1: {}, p2: {} });
   const stateRef  = useRef(null);
-  if (!stateRef.current) stateRef.current = newMatch();
+  if (!stateRef.current) stateRef.current = solo ? newMatch(LEFT, setup, colors) : newMatch();
   const netRef = useRef({ lat: 0.06, lastQ: 0, sendQ: 0, myHitAt: -1, forceSend: false, landSent: 0 });
 
   const live = useRef({});
-  live.current = { net, mySide, otherSide, authority, solo, color: save.color };
+  live.current = { net, mySide, otherSide, authority, solo, color: save.color, setup, colors };
 
   const [phase,    setPhase]    = useState("serve");
   const [score,    setScore]    = useState([0, 0]);
@@ -188,13 +245,25 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
   const [portrait, setPortrait] = useState(false);
   const [muted,    setMutedUi]  = useState(isMuted());
   const [pingMs,   setPingMs]   = useState(null);
+  const [showSetup, setShowSetup] = useState(!!solo);      // "Who's playing?" (one-screen games)
+  const showSetupRef = useRef(showSetup); showSetupRef.current = showSetup;
 
   // Fresh match whenever solo ↔ co-op flips (sides change).
   const recordedRef = useRef(false);
   const prevSolo = useRef(solo);
   useEffect(() => {
-    if (prevSolo.current !== solo) { stateRef.current = newMatch(); recordedRef.current = false; prevSolo.current = solo; }
+    if (prevSolo.current !== solo) {
+      stateRef.current = solo ? newMatch(LEFT, live.current.setup, live.current.colors) : newMatch();
+      recordedRef.current = false; prevSolo.current = solo; setShowSetup(!!solo);
+    }
   }, [solo]);
+  // start a one-screen match with the players picked on the setup screen
+  const startLocal = useCallback((next) => {
+    const st = newMatch(LEFT, next, live.current.colors);
+    st.rally = stateRef.current.rally + 1;
+    stateRef.current = st; recordedRef.current = false; netRef.current.forceGame = true;
+    setShowSetup(false);
+  }, []);
 
   // ── Scoring (host) ─────────────────────────────────────────────────────────
   const scorePoint = useCallback((scorer) => {
@@ -267,7 +336,7 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
     if (L.authority) {
       const st = stateRef.current;
       const rally = st.rally + 1;
-      stateRef.current = newMatch(st.winner === LEFT ? RIGHT : LEFT);   // loser serves
+      stateRef.current = L.solo ? newMatch(st.winner === LEFT ? RIGHT : LEFT, L.setup, L.colors) : newMatch(st.winner === LEFT ? RIGHT : LEFT);   // loser serves
       stateRef.current.rally = rally;
       recordedRef.current = false;
       netRef.current.forceGame = true;
@@ -281,10 +350,10 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
       unlockSfx();
       if (e.key === "Escape") { setMenuOpen(o => !o); return; }
       const k = KEYMAP[e.key];
-      if (k) { e.preventDefault(); keysRef.current[k] = true; }
+      if (k) { e.preventDefault(); keysRef.current[k[0]][k[1]] = true; }
     };
-    const up = (e) => { const k = KEYMAP[e.key]; if (k) delete keysRef.current[k]; };
-    const blur = () => { keysRef.current = {}; };
+    const up = (e) => { const k = KEYMAP[e.key]; if (k) delete keysRef.current[k[0]][k[1]]; };
+    const blur = () => { keysRef.current = { p1: {}, p2: {} }; };
     const tap = () => unlockSfx();
     window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", blur);
     window.addEventListener("pointerdown", tap);
@@ -329,15 +398,34 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
       last = now;
       const L = live.current, N = netRef.current, st = stateRef.current;
       const me = st.slimes[L.mySide], other = st.slimes[L.otherSide];
-      const k = keysRef.current;
+      const kr = keysRef.current;
       const over = st.phase === "over";
 
+      if (L.solo && st.local) {
+        // ── one screen: every blob is Player 1, Player 2 or the CPU
+        const humans = new Set(st.slimes.map(s => s.ctrl));
+        const solo1 = !(humans.has("p1") && humans.has("p2"));     // only one person playing: any keys move them
+        for (const s of st.slimes) {
+          if (over || showSetupRef.current) s.vx = 0;
+          else if (s.ctrl === "cpu") cpuThink(s, st.ball, s.side, st.phase);
+          else {
+            const k = solo1 ? both(kr) : kr[s.ctrl];
+            s.vx = ((k.right ? 1 : 0) - (k.left ? 1 : 0)) * SLIME_SPEED;
+            if (k.jump && s.y >= GROUND) s.vy = -JUMP_V;
+          }
+          if (s.ctrl !== "cpu") s.color = L.colors[s.ctrl];
+          stepSlime(s, s.side, dt);
+        }
+        separateTeammates(st.slimes);
+      } else {
       // ── my blob: instant
+      const k = both(kr);
       const dir = (k.right ? 1 : 0) - (k.left ? 1 : 0);
       me.vx = over ? 0 : dir * SLIME_SPEED;
       if (!over && k.jump && me.y >= GROUND) me.vy = -JUMP_V;
       stepSlime(me, L.mySide, dt);
-      me.color = L.color; me.seen = true;
+      me.color = L.color; me.seen = true; me.label = "you";
+      other.label = L.solo ? "cpu" : "partner";
 
       // ── other blob: CPU, or where the partner is NOW (their last report pushed forward by the delay)
       if (L.solo) {
@@ -357,14 +445,15 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
         other.squash = Math.max(0, other.squash - dt * 5);
         other.vx = other.rvx; other.vy = other.rvy;
       }
+      }
       for (const s of st.slimes) { s.blinkAt -= dt; if (s.blinkAt < -0.12) s.blinkAt = 2 + Math.random() * 4; }
 
       // ── phases (host / solo)
       if (L.authority) {
-        if (st.phase === "serve") { st.timer -= dt; if (st.timer <= 0) { st.phase = "play"; N.forceGame = true; sfx.beep(true); } }
+        if (st.phase === "serve") { if (!showSetupRef.current) st.timer -= dt; if (st.timer <= 0) { st.phase = "play"; N.forceGame = true; sfx.beep(true); } }
         else if (st.phase === "point") {
           st.timer -= dt;
-          if (st.timer <= 0) { st.rally += 1; st.ball = serveBall(st.server); st.phase = "serve"; st.timer = SERVE_PAUSE; st.trail = []; N.lastQ = 0; N.forceGame = true; }
+          if (st.timer <= 0) { st.rally += 1; st.ball = serveBall(st.server, st.doubles); st.phase = "serve"; st.timer = SERVE_PAUSE; st.trail = []; N.lastQ = 0; N.forceGame = true; }
         }
       }
 
@@ -397,7 +486,7 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
       }
       // host safety net: it landed on the guest's side on my screen but the guest never said so
       if (L.authority && !L.solo && st.phase === "play" && b.frozen && now - b.frozeAt > 1500) scorePoint(1 - sideOf(b.x));
-      if (st.phase === "serve") { const s = serveBall(st.server); b.x = s.x; b.y = s.y; b.vx = 0; b.vy = 0; b.frozen = false; }
+      if (st.phase === "serve") { const s = serveBall(st.server, st.doubles); b.x = s.x; b.y = s.y; b.vx = 0; b.vy = 0; b.frozen = false; }
 
       // ── effects
       const fade = Math.exp(-dt * 14);
@@ -445,6 +534,20 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
     if (phase !== "over") { recordedRef.current = false; return; }
     if (recordedRef.current || winner == null) return;
     recordedRef.current = true;
+    const st = stateRef.current;
+    if (solo && st.local) {
+      // one screen: Player 1 vs Player 2 goes on the head-to-head; you vs CPUs goes on "vs CPU"
+      const sideOf2 = (c) => { const s = st.slimes.find(q => q.ctrl === c); return s ? s.side : null; };
+      const s1 = sideOf2("p1"), s2 = sideOf2("p2");
+      const cpuOnly = (side) => st.slimes.filter(q => q.side === side).every(q => q.ctrl === "cpu");
+      if (s1 != null && s2 != null && s1 !== s2) {
+        update(prev => { const r = prev.p1vp2 || { p1: 0, p2: 0 }; return { p1vp2: { p1: r.p1 + (winner === s1 ? 1 : 0), p2: r.p2 + (winner === s2 ? 1 : 0) } }; });
+      } else if (s1 != null || s2 != null) {
+        const mine = s1 ?? s2;
+        if (cpuOnly(1 - mine)) update(prev => { const cur = prev.vsCpu || { wins: 0, played: 0 }; return { vsCpu: { wins: cur.wins + (winner === mine ? 1 : 0), played: cur.played + 1 } }; });
+      }
+      return;
+    }
     const key = solo ? "vsCpu" : "vsFriend";
     const won = winner === mySide;
     update(prev => {
@@ -456,6 +559,16 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
   // ── UI ─────────────────────────────────────────────────────────────────────
   const otherName = solo ? "CPU" : "Partner";
   const iWon = winner === mySide;
+  const localSt = solo && stateRef.current.local ? stateRef.current : null;
+  // one screen: "Player 1 wins!", "Player 1 & CPU win!", "CPUs win!"
+  const teamName = (side) => {
+    if (!localSt) return "";
+    const names = localSt.slimes.filter(q => q.side === side).map(q => CTRL_NAME[q.ctrl]);
+    if (names.length === 2 && names[0] === "CPU" && names[1] === "CPU") return "The CPUs";
+    return names.join(" & ");
+  };
+  const winTitle = localSt && winner != null ? `${teamName(winner)} win${teamName(winner).includes("&") || teamName(winner) === "The CPUs" ? "" : "s"}!` : (iWon ? "You win!" : `${otherName} wins!`);
+  const pvp = save.p1vp2 || { p1: 0, p2: 0 };
   const saveLabel = { idle: "", saving: "saving…", saved: "", offline: "offline, will retry" }[syncState];
   const vf = save.vsFriend || { wins: 0, played: 0 };
   const vc = save.vsCpu || { wins: 0, played: 0 };
@@ -480,39 +593,47 @@ export default function BlobVolley({ net, role, isHost, solo, onLeave }) {
       )}
       {!isTouch() && (
         <div style={{ position: "absolute", bottom: 8, left: 0, right: 0, textAlign: "center", zIndex: 5, pointerEvents: "none", color: "rgba(80,50,20,0.6)", fontSize: 13, fontWeight: 700, fontFamily: "system-ui, sans-serif" }}>
-          ← → move · ↑ / space jump · first to {WIN_SCORE} · esc for menu
+          {localSt && twoHumans(localSt)
+            ? <>Player 1: A D move, W jump · Player 2: ← → move, ↑ jump · first to {WIN_SCORE} · esc for menu</>
+            : <>← → move · ↑ / space jump · first to {WIN_SCORE} · esc for menu</>}
         </div>
       )}
 
-      <TouchPad keysRef={keysRef} />
+      {localSt && twoHumans(localSt)
+        ? <><TouchPad keysRef={keysRef} who="p1" corner="left" color={colors.p1} label="P1" /><TouchPad keysRef={keysRef} who="p2" corner="right" color={colors.p2} label="P2" /></>
+        : <TouchPad keysRef={keysRef} who="p1" />}
 
-      {phase === "over" && !menuOpen && (
+      {phase === "over" && !menuOpen && !showSetup && (
         <Overlay>
           <Trophy won={iWon} />
-          <div style={{ fontWeight: 800, fontSize: 26 }}>{iWon ? "You win!" : `${otherName} wins!`}</div>
-          <div style={{ color: C.dim, fontSize: 18, fontFamily: "monospace" }}>{score[mySide]} – {score[otherSide]}</div>
+          <div style={{ fontWeight: 800, fontSize: 26 }}>{winTitle}</div>
+          <div style={{ color: C.dim, fontSize: 18, fontFamily: "monospace" }}>{localSt ? `${score[winner]} – ${score[1 - winner]}` : `${score[mySide]} – ${score[otherSide]}`}</div>
           <button onClick={restart} style={menuBtn(true)}>Play again</button>
+          {solo && <button onClick={() => setShowSetup(true)} style={menuBtn(false)}>Change players</button>}
           {!authority && <div style={{ color: C.faint, fontSize: 12, textAlign: "center" }}>starts a new match for both of you</div>}
           <button onClick={onLeave} style={menuBtn(false)}>Back to room list</button>
         </Overlay>
       )}
 
+      {showSetup && solo && !menuOpen && (
+        <SetupPanel setup={setup} colors={colors} onChange={(next) => update({ local: next })} onStart={(next) => startLocal(next)} />
+      )}
+
       {menuOpen && (
         <Overlay onClose={() => setMenuOpen(false)}>
-          <div style={{ fontWeight: 800, fontSize: 18 }}>Your blob</div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
-            {COLORS.map(col => (
-              <button key={col} aria-label={`colour ${col}`} onClick={() => update({ color: col })} style={{
-                width: 40, height: 40, borderRadius: "50%", background: col, cursor: "pointer",
-                border: save.color === col ? "3px solid #fff" : "3px solid transparent",
-              }} />
-            ))}
-          </div>
+          <div style={{ fontWeight: 800, fontSize: 18 }}>{solo ? "Player 1's blob" : "Your blob"}</div>
+          <ColorRow value={save.color} onPick={(col) => update({ color: col })} />
+          {solo && <>
+            <div style={{ fontWeight: 800, fontSize: 18 }}>Player 2's blob</div>
+            <ColorRow value={colors.p2} taken={save.color} onPick={(col) => update({ color2: col })} />
+          </>}
           <div style={{ color: C.dim, fontSize: 14, lineHeight: 1.7 }}>
-            vs friend: <b style={{ color: C.text }}>{vf.wins}</b> wins of {vf.played}<br />
-            vs CPU: <b style={{ color: C.text }}>{vc.wins}</b> wins of {vc.played}
+            vs friend online: <b style={{ color: C.text }}>{vf.wins}</b> wins of {vf.played}<br />
+            vs CPU: <b style={{ color: C.text }}>{vc.wins}</b> wins of {vc.played}<br />
+            Player 1 vs Player 2: <b style={{ color: C.text }}>{pvp.p1}</b> – <b style={{ color: C.text }}>{pvp.p2}</b>
           </div>
           <button onClick={() => setMenuOpen(false)} style={menuBtn(true)}>Back to the game</button>
+          {solo && <button onClick={() => { setMenuOpen(false); setShowSetup(true); }} style={menuBtn(false)}>Change players</button>}
           <button onClick={onLeave} style={menuBtn(false)}>Back to room list</button>
         </Overlay>
       )}
@@ -574,7 +695,7 @@ function draw(ctx, canvas, st, L, t) {
     ctx.translate(x, 122); ctx.scale(1 + bump * 0.4, 1 + bump * 0.4);
     ctx.font = "900 56px system-ui, sans-serif";
     ctx.fillStyle = "rgba(120,50,20,0.25)"; ctx.fillText(String(st.score[side]), 3, 4);
-    ctx.fillStyle = st.flash && st.flash.side === side ? "#ffffff" : st.slimes[side].color;
+    ctx.fillStyle = st.flash && st.flash.side === side ? "#ffffff" : (st.slimes.find(q => q.side === side) || st.slimes[side]).color;
     ctx.fillText(String(st.score[side]), 0, 0);
     ctx.restore();
   }
@@ -607,15 +728,14 @@ function draw(ctx, canvas, st, L, t) {
   ctx.beginPath(); ctx.ellipse(bx, GROUND + 4, BR * (1.4 - bh * 0.7), 4, 0, 0, Math.PI * 2); ctx.fill();
 
   // blobs
-  for (const side of [LEFT, RIGHT]) {
-    const s = st.slimes[side];
-    const isMe = side === L.mySide;
+  for (const s of st.slimes) {
+    const isMe = !st.local && s.side === L.mySide;
     ctx.globalAlpha = !s.seen && !isMe ? 0.3 : 1;
-    drawSlime(ctx, s, side, bx, by);
+    drawSlime(ctx, s, s.side, bx, by);
     ctx.globalAlpha = 1;
     ctx.font = "800 12px system-ui, sans-serif";
-    ctx.fillStyle = "rgba(110,60,20,0.65)";
-    ctx.fillText(isMe ? "you" : (L.solo ? "cpu" : "partner"), s.x, GROUND + 28);
+    ctx.fillStyle = s.ctrl && s.ctrl !== "cpu" ? shade(s.color, -90) : "rgba(110,60,20,0.65)";
+    ctx.fillText(s.label || (isMe ? "you" : (L.solo ? "cpu" : "partner")), s.x, GROUND + 28);
   }
 
   // ball trail
@@ -729,13 +849,15 @@ function Trophy({ won }) {
   );
 }
 
-function TouchPad({ keysRef }) {
+// who: which player's keys these press. corner: with two players on one tablet, each
+// gets a small set of buttons in their own bottom corner (Player 1 left, Player 2 right).
+function TouchPad({ keysRef, who = "p1", corner = null, color = null, label = "" }) {
   const [held, setHeld] = useState({});
   if (!isTouch()) return null;
   const bind = (key) => {
-    const release = () => { delete keysRef.current[key]; setHeld(h => ({ ...h, [key]: false })); };
+    const release = () => { delete keysRef.current[who][key]; setHeld(h => ({ ...h, [key]: false })); };
     return {
-      onPointerDown: (e) => { e.preventDefault(); unlockSfx(); e.currentTarget.setPointerCapture?.(e.pointerId); keysRef.current[key] = true; setHeld(h => ({ ...h, [key]: true })); },
+      onPointerDown: (e) => { e.preventDefault(); unlockSfx(); e.currentTarget.setPointerCapture?.(e.pointerId); keysRef.current[who][key] = true; setHeld(h => ({ ...h, [key]: true })); },
       onPointerUp: release, onPointerCancel: release, onLostPointerCapture: release,
       onContextMenu: (e) => e.preventDefault(),
     };
@@ -751,6 +873,23 @@ function TouchPad({ keysRef }) {
   const tri = (dir) => (
     <span style={{ width: 0, height: 0, borderTop: "13px solid transparent", borderBottom: "13px solid transparent", [dir === "left" ? "borderRight" : "borderLeft"]: "20px solid #fff" }} />
   );
+  if (corner) {
+    const tint = hexTint(color || "#ffffff");
+    const jump = <div {...bind("jump")} style={{ ...pad(72, "jump", tint), fontSize: 13 }}>JUMP</div>;
+    const arrows = <>
+      <div {...bind("left")} style={pad(62, "left", tint)}>{tri("left")}</div>
+      <div {...bind("right")} style={pad(62, "right", tint)}>{tri("right")}</div>
+    </>;
+    return (
+      <div style={{
+        position: "absolute", bottom: 0, [corner]: 0, zIndex: 20, display: "flex", alignItems: "flex-end", gap: 10,
+        padding: `0 12px calc(14px + env(safe-area-inset-bottom, 0px))`, pointerEvents: "auto",
+      }}>
+        <div style={{ position: "absolute", top: -20, [corner]: 16, fontWeight: 900, fontSize: 13, color: color || "#fff", fontFamily: "system-ui, sans-serif", textShadow: "0 1px 2px rgba(0,0,0,0.6)" }}>{label}</div>
+        {corner === "left" ? <>{arrows}{jump}</> : <>{jump}{arrows}</>}
+      </div>
+    );
+  }
   return (
     <div style={{
       position: "absolute", left: 0, right: 0, bottom: 0, zIndex: 20, pointerEvents: "none",
@@ -765,6 +904,79 @@ function TouchPad({ keysRef }) {
         <div {...bind("jump")} style={{ ...pad(92, "jump", "230,90,60"), fontSize: 16 }}>JUMP</div>
       </div>
     </div>
+  );
+}
+
+function hexTint(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+}
+
+function ColorRow({ value, taken, onPick }) {
+  return (
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" }}>
+      {COLORS.map(col => (
+        <button key={col} aria-label={`colour ${col}`} disabled={col === taken} onClick={() => onPick(col)} style={{
+          width: 40, height: 40, borderRadius: "50%", background: col, cursor: col === taken ? "default" : "pointer", opacity: col === taken ? 0.25 : 1,
+          border: value === col ? "3px solid #fff" : "3px solid transparent",
+        }} />
+      ))}
+    </div>
+  );
+}
+
+// "Who's playing?": singles or doubles, and tap each blob to make it Player 1, Player 2 or CPU
+function SetupPanel({ setup, colors, onChange, onStart }) {
+  const n = setup.doubles ? 2 : 1;
+  const set = (patch) => onChange({ ...setup, ...patch });
+  const cycle = (side, k) => {
+    const ctrl = setup.ctrl.map(t => [...t]);
+    const elsewhere = ctrl.flatMap((t, sd) => t.slice(0, n).filter((c, kk) => !(sd === side && kk === k)));
+    let next = CTRL_NEXT[ctrl[side][k]] || "cpu";
+    while (next !== "cpu" && elsewhere.includes(next)) next = CTRL_NEXT[next];   // each player only plays one blob
+    ctrl[side][k] = next;
+    set({ ctrl });
+  };
+  const used = setup.ctrl.flatMap((t, side) => t.slice(0, n));
+  const humans = new Set(used.filter(c => c !== "cpu"));
+  const seg = (on) => ({ flex: 1, padding: "10px", borderRadius: 10, fontWeight: 800, fontSize: 15, cursor: "pointer", fontFamily: "inherit",
+    background: on ? C.accent : "transparent", color: on ? "#1a1300" : C.dim, border: on ? "none" : `1px solid ${C.border}` });
+  const slot = (side, k) => {
+    const c = setup.ctrl[side][k];
+    const col = c === "cpu" ? "#9a90b0" : colors[c];
+    return (
+      <button key={k} data-slot={`${side}-${k}`} onClick={() => cycle(side, k)} style={{
+        display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, cursor: "pointer", fontFamily: "inherit",
+        background: "rgba(255,255,255,0.06)", border: `2px solid ${c === "cpu" ? C.border : col}`, color: C.text, fontWeight: 800, fontSize: 15,
+      }}>
+        <span style={{ width: 28, height: 15, borderRadius: "15px 15px 0 0", background: col, flexShrink: 0 }} />
+        {CTRL_NAME[c]}
+      </button>
+    );
+  };
+  return (
+    <Overlay>
+      <div style={{ fontWeight: 900, fontSize: 22 }}>Who's playing?</div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button data-mode="singles" onClick={() => set({ doubles: false })} style={seg(!setup.doubles)}>Singles</button>
+        <button data-mode="doubles" onClick={() => set({ doubles: true })} style={seg(setup.doubles)}>Doubles</button>
+      </div>
+      <div style={{ display: "flex", gap: 10, textAlign: "left" }}>
+        {[LEFT, RIGHT].map(side => (
+          <div key={side} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ fontSize: 12, color: C.dim, fontWeight: 800 }}>{side === LEFT ? "Left team" : "Right team"}</div>
+            {Array.from({ length: n }, (_, k) => slot(side, k))}
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
+        Tap a blob to change who plays it.<br />
+        {humans.has("p1") && humans.has("p2")
+          ? (isTouch() ? "Player 1 uses the buttons bottom-left, Player 2 bottom-right." : "Player 1: A D to move, W to jump. Player 2: arrow keys.")
+          : "Arrow keys or A D W to play."}
+      </div>
+      <button data-startmatch onClick={() => onStart(noDuplicates(setup))} style={menuBtn(true)}>Start match</button>
+    </Overlay>
   );
 }
 

@@ -52,7 +52,7 @@ export const GAMES = [
     id: "blob-volley",
     name: "Blob Volleyball",
     icon: "🏐",
-    blurb: "Keep it off your side of the net. First to 7. Solo plays the CPU.",
+    blurb: "Keep it off your side of the net. First to 7. Online 1v1, or on one screen: 2 players, doubles, or vs the CPU.",
     status: "ready",
     allowSolo: true,
     component: lazyGame(() => import("./blob-volley/BlobVolley")),
