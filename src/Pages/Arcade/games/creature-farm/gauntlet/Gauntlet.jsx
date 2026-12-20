@@ -43,6 +43,14 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
     },
   });
   const { st: room, mySlot, act } = m;
+  // host: is my partner actually in the Gauntlet right now (not just online, maybe back on the farm)?
+  const partnerIn = host ? m.partnerIn : partnerHere;
+  partnerRef.current = partnerIn;
+  const wasIn = useRef(partnerIn);
+  useEffect(() => {                                     // they just left: a Ready that was waiting for them goes ahead
+    if (host && wasIn.current && !partnerIn) act({ k: "checkready" });
+    wasIn.current = partnerIn;
+  }, [host, partnerIn, act]);
   const [, setTick] = useState(0);
   const redraw = useCallback(() => setTick(n => (n + 1) % 1e9), []);
   const [sel, setSel] = useState(null);                 // selected creature id
@@ -121,7 +129,7 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
   useEffect(() => { window.addEventListener("resize", redraw); return () => window.removeEventListener("resize", redraw); }, [redraw]);
 
   // ── selection state for the board ───────────────────────────────────────────
-  const mineToMove = (u) => !!u && canControl(room, mySlot, u.id, partnerHere || !host);
+  const mineToMove = (u) => !!u && canControl(room, mySlot, u.id, partnerIn || !host);
   const selU = st && sel ? st.units.find(u => u.id === sel && u.hp > 0) : null;
   const curMi = selU && (selU.moves || []).length > 1 ? Math.min(mi, selU.moves.length - 1) : 0;
   const myTurn = st && st.phase === "player";
@@ -307,6 +315,7 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
   const busy = st.phase === "goop";
   const meReady = room.players[mySlot]?.ready, otherReady = room.players[1 - mySlot]?.ready;
   const coop = !!room.players[1];
+  const together = coop && (partnerIn || !host);          // (host) waiting for my partner's Ready only if they're actually here
   return (
     <Shell title={`The Gauntlet · ${run.fight + 1}/3 ${F.name}`} onLeave={leave} bg="#16141f"
       right={<span style={{ fontWeight: 900, color: st.turn === st.turns ? "#ff9a8a" : C.text }}>Turn {Math.min(st.turn, st.turns)}/{st.turns}</span>}>
@@ -337,9 +346,10 @@ export default function Gauntlet({ net, host = true, world, W, myId, partnerId, 
             <button data-undo disabled={busy} onClick={undo} style={btn(false, { opacity: busy ? 0.4 : 1 })}>Undo (Z)</button>
           </div>
           <button data-end disabled={busy || !myTurn} onClick={ready} style={bigBtn(!busy && myTurn)}>
-            {!coop ? "End turn" : meReady ? `Ready! Waiting for ${pName}…` : `Ready${otherReady ? ` (${pName} is ready)` : ""}`}
+            {!together ? "End turn" : meReady ? `Ready! Waiting for ${pName}…` : `Ready${otherReady ? ` (${pName} is ready)` : ""}`}
           </button>
-          {coop && <div style={{ fontSize: 11, color: C.dim }}>The goop go when you're both ready. Undo takes back the last move, whoever made it.</div>}
+          {together && <div style={{ fontSize: 11, color: C.dim }}>The goop go when you're both ready. Undo takes back the last move, whoever made it.</div>}
+          {coop && host && !partnerIn && <div data-partnerout style={{ fontSize: 12, color: "#ffd65a", lineHeight: 1.4 }}>{pName} isn't in the Gauntlet right now. You can move their creatures too, and End turn won't wait for them. They can join back from the signpost.</div>}
         </div>
       </div>
     </Shell>

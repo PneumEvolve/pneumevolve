@@ -222,17 +222,31 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
     if (!p.seen || performance.now() - p.at > 3000) { p.x = m.x; p.y = m.y; }
     p.tx = m.x; p.ty = m.y; p.face = m.f || 1; p.moving = !!m.m; p.seen = true; p.at = performance.now();
   });
+  // A dropped connection is often just a blip (Wi-Fi, a tablet screen dimming), so if I'm on my
+  // partner's run I wait a while for them to come back before leaving it.
+  const dropTimer = useRef(null);
   useArcadeEvent(net, "partner_disconnected", () => {
     partnerRef.current.seen = false;
     setPartnerRun(null);
-    if (live.current.myRun && !live.current.myRun.host) { setMyRun(null); toast("Your partner left the run"); }
+    if (live.current.myRun && !live.current.myRun.host && !dropTimer.current) {
+      toast(`${cap(live.current.nameOf(live.current.partnerId))}'s connection dropped. Waiting for them to come back…`);
+      dropTimer.current = setTimeout(() => {
+        dropTimer.current = null;
+        if (live.current.myRun && !live.current.myRun.host && !live.current.net.partnerOnline) { setMyRun(null); toast("Your partner left the run"); }
+      }, 25000);
+    }
   });
+  useArcadeEvent(net, "partner_connected", () => {
+    if (dropTimer.current) { clearTimeout(dropTimer.current); dropTimer.current = null; toast(`${cap(live.current.nameOf(live.current.partnerId))} is back!`); }
+  });
+  useEffect(() => () => clearTimeout(dropTimer.current), []);
 
   // ── Runs (signpost) ────────────────────────────────────────────────────────
   useArcadeEvent(net, "run_go", (m) => {
     if (live.current.myRun) return;
+    const same = live.current.partnerRun?.kind === m.kind;
     setPartnerRun({ kind: m.kind, level: m.level || "easy" });
-    toast(`${cap(live.current.nameOf(live.current.partnerId))} headed out on a run`);
+    if (!same) toast(`${cap(live.current.nameOf(live.current.partnerId))} headed out on a run`);   // (it's re-sent every few seconds: only say so once)
   });
   useArcadeEvent(net, "run_end", () => {
     setPartnerRun(null);
@@ -242,6 +256,13 @@ export default function CreatureFarm({ net, room, role, solo, onLeave }) {
   const announceRun = useCallback(() => { const r = live.current.myRun; if (r?.host) live.current.net.send("run_go", { kind: r.kind, level: r.level }); }, []);
   useArcadeEvent(net, "hello", announceRun);
   useArcadeEvent(net, "partner_connected", announceRun);
+  // ...and keep reminding them while I'm out, so if their screen ever drops back to the farm
+  // there's always a "Join" button to get back in.
+  useEffect(() => {
+    if (!myRun?.host) return;
+    const id = setInterval(() => { if (live.current.net.partnerOnline) announceRun(); }, 5000);
+    return () => clearInterval(id);
+  }, [myRun, announceRun]);
 
   // ── Level up! A creature's Fight went up from a run or a Sparring Yard fight ─
   const fightSeen = useRef(null), runEndAt = useRef(0);

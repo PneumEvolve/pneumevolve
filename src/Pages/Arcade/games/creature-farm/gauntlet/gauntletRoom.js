@@ -1,7 +1,9 @@
 // The Gauntlet "room": lobby → run → end, shared between two players (or one).
 // The host keeps the real state and applies everyone's actions (roomAct); the partner just sends
 // actions and draws the snapshots. Each player controls their own creatures; the turn ends when
-// everyone still in the game has pressed Ready. (If the partner leaves, the host can move theirs.)
+// everyone still in the game has pressed Ready. If the partner isn't in the game (they left, or
+// their screen went back to the farm), the host can move theirs and doesn't wait for them; they
+// can join back from the signpost and carry on.
 import { canManage } from "../ranch";
 import {
   newRun, memberFromCreature, moveTo, attack, endTurn, goopStep, finishFight, takeReward, nextFight, clone,
@@ -15,7 +17,7 @@ export function makeRoom(seed = Math.floor(Math.random() * 1e9)) {
   return { v: 1, phase: "lobby", seed, players: [blankPlayer(), null], run: null, goopT: 0, quit: false };
 }
 export const pickLimit = (st) => (st.players[1] ? PICKS_COOP : PICKS_SOLO);
-// Who controls a creature in the run: its owner's slot; anyone if the partner has gone.
+// Who controls a creature in the run: its owner's slot; the host too if the partner isn't in the game.
 export function canControl(st, slot, memberId, partnerHere = true) {
   const m = st.run?.team.find(x => x.id === memberId);
   if (!m) return false;
@@ -83,9 +85,12 @@ export function roomAct(st, slot, i, ctx) {
       for (const p of st.players) if (p) p.ready = false;
       return true;
     }
-    if (i.k === "ready") {
+    if (i.k === "ready" || i.k === "checkready") {
+      // (checkready: the host's game asks again when the partner leaves, so a Ready that was
+      //  waiting for them goes ahead without them)
       if (fs.phase !== "player") return false;
-      P.ready = !P.ready;
+      if (i.k === "ready") P.ready = !P.ready;
+      else if (slot !== 0 || !st.players[0]?.ready) return false;
       const waiting = st.players.filter((p, s) => p && (s === 0 || ctx.partnerHere));
       if (waiting.every(p => p.ready)) {
         ctx.undo.length = 0;

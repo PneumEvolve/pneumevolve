@@ -11,6 +11,9 @@
 //   m.me      my player record
 //   m.update(patch)   change my player record
 //   m.act(i)          ask the host to do something (start, pick, …)
+//   m.partnerIn       (host) is the partner actually in this game right now? Being online isn't
+//                     enough: their screen might be back on the farm. The partner's game says
+//                     "I'm here" every 2 seconds; no word for 6 seconds means they're not.
 //
 // make() → { phase, players: [p0, null], … }. onAct(st, slot, i) → true if it changed anything.
 // onTick(st, dt) runs on the host every frame → true if the phase changed (sends right away).
@@ -29,6 +32,7 @@ export function useMini({ net, host, prefix, make, onAct, onTick, onEnd, partner
   live.current = { net, host, onAct, onTick, onEnd, partnerHere };
 
   if (host && !stRef.current) stRef.current = make();
+  const lastHere = useRef(0);                   // host: when the partner's game last said "I'm here"
 
   const send = useCallback((volatile) => {
     const L = live.current;
@@ -41,8 +45,20 @@ export function useMini({ net, host, prefix, make, onAct, onTick, onEnd, partner
     send(false); rerender();
   }, [send, rerender]);
 
+  // host: is the partner's game open? (they say so every 2 seconds, and say bye when they leave)
+  useArcadeEvent(net, `${prefix}_here`, () => { lastHere.current = performance.now(); });
+  useArcadeEvent(net, `${prefix}_bye`, () => { lastHere.current = 0; });
+  // guest: "I'm here"
+  useEffect(() => {
+    if (host) return;
+    const here = () => net.send(`${prefix}_here`, {}, { volatile: true });
+    here();
+    const id = setInterval(here, 2000);
+    return () => { clearInterval(id); net.send(`${prefix}_bye`, {}); };
+  }, [host, net, prefix]);
   // host: partner's own record and requests
   useArcadeEvent(net, `${prefix}_me`, (m) => {
+    lastHere.current = performance.now();
     const st = stRef.current;
     if (!live.current.host || !st || !st.players[1]) return;
     st.players[1] = { ...st.players[1], ...m.p };
@@ -50,6 +66,7 @@ export function useMini({ net, host, prefix, make, onAct, onTick, onEnd, partner
   useArcadeEvent(net, `${prefix}_act`, (m) => {
     const st = stRef.current;
     if (!live.current.host || !st) return;
+    lastHere.current = performance.now();
     if (m.i?.k === "join") {
       if (!st.players[1] && st.phase === "lobby") { const r = live.current.onAct(st, 1, m.i); if (r) changed(); }
       else send(false);
@@ -118,7 +135,8 @@ export function useMini({ net, host, prefix, make, onAct, onTick, onEnd, partner
     st = { ...st, players: [st.players[0], { ...p, ...(mine || {}) }] };
   }
   if (typeof window !== "undefined" && window.__ARCADE_DEBUG__) window.__ARCADE_DEBUG__[prefix] = { st: stRef, act, update };
-  return { st, mySlot, me: st?.players?.[mySlot] || null, update, act, rerender };
+  const partnerIn = !!partnerHere && performance.now() - lastHere.current < 6000;
+  return { st, mySlot, me: st?.players?.[mySlot] || null, update, act, rerender, partnerIn };
 }
 
 export { mulberry } from "./rng";
