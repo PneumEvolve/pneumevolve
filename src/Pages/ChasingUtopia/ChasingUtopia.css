@@ -1,0 +1,346 @@
+/* Chasing Utopia. Every class starts with cu- so nothing leaks into the rest of the site. */
+@import url("https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Atkinson+Hyperlegible:wght@400;700&display=swap");
+
+.cu-root {
+  --cu-nav: 64px; /* height of your site's top bar */
+  --cu-night: #12241f;
+  --cu-black: #0a1613;
+  --cu-panel: #1b352d;
+  --cu-ink: #f1f7e8;
+  --cu-soft: #b4cbb8;
+  --cu-warm: #ff9466;
+  --cu-leaf: #8fd07a;
+  --cu-line: #3c6354;
+  height: calc(100vh - var(--cu-nav));
+  height: calc(100dvh - var(--cu-nav));
+  min-height: 440px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--cu-night);
+  color: var(--cu-ink);
+  color-scheme: dark;
+  font: 16px/1.5 "Atkinson Hyperlegible", system-ui, sans-serif;
+  text-align: left;
+}
+.cu-root *,
+.cu-root *::before,
+.cu-root *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.cu-root h1,
+.cu-root h2,
+.cu-root h3,
+.cu-root p,
+.cu-root ul {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+}
+.cu-root h1,
+.cu-root h2,
+.cu-root h3,
+.cu-stat b,
+.cu-goal b {
+  font-family: "Pixelify Sans", ui-monospace, monospace;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.cu-root button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 0;
+}
+.cu-root button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.cu-root kbd {
+  font: inherit;
+  opacity: 0.7;
+  margin-left: 4px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  box-shadow: none;
+}
+
+/* ---------- Top bar ---------- */
+.cu-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  padding: 8px max(14px, 2vw);
+  border-bottom: 4px solid var(--cu-black);
+}
+.cu-header h1 {
+  font-size: 22px;
+  margin-right: auto;
+}
+.cu-stat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.cu-stat b {
+  font-size: 18px;
+}
+.cu-stat img {
+  height: 18px;
+  width: auto;
+  max-width: none;
+  image-rendering: pixelated;
+}
+.cu-bar {
+  width: 84px;
+  height: 12px;
+  padding: 2px;
+  background: var(--cu-black);
+}
+.cu-bar i {
+  display: block;
+  height: 100%;
+  background: var(--cu-warm);
+}
+.cu-bar.cu-leaf i {
+  background: var(--cu-leaf);
+}
+
+/* ---------- The game ---------- */
+.cu-stage {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cu-stage canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  max-width: none;
+  image-rendering: pixelated;
+  touch-action: none;
+}
+.cu-goal {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  max-width: min(330px, 72%);
+  padding: 8px 12px;
+  background: #12241fd9;
+  font-size: 15px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.cu-goal b {
+  display: block;
+  font-size: 18px;
+  color: var(--cu-leaf);
+}
+.cu-toasts {
+  position: absolute;
+  left: 12px;
+  bottom: 14px;
+  max-width: 56%;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  pointer-events: none;
+}
+.cu-toasts span {
+  justify-self: start;
+  padding: 3px 9px;
+  background: #12241fd9;
+}
+.cu-actions {
+  position: absolute;
+  right: 12px;
+  bottom: 14px;
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+}
+.cu-actions button {
+  min-height: 52px;
+  padding: 6px 18px;
+  border: 3px solid var(--cu-black);
+  background: var(--cu-warm);
+  color: #1d0f08;
+  font-weight: 700;
+  box-shadow: 0 4px 0 var(--cu-black);
+}
+.cu-actions button:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--cu-black);
+}
+.cu-actions .cu-howl {
+  background: #a9b4ff;
+}
+.cu-actions .cu-wolves {
+  background: var(--cu-leaf);
+}
+.cu-fade {
+  position: absolute;
+  inset: 0;
+  background: #070d18;
+  transition: opacity 0.6s;
+  pointer-events: none;
+}
+
+/* ---------- Talking ---------- */
+.cu-talk,
+.cu-menu {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 18px 20px;
+  background: var(--cu-panel);
+  border: 4px solid var(--cu-black);
+  box-shadow: inset 0 0 0 3px var(--cu-line);
+  user-select: text;
+}
+.cu-talk {
+  bottom: 14px;
+  width: min(680px, calc(100% - 24px));
+}
+.cu-talk h2,
+.cu-menu h2 {
+  font-size: 22px;
+  color: var(--cu-leaf);
+}
+.cu-talk p {
+  margin-top: 6px;
+  white-space: pre-line;
+  font-size: 17px;
+}
+.cu-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.cu-choices button {
+  min-height: 46px;
+  padding: 6px 12px;
+  text-align: left;
+  background: #0f211c;
+  border: 3px solid var(--cu-line);
+}
+.cu-choices button:hover,
+.cu-choices button:focus-visible {
+  background: var(--cu-leaf);
+  color: var(--cu-night);
+}
+
+/* ---------- The wolf menu ---------- */
+.cu-menu {
+  top: 12px;
+  width: min(820px, calc(100% - 24px));
+}
+.cu-menu-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.cu-menu-top button {
+  min-height: 44px;
+  padding: 0 14px;
+  background: #0f211c;
+  border: 3px solid var(--cu-line);
+}
+.cu-menu ul {
+  list-style: none;
+}
+.cu-menu li {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 6px 16px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 3px solid var(--cu-line);
+}
+.cu-menu img {
+  width: 78px;
+  height: 48px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.cu-menu h3 {
+  font-size: 18px;
+}
+.cu-who p {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--cu-soft);
+}
+.cu-who b {
+  color: var(--cu-ink);
+  margin-right: 8px;
+}
+.cu-who .cu-hungry {
+  color: var(--cu-warm);
+  font-weight: 700;
+}
+.cu-jobs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 3px solid var(--cu-black);
+}
+.cu-jobs button {
+  min-height: 46px;
+  padding: 0 4px;
+  border: 0;
+  background: #0f211c;
+}
+.cu-jobs button:hover {
+  background: var(--cu-line);
+}
+.cu-jobs button[aria-pressed="true"] {
+  background: var(--cu-leaf);
+  color: var(--cu-night);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .cu-header {
+    gap: 2px 14px;
+  }
+  .cu-header h1 {
+    font-size: 19px;
+    flex-basis: 100%;
+  }
+  .cu-bar {
+    width: 52px;
+  }
+  .cu-toasts {
+    bottom: 210px;
+    max-width: 75%;
+  }
+  .cu-menu {
+    padding: 12px 14px;
+  }
+  .cu-menu li {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+  .cu-menu img {
+    width: 60px;
+  }
+  .cu-jobs {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cu-root * {
+    transition: none !important;
+  }
+}

@@ -113,6 +113,8 @@ import CritterQuest from './games/critterquest/CritterQuest.jsx';
 import DungeonTown from './games/dungeon-town/DungeonTown';
 
 import ArcadeGame from "@/Pages/Arcade";
+
+import ChasingUtopia from "@/Pages/ChasingUtopia/ChasingUtopia.jsx";
  
 import { HelmetProvider } from "react-helmet-async";
 import "./index.css";
@@ -258,6 +260,8 @@ function Root() {
                 <Route path="/dungeon-town" element={<DungeonTown />} />
 
                 <Route path="/arcade" element={<RequireAuth><ArcadeGame /></RequireAuth>} />
+
+                <Route path="/chasing-utopia" element={<ChasingUtopia />} />
 
                 
  

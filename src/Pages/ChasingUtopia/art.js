@@ -1,0 +1,437 @@
+// Chasing Utopia: pixel art and the map.
+// Every sprite is drawn from the letters below, so there are no image files to load.
+// To change a sprite, edit its rows: each letter is one pixel, and the palette says what colour it is.
+
+export const T = 16; // tile size in pixels
+export const WW = 58 * T,
+  HH = 36 * T; // world width and height
+export const DEN = { x: 13 * T, y: 18 * T }; // the wolf pile
+export const BR = 18 * T; // the y position of the path and bridge
+export const FIRE = { x: 49 * T, y: 18 * T }; // the village fire
+let seed = 7;
+const sr = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // same "random" map every time
+
+const mk = (w, h) => {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c;
+};
+function outline(c, col = [22, 34, 32]) {
+  const o = mk(c.width + 2, c.height + 2),
+    g = o.getContext("2d");
+  g.drawImage(c, 1, 1);
+  const d = g.getImageData(0, 0, o.width, o.height),
+    s = d.data.slice(),
+    w = o.width;
+  for (let y = 0; y < o.height; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (s[i + 3]) continue;
+      const n = (X, Y) => X >= 0 && Y >= 0 && X < w && Y < o.height && s[(Y * w + X) * 4 + 3] > 0;
+      if (n(x - 1, y) || n(x + 1, y) || n(x, y - 1) || n(x, y + 1)) {
+        d.data[i] = col[0];
+        d.data[i + 1] = col[1];
+        d.data[i + 2] = col[2];
+        d.data[i + 3] = 255;
+      }
+    }
+  g.putImageData(d, 0, 0);
+  return o;
+}
+function bake(rows, pal) {
+  const w = Math.max(...rows.map((r) => r.length)),
+    c = mk(w, rows.length),
+    g = c.getContext("2d");
+  rows.forEach((r, y) =>
+    [...r].forEach((ch, x) => {
+      if (pal[ch]) {
+        g.fillStyle = pal[ch];
+        g.fillRect(x, y, 1, 1);
+      }
+    }),
+  );
+  return outline(c);
+}
+const WOLF = [
+  "................b.b.....",
+  "................bbbb....",
+  "dd..............bbebb...",
+  "bbd.............bbbbbbe.",
+  "bbbd..ddddddddddbbbllll.",
+  ".bbbddbbbbbbbbbbbbbll...",
+  "..bbbbbbbbbbbbbbbll.....",
+  "....bbbbbbbbbbbbbl......",
+  "....bbbllllllllbb.......",
+];
+const LEGS = {
+  a: [
+    "....bbb......bbb........",
+    "....b.b......b.b........",
+    "....b.b......b.b........",
+    "....d.d......d.d........",
+  ],
+  b: ["...bbbb......bbbb.......", "..bb..bb....bb..bb......", "..d....d....d....d......"],
+};
+const LIE = [
+  "..............b.b.",
+  "..ddddddddd..bbbb.",
+  ".bbbbbbbbbbddbbebb",
+  "bbbbbbbbbbbbbbbbbe",
+  "bbbbbbbbbbbbbblll.",
+  "lbbbbbbbbbbbbbb...",
+  ".ddddddddddddd....",
+];
+const HOWL = [
+  "....................be.",
+  "...................bbl.",
+  "................b.bbb..",
+  "................bbebb..",
+  "dd..............bbbb...",
+  "bbd...ddddddddddbbbl...",
+  ".bbbddbbbbbbbbbbbbbl...",
+  "..bbbbbbbbbbbbbbbll....",
+  "....bbbbbbbbbbbbbl.....",
+  "....bbbllllllllbb......",
+  ...LEGS.a,
+];
+const PUP = [
+    "..........b.b..",
+    "..........bbb..",
+    "d.........bebe.",
+    "bd..ddddddbbll.",
+    ".bbbbbbbbbbb...",
+    "...bbbbbbbb....",
+    "...bllllllb....",
+  ],
+  PL = { a: ["...b.b..b.b....", "...d.d..d.d...."], b: ["..bb.b..b.bb...", "..d..d..d..d..."] };
+const PLIE = [".........b.b.", "..dddddd.bbb.", ".bbbbbbbbbebe", "bbbbbbbbbbll.", ".dddddddddd.."];
+const wolfSet = (b, d, l, pup) => {
+  const p = { b, d, l, e: "#0d1513" };
+  return pup
+    ? {
+        a: bake([...PUP, ...PL.a], p),
+        b: bake([...PUP, ...PL.b], p),
+        lie: bake(PLIE, p),
+        howl: bake([...PUP, ...PL.a], p),
+      }
+    : {
+        a: bake([...WOLF, ...LEGS.a], p),
+        b: bake([...WOLF, ...LEGS.b], p),
+        lie: bake(LIE, p),
+        howl: bake(HOWL, p),
+      };
+};
+const HEAD = ["...hhhhhh...", "..hhhhhhhh..", "..hhhhhhhh.."],
+  TOP = ["..tttttttt..", ".sttttttuts.", ".sttttttuts.", ".suuuuuuuus.", "..ttttttut.."];
+const F = {
+  d: ["..hhsssshh..", "..hsessesh..", "..hssssssh..", "...ssssss..."],
+  u: ["..hhhhhhhh..", "..hhhhhhhh..", "..hhhhhhhh..", "...hhhhhh..."],
+};
+const SIDE = [
+  "...hhhhhh...",
+  "..hhhhhhhh..",
+  "..hhhhhhhh..",
+  "..hhhhssss..",
+  "..hhhssses..",
+  "...hhsssss..",
+  "....ssss....",
+  "...tttttt...",
+  "...ttsstu...",
+  "...ttsstu...",
+  "...uussuu...",
+  "...tttttu...",
+];
+const L0 = ["...ss..ss...", "...ss..ss...", "...ff..ff..."],
+  L1 = ["...ss..ss...", "...ff..ss...", ".......ff..."],
+  L2 = ["...ss..ss...", "...ss..ff...", "...ff......."],
+  S0 = ["....ssss....", "....ss.s....", "....ff.f...."],
+  S1 = ["...ss.ss....", "..ss...ss...", "..ff...ff..."];
+const human = (h, t, u) => {
+  const p = { h, t, u, s: "#dca07a", e: "#1a1210", f: "#5d4030" };
+  return {
+    d: [L0, L1, L2].map((l) => bake([...HEAD, ...F.d, ...TOP, ...l], p)),
+    u: [L0, L1, L2].map((l) => bake([...HEAD, ...F.u, ...TOP, ...l], p)),
+    s: [S0, S1, S0].map((l) => bake([...SIDE, ...l], p)),
+  };
+};
+const DEER = [
+  "................a..a..a",
+  "................aa.a.aa",
+  ".................aaaa..",
+  "..................aa...",
+  "................bbbbb..",
+  "...............bbbbebb.",
+  "................bbbbbbe",
+  "................bbblll.",
+  "...............bbb.....",
+  "..dddddddddddddbbb.....",
+  ".lbbbwbbwbbbbbbbbb.....",
+  ".lbbbbbbbwbbbbbbb......",
+  "..bbbwbbbbbwbbbbb......",
+  "..bbbbllllllbbbb.......",
+];
+const DP = { b: "#b8743f", d: "#8d5430", l: "#f0dcc0", w: "#e9c79b", a: "#e6d3ac", e: "#0d1513" },
+  RAB = ["......b.b.", "......b.b.", "......bbb.", "..bbbbbebb", ".bbbbbbbbb", "wbbbbbbbb.", ".bbbbllb.."],
+  RP = { b: "#cbb9a0", l: "#efe5d6", w: "#fff", d: "#8d7a63", e: "#0d1513" };
+export const PREY = {
+  deer: [
+    bake([...DEER, "..bbb......bbbb", "..b.b......b..b", "..b.b......b..b", "..d.d......d..d"], DP),
+    bake([...DEER, "..bbbb.....bbbbb", ".bb..b....bb...b", ".d...d....d....d"], DP),
+  ],
+  rabbit: [bake([...RAB, "..dd..dd.."], RP), bake([...RAB, ".dd....dd."], RP)],
+};
+export const COOKED = bake(["..bbbb...", ".bdbbdb..", ".bbdbbdb.", "..bbdbbww", "....bb.w."], {
+  b: "#8a4a26",
+  d: "#5a2d17",
+  w: "#fff3e0",
+});
+export const BRANCH = bake(
+  ["........bb.", "..b....bd..", "...bbbbd...", "..bdddd....", "bbd..b.....", ".d....b...."],
+  {
+    b: "#9a6b42",
+    d: "#6b4629",
+  },
+);
+export const FLINT = bake(["...ll...", "..lgggg.", ".lggddg.", "lggdddd.", ".gddd..."], {
+  l: "#c9d2d6",
+  g: "#7d8a92",
+  d: "#4f5a62",
+});
+const ROCKROWS = [
+  "......llll......",
+  "....llggggll....",
+  "...lggggggggd...",
+  "..lgggflgggggd..",
+  ".lgggggggffggdd.",
+  ".lggflgggggggdd.",
+  "lgggggggggggddd.",
+  "gggggggfggggdddd",
+  ".dgggggggggdddd.",
+];
+const RP2 = { l: "#b7bfc0", g: "#8b9596", d: "#626d70" };
+// [with flint left in it, picked clean]
+export const ROCK = [bake(ROCKROWS, { ...RP2, f: "#2f3a42" }), bake(ROCKROWS, { ...RP2, f: "#8b9596" })];
+export const MEAT = bake(["..rrrr...", ".rrrrrr..", ".rrwrrrw.", "..rrrrrww", "....rr.w."], {
+  r: "#c4463a",
+  w: "#fff3e0",
+});
+export const BOY = human("#2d1c14", "#8a5b3a", "#5f3d27");
+// The boy sitting down: the same sprite with his legs tucked away
+export const SIT = mk(BOY.s[0].width, BOY.s[0].height - 4);
+SIT.getContext("2d").drawImage(BOY.s[0], 0, 0);
+export const FOLK = [human("#b98a3a", "#3f6fa8", "#2c5080"), human("#5a2f1c", "#a8483f", "#7a322c")];
+function pine(k) {
+  const w = 28 + k * 2,
+    h = 40 + k * 3,
+    c = mk(w, h),
+    g = c.getContext("2d"),
+    m = w / 2;
+  g.fillStyle = "#5d3d2a";
+  g.fillRect(m - 2, h - 7, 5, 7);
+  g.fillStyle = "#452c1f";
+  g.fillRect(m + 1, h - 7, 2, 7);
+  [
+    [0, 15, 0.5],
+    [9, 17, 0.75],
+    [20, h - 26, 1],
+  ].forEach(([y0, th, ws]) => {
+    for (let y = 0; y < th; y++) {
+      const hw = Math.max(1, Math.round(((y + 1) / th) * (m - 1) * ws) - (y % 4 === 3 ? 0 : 1));
+      for (let x = -hw; x <= hw; x++) {
+        const r = x / hw;
+        g.fillStyle =
+          y > th - 3
+            ? "#1c4a3c"
+            : r < -0.25
+              ? y % 5 === 1 && x % 3 === 0
+                ? "#63b06f"
+                : "#3f8f62"
+              : r < 0.4
+                ? "#2f7554"
+                : "#235c47";
+        g.fillRect(m + x, y0 + y, 1, 1);
+      }
+    }
+  });
+  return outline(c, [16, 42, 36]);
+}
+export const PINES = [0, 1, 2].map(pine);
+function house(r, r2) {
+  const c = mk(56, 50),
+    g = c.getContext("2d"),
+    f = (col, x, y, w, h) => {
+      g.fillStyle = col;
+      g.fillRect(x, y, w, h);
+    };
+  f("#c49a68", 5, 24, 46, 25);
+  for (let i = 0; i < 5; i++) f("#a67d4f", 5, 28 + i * 5, 46, 1);
+  f("#7f5b38", 5, 24, 2, 25);
+  f("#7f5b38", 49, 24, 2, 25);
+  for (let y = 0; y < 26; y++) {
+    const i = y < 4 ? 4 - y : 0;
+    f(y % 5 === 4 ? r2 : r, i, y, 56 - 2 * i, 1);
+  }
+  f(r2, 0, 24, 56, 2);
+  f("#5d3d2a", 23, 33, 11, 16);
+  f("#7a5238", 24, 34, 9, 15);
+  f("#ffd97a", 31, 41, 1, 2);
+  f("#5d3d2a", 9, 31, 9, 9);
+  f("#ffe59a", 10, 32, 7, 7);
+  f("#5d3d2a", 13, 32, 1, 7);
+  f("#5d3d2a", 38, 31, 9, 9);
+  f("#ffe59a", 39, 32, 7, 7);
+  f("#5d3d2a", 42, 32, 1, 7);
+  return outline(c);
+}
+export const HOUSES = [house("#a34b3e", "#7d352d"), house("#54719c", "#3d5479")];
+
+// ---------- The map ----------
+export const RW = 58; // river width
+export const riverX = (y) => 38 * T + Math.round(Math.sin(y / 70) * 9 + Math.sin(y / 23) * 3); // left bank at a given y
+export const homes = [
+  { x: 45 * T, y: 12 * T, i: 0 },
+  { x: 53 * T, y: 11 * T + 6, i: 1 },
+  { x: 53.5 * T, y: 25 * T, i: 0 },
+  { x: 45 * T, y: 27 * T, i: 1 },
+];
+export const trees = [];
+for (let i = 0; i < 2600 && trees.length < 210; i++) {
+  const x = sr() * WW,
+    y = 20 + sr() * (HH - 24),
+    v = x > riverX(y) + RW;
+  if (x > riverX(y) - 20 && x < riverX(y) + RW + 16) continue;
+  if (Math.hypot(x - DEN.x, y - DEN.y) < 78 || (Math.abs(y - BR) < 22 && x > DEN.x)) continue;
+  if (v && Math.hypot((x - FIRE.x) * 0.8, y - FIRE.y) < 130) continue;
+  const edge = Math.min(x, y, WW - x, HH - y) < 34;
+  if (trees.some((t) => Math.hypot(t.x - x, t.y - y) < (edge ? 15 : 30))) continue;
+  trees.push({ x: x | 0, y: y | 0, k: (sr() * 3) | 0, r: 5 });
+}
+export const ground = mk(WW, HH);
+{
+  const g = ground.getContext("2d");
+  g.fillStyle = "#5fa653";
+  g.fillRect(0, 0, WW, HH);
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = sr() < 0.5 ? "#68b05a" : "#569b4d";
+    const x = (sr() * WW) | 0,
+      y = (sr() * HH) | 0,
+      w = (6 + sr() * 26) | 0;
+    g.fillRect(x, y, w, (3 + sr() * 5) | 0);
+    g.fillRect(x + 3, y - 2, w - 5, 9);
+  }
+  const blob = (cx, cy, rx, ry, col) => {
+    g.fillStyle = col;
+    for (let y = -ry; y <= ry; y++) {
+      const w = Math.sqrt(1 - (y * y) / ry / ry) * rx + Math.sin(y * 0.9) * 2;
+      g.fillRect((cx - w) | 0, (cy + y) | 0, (w * 2) | 0, 1);
+    }
+  };
+  blob(DEN.x, DEN.y, 52, 34, "#a5854f");
+  blob(DEN.x, DEN.y - 1, 47, 30, "#b89660");
+  blob(FIRE.x, FIRE.y, 74, 48, "#a5854f");
+  blob(FIRE.x, FIRE.y - 1, 69, 44, "#c2a06a");
+  for (let x = DEN.x + 40; x < FIRE.x - 50; x++) {
+    const y = BR + Math.sin(x / 28) * 3;
+    g.fillStyle = "#b89660";
+    g.fillRect(x, (y - 5) | 0, 1, 11);
+  }
+  for (let i = 0; i < 70; i++) {
+    g.fillStyle = ["#c9ad7a", "#94743f"][i % 2];
+    const a = sr() * 6.3,
+      r = sr();
+    g.fillRect((DEN.x + Math.cos(a) * r * 44) | 0, (DEN.y + Math.sin(a) * r * 27) | 0, 2, 1);
+  }
+  for (let i = 0; i < 1500; i++) {
+    const x = (sr() * WW) | 0,
+      y = (sr() * HH) | 0;
+    if (Math.hypot(x - DEN.x, (y - DEN.y) * 1.5) < 56 || Math.hypot(x - FIRE.x, (y - FIRE.y) * 1.5) < 78)
+      continue;
+    g.fillStyle = "#437f42";
+    g.fillRect(x, y, 1, 3);
+    g.fillRect(x + 2, y + 1, 1, 2);
+    if (i % 13 === 0) {
+      g.fillStyle = ["#ffe27a", "#f6f3ff", "#5b63d6"][i % 3];
+      g.fillRect(x + 1, y - 1, 2, 2);
+    }
+  }
+  for (let y = 0; y < HH; y++) {
+    const x = riverX(y);
+    g.fillStyle = "#c2a06a";
+    g.fillRect(x - 4, y, RW + 8, 1);
+    g.fillStyle = "#2f6fa3";
+    g.fillRect(x, y, RW, 1);
+    g.fillStyle = "#3f88bd";
+    g.fillRect(x + 4, y, RW - 8, 1);
+  }
+  const bx = riverX(BR) - 10;
+  for (let i = 0; i < RW + 20; i += 5) {
+    g.fillStyle = "#5d3d2a";
+    g.fillRect(bx + i, BR - 10, 5, 21);
+    g.fillStyle = i % 2 ? "#a9794b" : "#bb8a58";
+    g.fillRect(bx + i, BR - 9, 4, 19);
+  }
+  for (let r = 0; r < 3; r++)
+    for (let c = 0; c < 5; c++) {
+      const x = 46 * T + c * 11,
+        y = 22 * T + r * 9 + 6;
+      g.fillStyle = "#7a5534";
+      g.fillRect(x - 2, y, 10, 6);
+      g.fillStyle = "#5fbf5a";
+      g.fillRect(x + 1, y - 3, 4, 5);
+      g.fillStyle = "#f28c3a";
+      g.fillRect(x + 2, y, 2, 2);
+    }
+}
+
+// Stone deposits in the forest, where flint comes from
+export const rocks = [];
+for (let i = 0; i < 4000 && rocks.length < 7; i++) {
+  const x = (30 + sr() * (riverX(BR) - 70)) | 0,
+    y = (40 + sr() * (HH - 70)) | 0;
+  if (Math.hypot(x - DEN.x, y - DEN.y) < 110 || Math.abs(y - BR) < 24) continue;
+  if (trees.some((t) => Math.hypot(t.x - x, t.y - y) < 22)) continue;
+  if (rocks.some((k) => Math.hypot(k.x - x, k.y - y) < 105)) continue;
+  rocks.push({ x, y, r: 7 });
+}
+const solids = [...trees, ...rocks, { ...FIRE, r: 6 }];
+
+export const wet = (x, y) => {
+  const r = riverX(y);
+  return x > r - 3 && x < r + RW + 3 && !(y > BR - 9 && y < BR + 10);
+};
+// Keeps someone from walking through trees, rocks and fires
+export function push(o, extra = []) {
+  for (const t of [...solids, ...extra]) {
+    const dx = o.x - t.x,
+      dy = o.y - t.y,
+      d = Math.hypot(dx, dy);
+    if (d < t.r + 5 && d > 0) {
+      o.x = t.x + (dx / d) * (t.r + 5);
+      o.y = t.y + (dy / d) * (t.r + 5);
+    }
+  }
+  o.x = Math.max(12, Math.min(WW - 12, o.x));
+  o.y = Math.max(20, Math.min(HH - 8, o.y));
+}
+
+// ---------- Wolf colours: [body, dark, light] ----------
+const COL = {
+  old: ["#aab5b3", "#7f8c8b", "#dfe6e2"],
+  mid: ["#5b6a68", "#3d4947", "#9aa8a4"],
+  pup: ["#cf9a62", "#a3713f", "#f3dcb8"],
+  new1: ["#8a97a8", "#626e80", "#ccd5de"],
+  new2: ["#86634c", "#5d4232", "#c7a78d"],
+  new3: ["#d5d8cf", "#a7aba2", "#ffffff"],
+};
+export const ART = {};
+for (const k in COL) ART[k] = wolfSet(...COL[k], k === "pup");
+export const portrait = (id) => ART[id].a.toDataURL();
+
+// Little pictures for the top bar
+export const ICONS = {
+  meat: MEAT.toDataURL(),
+  cooked: COOKED.toDataURL(),
+  branch: BRANCH.toDataURL(),
+  flint: FLINT.toDataURL(),
+};
