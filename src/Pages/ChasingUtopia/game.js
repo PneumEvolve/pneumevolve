@@ -105,10 +105,11 @@ export const CFG = {
   cookTime: 8, // seconds for a batch on your own fire
   branches: 20, // branches lying under the trees each morning
 
-  // Wolves get used to fire by themselves, a little every night it burns near the pile
-  fireNights: 3, // nights until an ordinary wolf is used to it
-  fireVisit: 0.2, // nights' worth from each time one runs up to check on you by the fire
-  visitEvery: [4, 7], // seconds between those visits
+  // Teaching is a skill too. It starts at 1, and goes up whenever somebody learns something from the boy.
+  teachBonus: 0.25, // how much faster everyone learns with each level of it
+  teachGain: 0.03, // each time someone learns by watching
+  teachFire: 0.25, // each wolf who learns that fire is safe
+  fireLesson: 8, // seconds to teach an ordinary wolf about fire, with teaching at 1
   fireFar: 125, // how far a wolf stays from its first fire
 
   // Trust, from 0 to 100. Wolves trust people one at a time. People fear every wolf the same.
@@ -276,7 +277,7 @@ export function createGame(canvas, onUi) {
     later = (f, ms) => timers.push(setTimeout(f, ms));
 
   // ---------- State ----------
-  const BOLD = { pup: 1.5, mid: 1, old: 0.7 }; // how quickly each wolf learns to trust, and how often it visits
+  const BOLD = { pup: 1.5, mid: 1, old: 0.7 }; // how quickly each wolf learns to trust
   const HUNTER = { x: FIRE.x - 18, y: FIRE.y + 36 }; // where he stands in the village
   const HOMES = { cook: { x: FIRE.x + 26, y: FIRE.y - 10 }, hunter: HUNTER, man: MAN };
   const being = (id, name, track, kill, job, more) => ({
@@ -286,6 +287,7 @@ export function createGame(canvas, onUi) {
     kill,
     scav: 0,
     cook: 0,
+    teach: 0, // only the boy, so far
     job,
     carry: null, // what they're bringing home: { branch: 1 }
     hungry: false,
@@ -415,7 +417,7 @@ export function createGame(canvas, onUi) {
     sitting = false, // resting by your fire
     sticks = [],
     stickId = 0,
-    visitT = 3,
+    lesson = null, // the wolves he's teaching about fire
     pounce = 0,
     faceY = "d",
     clock = 0,
@@ -480,13 +482,21 @@ export function createGame(canvas, onUi) {
     return p;
   };
   const scared = (w, i) => safe(w, slot(i)).x !== slot(i).x; // too scared to sleep in the pile
-  // A wolf gets a bit more used to fire. nights: how many nights' worth
-  function warmUp(w, nights, quiet) {
-    if (w.fire >= 1) return;
-    w.fire = Math.min(1, w.fire + (nights * (BOLD[w.id] || 1)) / CFG.fireNights);
+  // Wolves who aren't out working, and still think the fire will bite
+  const students = () =>
+    deaf()
+      ? []
+      : wolves().filter(
+          (w) => !likesFire(w) && (["follow", "rest"].includes(w.job) || (wolvesWait() && w.job !== "scav")),
+        );
+  // A few more seconds of showing a wolf that the fire is safe
+  function warmUp(w, secs) {
+    w.fire = Math.min(1, w.fire + (secs * teaching() * (BOLD[w.id] || 1)) / CFG.fireLesson);
     if (w.fire < 1) return;
-    note(`${w.name} is used to the fire now. That's +${CFG.wolfComfort.fire} comfort every night.`);
-    if (S.firstTrust || quiet) return;
+    grow(boy(), "teach", CFG.teachFire);
+    pop(boy().x, boy().y - 28, "+teach", "#8fd07a");
+    note(`${w.name} isn't scared of fire anymore.`);
+    if (S.firstTrust) return;
     S.firstTrust = true;
     talk("A warm wolf", `${w.name} flops down so close to the fire that you can smell the fur.`, [
       ["Make room", save],
@@ -647,9 +657,7 @@ export function createGame(canvas, onUi) {
     y: DEN.y + [8, -8, -13, 18, 6, 12, -18][i % 7],
   });
   const home = () =>
-    S.beings.forEach((b, i) =>
-      Object.assign(b, i ? safe(b, slot(i)) : slot(i), { mv: false, lie: i > 0, visit: null }),
-    );
+    S.beings.forEach((b, i) => Object.assign(b, i ? safe(b, slot(i)) : slot(i), { mv: false, lie: i > 0 }));
   const low = (t) => t[0].toLowerCase() + t.slice(1);
   // Messages show for a few seconds, then stay in the log. note() also puts them in the morning report.
   const toast = (m) => {
@@ -818,26 +826,34 @@ export function createGame(canvas, onUi) {
   }
   function askOld() {
     const why = () =>
-      talk(
-        "The old wolf",
-        '"I\'ve had my turn up front. From the back, I can see everybody."\n\nHe looks at the pup. Then he looks at you, for a long time.',
-        [
+        talk(
+          "The old wolf",
+          `"I can see everybody. It's others' turn to take the lead."\n\nHe looks at the pup. Then he looks at you, for a long time.`,
+          [["Look at the pup", ready]],
+        ),
+      ready = () => {
+        boy().teach = 1;
+        talk(
+          "You learned to teach",
+          "Whoever follows you learns what you do.\n\nTeaching is a skill now. The better you get, the faster they learn.",
           [
-            "Take the pup with you",
-            () => {
-              S.open = true;
-              S.stage = "play";
-              by("old").job = "track";
-              by("mid").job = "hunt";
-              by("pup").job = "follow";
-              for (let i = 0; i < CFG.trails; i++) addTrail();
-              S.start = snapshot();
-              toast("The pup is following you.");
-              save();
-            },
+            [
+              "Take the pup with you",
+              () => {
+                S.open = true;
+                S.stage = "play";
+                by("old").job = "track";
+                by("mid").job = "hunt";
+                by("pup").job = "follow";
+                for (let i = 0; i < CFG.trails; i++) addTrail();
+                S.start = snapshot();
+                toast("The pup is following you.");
+                save();
+              },
+            ],
           ],
-        ],
-      );
+        );
+      };
     talk("The old wolf", "He stayed behind the whole hunt. He knows more about hunting than anyone here.", [
       ["Ask why he isn't in the lead", why],
       [
@@ -1515,7 +1531,7 @@ export function createGame(canvas, onUi) {
     } else {
       S.fire = { x: site.x, y: site.y, n: 0, left: 0, ready: 0 };
       note("You built a fire. The wolves run from it.");
-      if (nearFire()) toast("Its light reaches the pile. They'll get used to it, a little every night.");
+      if (nearFire()) toast("Its light reaches the pile. Use the fire to teach them it's safe.");
     }
     save();
   }
@@ -1588,8 +1604,9 @@ export function createGame(canvas, onUi) {
         ...(own
           ? [
               [
-                "Rest here",
+                students().length ? "Teach the wolves about fire" : "Rest here",
                 () => {
+                  lesson = students().map((w) => w.id);
                   sitting = true;
                   boy().f = f.x < boy().x ? -1 : 1;
                   faceY = "s";
@@ -1705,16 +1722,21 @@ export function createGame(canvas, onUi) {
     const me = boy(),
       how = CFG.watch[k],
       say = { track: "+track", kill: "+hunt", scav: "+scavenge", cook: "+cook" }[k];
+    let taught = false;
     for (const b of [...wolves(), ...workers()]) {
       if (b[k] >= me[k] || dist(b, me) > 130) continue;
       if (b.human ? !b.with : b.job !== "follow" || !how.wolf) continue;
       const was = b[k];
-      if (b.human) b[k] += (me[k] - b[k]) * how.person;
-      else grow(b, k, how.wolf, me[k]);
+      if (b.human) b[k] += (me[k] - b[k]) * Math.min(0.8, how.person * teaching());
+      else grow(b, k, how.wolf * teaching(), me[k]);
+      taught = true;
       pop(b.x, b.y - (b.human ? 28 : 18), say, "#8fd07a");
       learned(b, k, was);
     }
+    if (taught && me.teach) grow(me, "teach", CFG.teachGain);
   }
+  // How much faster everyone learns from him: 1 is normal
+  const teaching = () => 1 + CFG.teachBonus * Math.max(0, boy().teach - 1);
   // Somebody got good enough at something to do it by themselves
   function learned(b, k, was) {
     if (was >= 1 || b[k] < 1) return;
@@ -1978,7 +2000,7 @@ export function createGame(canvas, onUi) {
       b.lie = true;
       return;
     }
-    if (b.visit) return visiting(b, dt);
+    if (lesson?.includes(b.id) && S.fire) return atLesson(b, dt);
     if (b.job === "follow") {
       const n = wolves()
           .filter((w) => w.job === "follow")
@@ -2056,26 +2078,16 @@ export function createGame(canvas, onUi) {
     b.lie = to(b, safe(b, slot(i)), 58, dt);
   }
   // A scared wolf runs up to check on you, then runs back
-  function visiting(b, dt) {
-    const v = b.visit,
-      me = boy();
-    if (!sitting || !S.fire) {
-      b.visit = null;
-      return;
-    }
-    if (v.phase === "in") {
-      if (to(b, { x: me.x + v.side * 15, y: me.y + 5 }, 150, dt, 7))
-        Object.assign(v, { phase: "sniff", t: 0.9 });
-    } else if (v.phase === "sniff") {
-      b.mv = false;
-      b.f = me.x < b.x ? -1 : 1;
-      if ((v.t -= dt) <= 0) {
-        v.phase = "out";
-        pop(b.x, b.y - 18, "a bit braver", "#ffcf8a");
-        warmUp(b, CFG.fireVisit);
-      }
-    } else if (likesFire(b) || to(b, safe(b, { x: me.x + v.side * 20, y: me.y + 5 }), 140, dt, 6))
-      b.visit = null;
+  // Learning about fire: they sit across from the boy, and creep closer as they get braver
+  function atLesson(b, dt) {
+    const me = boy(),
+      f = S.fire,
+      n = lesson.indexOf(b.id) - (lesson.length - 1) / 2,
+      a = Math.atan2(f.y - me.y, f.x - me.x) + n * (lesson.length > 5 ? 0.5 : 0.7),
+      far = Math.max(24, keepOff(b, scares()[0]) + 2),
+      there = to(b, { x: f.x + Math.cos(a) * far, y: f.y + Math.sin(a) * far }, 110, dt, 6);
+    if (there) b.f = f.x < b.x ? -1 : 1;
+    b.lie = there && likesFire(b);
   }
   // People walk by themselves, and use the bridge to cross the river
   function personBrain(p, dt) {
@@ -2675,7 +2687,6 @@ export function createGame(canvas, onUi) {
         villageFed++;
       }
     // They all watched you sleep in the firelight, and nothing bad happened
-    if (inPile && flame) for (const w of pack) warmUp(w, 1, true);
     // What yesterday did to everyone: a little wilder, or a little tamer
     const w3 = CFG.wild;
     shift(
@@ -2797,7 +2808,7 @@ export function createGame(canvas, onUi) {
           got = S.got[k] || 0;
         return { id: k, name: THINGS[k], from, got, used: from + got - S[k], now: S[k] };
       },
-      SK = { track: "Tracking", kill: "Hunting", scav: "Scavenging", cook: "Cooking" },
+      SK = { track: "Tracking", kill: "Hunting", scav: "Scavenging", cook: "Cooking", teach: "Teaching" },
       ate = Object.entries(S.eaten).map(([k, n]) => some(k, n));
     return {
       day: S.day,
@@ -2983,7 +2994,7 @@ export function createGame(canvas, onUi) {
       for (const w of wolves()) {
         const d = dist(w, scare),
           far = keepOff(w, scare);
-        if (w.visit || d >= far || d === 0) continue;
+        if (d >= far || d === 0) continue;
         const go = Math.min(far - d, 130 * dt);
         w.x += ((w.x - scare.x) / d) * go;
         w.y += ((w.y - scare.y) / d) * go;
@@ -2994,16 +3005,13 @@ export function createGame(canvas, onUi) {
     [...workers(), ...S.people.filter((p) => p.id === "trader")].forEach((p) => personBrain(p, dt));
     if (talking) return;
     [...prey].forEach((p) => runPrey(p, dt));
-    // Resting by your fire: wolves who follow you keep running up to check on you
-    if (fire && sitting) {
-      const watching = wolves().filter(
-        (w) => w.job === "follow" && !likesFire(w) && dist(w, fire) < CFG.fireFar + 60,
-      );
-      if (watching.length && !watching.some((w) => w.visit) && (visitT -= dt) <= 0) {
-        const pick = watching[(Math.random() * watching.length) | 0];
-        pick.visit = { phase: "in", side: pick.x < me.x ? -1 : 1 };
-        visitT = rnd(...CFG.visitEvery) / (BOLD[pick.id] || 1);
-      }
+    // Teaching by the fire
+    if (!sitting || !fire) lesson = null;
+    if (lesson) {
+      const scare = scares()[0];
+      for (const w of lesson.map(by))
+        if (!likesFire(w) && dist(w, fire) < keepOff(w, scare) + 40) warmUp(w, dt);
+      if (lesson.map(by).every(likesFire)) lesson = null;
       if (talking) return;
     }
     const p = by("pup");
@@ -3223,6 +3231,8 @@ export function createGame(canvas, onUi) {
                 : "When everyone is happy, somebody new comes."),
         );
     }
+    if (students().length && S.fire)
+      add("Teach the wolves about fire", "They won't go near it. Use your fire, and show them it's safe.");
     if (S.fire && !nearFire())
       add("Your fire is too far away", "It can't reach the pile. Put it out and build one closer.");
     if (nextWolf())
@@ -3414,6 +3424,10 @@ export function createGame(canvas, onUi) {
         scav:
           me.scav < CFG.flintLevel ? "At 2, you can spot flint." : "You can find everything there is so far.",
         cook: "Meat cooks faster with every level.",
+        teach:
+          teaching() < 1.01
+            ? "The higher it gets, the faster everyone learns from you."
+            : `Everyone learns from you ${Math.round((teaching() - 1) * 100)}% faster.`,
       };
     return {
       kind: "panel",
@@ -3441,6 +3455,7 @@ export function createGame(canvas, onUi) {
           ["Hunting", "kill"],
           ["Scavenging", "scav"],
           ...(me.cook ? [["Cooking", "cook"]] : []),
+          ...(me.teach ? [["Teaching", "teach"]] : []),
         ].map(([n, k]) => [n, fmt(me[k]), levels[k]]),
         carry: [
           "berries",
@@ -4021,6 +4036,7 @@ export function createGame(canvas, onUi) {
               y = (b.y - cam.y - a.a.height - 4) | 0;
             drawCarry(b, b.f * (a.a.width / 2), -a.a.height * 0.5);
             if (b.collar || b.dog) drawCollar(b, a.a);
+            if (lesson?.includes(b.id) && !likesFire(b)) drawBar(b.x, b.y, a.a.height + 6, b.fire);
             if (b.sn > 0 && !b.mv && (b.job === "track" || b.goal)) {
               g.fillStyle = "#0a1613";
               g.fillRect(x - 9, y, 18, 3);
@@ -4322,6 +4338,7 @@ export function createGame(canvas, onUi) {
     toasts = [];
     sticks = [];
     lying = sitting = working = false;
+    lesson = null;
     told = placing = report = afterReport = scene = chop = inside = null;
     for (const t of trees) t.gone = false;
     tab = "you";
@@ -4396,6 +4413,7 @@ export function createGame(canvas, onUi) {
     for (const p of saved.people || [])
       if (p.look) S.people.push({ ...being(p.id, p.name, 0, 0, "rest"), ...p });
     for (const p of S.people) if (p.look) dress(p.id, p.look);
+    boy().teach ||= 1; // saves from before teaching was a skill
     if (S.view.today === true) S.view = { ...S.view, today: "wolf" };
     if (Array.isArray(saved.log)) Object.assign(S, { history: saved.log, log: 0 });
     trees.forEach((t, i) => (t.gone = S.gone.includes(i)));
@@ -4439,6 +4457,9 @@ export function createGame(canvas, onUi) {
     openWho,
     get cam() {
       return { ...cam, sc };
+    },
+    get lesson() {
+      return lesson;
     },
     get stick() {
       return stick;
