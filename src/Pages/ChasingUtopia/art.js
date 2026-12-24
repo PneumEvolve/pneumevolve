@@ -245,7 +245,7 @@ export const BOY = human("#2d1c14", "#8a5b3a", "#5f3d27");
 // The boy sitting down: the same sprite with his legs tucked away
 export const SIT = mk(BOY.s[0].width, BOY.s[0].height - 4);
 SIT.getContext("2d").drawImage(BOY.s[0], 0, 0);
-export const FOLK = [
+const FOLK = [
   human("#b98a3a", "#3f6fa8", "#2c5080"),
   human("#5a2f1c", "#a8483f", "#7a322c"),
   human("#ecebe4", "#6f8159", "#4e5b40"),
@@ -387,6 +387,131 @@ export const SHED = (() => {
   return outline(c);
 })();
 
+// A one-room hut, with the same roof as the storehouse
+export const HUT = (() => {
+  const c = mk(42, 38),
+    g = c.getContext("2d"),
+    f = (col, x, y, w, h) => {
+      g.fillStyle = col;
+      g.fillRect(x, y, w, h);
+    };
+  f("#b98a5a", 5, 18, 32, 20);
+  for (let i = 0; i < 4; i++) f("#976b41", 5, 22 + i * 5, 32, 1);
+  f("#7f5b38", 5, 18, 2, 20);
+  f("#7f5b38", 35, 18, 2, 20);
+  for (let y = 0; y < 20; y++) {
+    const w = 10 + Math.round(y * 1.7);
+    f(
+      y % 5 === 4 ? "#8a6a2c" : y % 5 === 0 ? "#dbb55f" : "#c9a04a",
+      21 - Math.min(21, w / 2),
+      y,
+      Math.min(42, w),
+      1,
+    );
+  }
+  f("#5d3d2a", 16, 24, 10, 14);
+  f("#3a261a", 17, 25, 8, 13);
+  f("#5d3d2a", 28, 24, 6, 6);
+  f("#ffe59a", 29, 25, 4, 4);
+  return outline(c);
+})();
+// The trader's shop: a counter under a striped roof
+export const STALL = (() => {
+  const c = mk(38, 32),
+    g = c.getContext("2d"),
+    f = (col, x, y, w, h) => {
+      g.fillStyle = col;
+      g.fillRect(x, y, w, h);
+    };
+  f("#7f5b38", 2, 8, 2, 24);
+  f("#7f5b38", 34, 8, 2, 24);
+  for (let i = 0; i < 6; i++) {
+    const col = i % 2 ? "#f3ead8" : "#7a4f9a";
+    f(col, 1 + i * 6, 0, 6, 9);
+    f(col, 2 + i * 6, 9, 4, 2);
+  }
+  f("#a9794b", 1, 20, 36, 3);
+  f("#8a5f39", 2, 23, 34, 9);
+  f("#6f4a2b", 13, 23, 1, 9);
+  f("#6f4a2b", 24, 23, 1, 9);
+  f("#c4463a", 6, 17, 4, 3);
+  f("#ffd97a", 28, 17, 3, 3);
+  return outline(c);
+})();
+export const TENT = bake(
+  [
+    "............p.............",
+    "...........wwd............",
+    "..........wwwwd...........",
+    ".........wwwwwdd..........",
+    "........wwwwkwwdd.........",
+    ".......wwwwkkwwwdd........",
+    "......wwwwwkkkwwwdd.......",
+    ".....wwwwwkkkkwwwwdd......",
+    "....wwwwwwkkkkkwwwwdd.....",
+    "...wwwwwwkkkkkkwwwwwdd....",
+    "..wwwwwwwkkkkkkkwwwwwdd...",
+    ".wwwwwwwkkkkkkkkwwwwwwdd..",
+    "wwwwwwwwkkkkkkkkkwwwwwwdd.",
+  ],
+  { w: "#d8c9a4", d: "#a8956c", k: "#3b2f26", p: "#7a5534" },
+);
+export const STUMP = bake(
+  ["..llllll..", ".lwwwwwwl.", ".lwllllwl.", ".dlwwwwld.", ".dddddddd.", "dd.dddd.dd"],
+  {
+    l: "#a9794b",
+    w: "#e0b98a",
+    d: "#5d3d2a",
+  },
+);
+export const LAMP = bake(
+  [
+    "..kkkk....",
+    ".k...k....",
+    ".k..kkk...",
+    ".k..kykk..",
+    ".k..yoyk..",
+    ".k..yoyk..",
+    ".k..kkkk..",
+    ".k........",
+    ".k........",
+    ".k........",
+    "kkk.......",
+  ],
+  { k: "#4a3a30", y: "#ffe59a", o: "#ff9d4a" },
+);
+const LOG = bake([".bbbbbbb..", "bbdbbbdwl.", "bdbbdbwlwl", "bbbdbbwwlw", ".ddddddww."], {
+  b: "#8a5f39",
+  d: "#5d3d2a",
+  w: "#e0b98a",
+  l: "#b98a5a",
+});
+const BOARD = bake(["....llllll", "...lbbbbbd", "..lbbbbbd.", ".lbbbbbd..", "lbbbbbd...", "dddddd...."], {
+  l: "#e8c48e",
+  b: "#cfa066",
+  d: "#8a5f39",
+});
+const COPPER = bake(
+  ["..cccc..", ".clllcd.", "clcccccd", "clccdccd", "clccdccd", "cccccccd", ".cccccd.", "..dddd.."],
+  {
+    c: "#d07a3e",
+    l: "#ffc08a",
+    d: "#8d4a22",
+  },
+);
+const TREAT = bake(["bb.....bb", "bbb...bbb", ".bbbbbbb.", ".ddddddd.", "bbd...bbd", "bd.....bd"], {
+  b: "#e0b070",
+  d: "#a87539",
+});
+const COLLAR = bake(
+  ["..pppp...", ".p....p..", "p......p.", "p......p.", ".pwppwp..", "..pypp...", "...yy....", "...yy...."],
+  {
+    p: "#e24d8f",
+    w: "#ffffff",
+    y: "#ffe27a",
+  },
+);
+
 // ---------- The map ----------
 export const RW = 58; // river width
 export const riverX = (y) => 38 * T + Math.round(Math.sin(y / 70) * 9 + Math.sin(y / 23) * 3); // left bank at a given y
@@ -520,6 +645,17 @@ for (let i = 0; i < 6000 && bushes.length < 6; i++) {
 }
 // The town stockpile, where the player manages the villagers
 export const STORE = { x: 742, y: 252 };
+// Where newcomers put up their tents
+export const tents = [
+  { x: 846, y: 272 },
+  { x: 852, y: 318 },
+  { x: 800, y: 352 },
+  { x: 700, y: 346 },
+  { x: 820, y: 236 },
+  { x: 880, y: 294 },
+  { x: 884, y: 250 },
+  { x: 838, y: 350 },
+];
 const solids = [
   ...trees,
   ...rocks,
@@ -536,6 +672,7 @@ export const wet = (x, y) => {
 // Keeps someone from walking through trees, rocks and fires
 export function push(o, extra = []) {
   for (const t of [...solids, ...extra]) {
+    if (t.gone) continue; // a tree that was cleared for good
     const dx = o.x - t.x,
       dy = o.y - t.y,
       d = Math.hypot(dx, dy);
@@ -559,9 +696,11 @@ const COL = {
 };
 export const ART = {};
 for (const k in COL) ART[k] = wolfSet(...COL[k], k === "pup");
-const PEOPLE = { cook: 0, hunter: 1, man: 2 };
-export const portrait = (id) =>
-  (id === "boy" ? BOY.d[0] : id in PEOPLE ? FOLK[PEOPLE[id]].d[0] : ART[id].a).toDataURL();
+// What each person looks like. Newcomers get dressed as they arrive: [hair, shirt, shirt in the shade]
+const LOOKS = { boy: BOY, cook: FOLK[0], hunter: FOLK[1], man: FOLK[2] };
+export const dress = (id, look) => (LOOKS[id] = human(...look));
+export const sprites = (id) => LOOKS[id] || FOLK[0];
+export const portrait = (id) => (LOOKS[id]?.d[0] || ART[id]?.a || BOY.d[0]).toDataURL();
 
 // What the sky is doing
 const SUN = [
@@ -602,4 +741,10 @@ export const ICONS = {
   branch: BRANCH.toDataURL(),
   flint: FLINT.toDataURL(),
   stone: STONE.toDataURL(),
+  log: LOG.toDataURL(),
+  board: BOARD.toDataURL(),
+  copper: COPPER.toDataURL(),
+  treat: TREAT.toDataURL(),
+  collar: COLLAR.toDataURL(),
+  lantern: LAMP.toDataURL(),
 };

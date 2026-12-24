@@ -63,8 +63,14 @@ function Header({ ui }) {
           </b>
         </span>
       )}
+      {ui.wild !== null && (
+        <span className="cu-stat" title="How wild you are. Below 30, the wolves stop understanding you.">
+          Wild <Bar value={ui.wild} max={100} className={ui.wild < 30 ? "cu-wild cu-tame" : "cu-wild"} />
+          <b>{ui.wild}</b>
+        </span>
+      )}
       {ui.lang !== null && (
-        <span className="cu-stat">
+        <span className={ui.wild === null ? "cu-stat" : "cu-stat cu-lang"}>
           Language <Bar value={ui.lang} max={100} className="cu-words" />
           <b>{ui.lang}</b>
         </span>
@@ -74,19 +80,20 @@ function Header({ ui }) {
 }
 
 // The panels at the sides of the screen. Their titles show and hide them.
-function Side({ id, title, hotkey, open, onToggle, children }) {
+function Side({ id, title, hotkey, open, sign = open ? "−" : "+", onToggle, children }) {
   return (
     <section className={`cu-side cu-${id}`}>
       <button aria-expanded={open} onClick={onToggle}>
-        {title} <span aria-hidden="true">{open ? "−" : "+"}</span> <kbd>{hotkey}</kbd>
+        {title} <span aria-hidden="true">{sign}</span> <kbd>{hotkey}</kbd>
       </button>
       {open && children}
     </section>
   );
 }
 
-// What counts toward tomorrow morning's comfort, and what's done already
-function Today({ today }) {
+// What counts toward tomorrow morning's comfort, and what's done already.
+// One page for each half of the boy. The pack is on the wolf page.
+function Today({ today, page }) {
   const list = (title, rows) => (
     <div className="cu-list">
       <h3>{title}</h3>
@@ -97,8 +104,7 @@ function Today({ today }) {
               {x.done ? "✓" : ""}
             </span>
             <span>
-              {x.label}
-              {x.more && <small>{x.more}</small>}
+              {x.label} {x.more && <small>{x.more}</small>}
             </span>
             <b>+{x.worth}</b>
           </li>
@@ -109,14 +115,10 @@ function Today({ today }) {
   return (
     <>
       {list(
-        "You, wolf half",
-        today.mine.filter((x) => !x.human),
+        "You",
+        today.mine.filter((x) => !!x.human === (page === "human")),
       )}
-      {list(
-        "You, human half",
-        today.mine.filter((x) => x.human),
-      )}
-      {today.pack.length > 0 && list("The pack", today.pack)}
+      {page === "wolf" && today.pack.length > 0 && list("The pack", today.pack)}
     </>
   );
 }
@@ -145,7 +147,7 @@ function Speech({ talk, onAsk }) {
       </p>
       {askable && <small>Pick a phrase to ask about.</small>}
       {talk.asked && talk.line.some((p) => !p.known) && (
-        <small>You can ask him about another one tomorrow.</small>
+        <small>You can ask about another one tomorrow.</small>
       )}
     </div>
   );
@@ -215,7 +217,7 @@ function Parts({ parts }) {
 }
 
 // One wolf or person. Tap the name for the details.
-function Card({ who, open, onOpen, onJob }) {
+function Card({ who, open, onOpen, onJob, corner, children }) {
   return (
     <li className="cu-card">
       <button className="cu-name" aria-expanded={open} onClick={onOpen}>
@@ -227,6 +229,8 @@ function Card({ who, open, onOpen, onJob }) {
         </span>
         <span aria-hidden="true">{open ? "−" : "+"}</span>
       </button>
+      {corner}
+      {children}
       {who.jobs.length > 0 && (
         <div className="cu-jobs" role="group" aria-label={`Job for ${who.name}`}>
           {who.jobs.map(([job, label]) => (
@@ -263,6 +267,47 @@ function Card({ who, open, onOpen, onJob }) {
         </div>
       )}
     </li>
+  );
+}
+
+// One wolf or person, from clicking on them
+function Who({ menu, onGesture, onJob, onClose }) {
+  const box = useRef(null);
+  const [open, setOpen] = useState(false);
+  const { who, acts } = menu;
+  // Buttons disappear once they're used, so keep the focus somewhere useful
+  useEffect(() => {
+    const find = (q) => box.current?.querySelector(q);
+    (find(".cu-acts button") || find(".cu-close"))?.focus({ preventScroll: true });
+  }, [who.id, acts.length]);
+  return (
+    <div className="cu-talk cu-who" role="dialog" aria-label={who.name} ref={box}>
+      <ul>
+        <Card
+          who={who}
+          open={open}
+          onOpen={() => setOpen(!open)}
+          onJob={onJob}
+          corner={
+            <button className="cu-close" onClick={onClose}>
+              Close <kbd>E</kbd>
+            </button>
+          }
+        >
+          {(menu.text || menu.hint || acts.length > 0) && (
+            <div className="cu-acts">
+              {menu.text && <p>{menu.text}</p>}
+              {acts.map(([id, label]) => (
+                <button key={id} onClick={() => onGesture(id)}>
+                  {label}
+                </button>
+              ))}
+              {menu.hint && <small>{menu.hint}</small>}
+            </div>
+          )}
+        </Card>
+      </ul>
+    </div>
   );
 }
 
@@ -335,6 +380,19 @@ function Panel({ menu, onTab, onJob, onClose }) {
               <Parts parts={you.comfort.parts} />
             </section>
           )}
+          {you.wild && (
+            <section>
+              <h3>How wild you are</h3>
+              <p className="cu-row">
+                <Bar value={you.wild.n} max={100} className="cu-wild" /> <b>{you.wild.n}</b>
+              </p>
+              <p>{you.wild.text}</p>
+              <p>
+                Sleeping in the pile, howling and hunting make you wilder. Talking, trading and sleeping
+                indoors make you tamer.
+              </p>
+            </section>
+          )}
           <section>
             <h3>Your body</h3>
             <p>Energy {you.energy}</p>
@@ -372,6 +430,11 @@ function Panel({ menu, onTab, onJob, onClose }) {
 
       {tab === "wolves" && (
         <>
+          {menu.lost && (
+            <p className="cu-note cu-warn">
+              The wolves don't understand you anymore, so they've all gone back to what they do best.
+            </p>
+          )}
           {menu.forest && (
             <p className="cu-note">
               The forest was at <b>{menu.forest.have}</b> last night. That's every wolf added up, plus your
@@ -387,7 +450,13 @@ function Panel({ menu, onTab, onJob, onClose }) {
         <>
           {menu.stock && (
             <p className="cu-note">
-              The stockpile has <b>{menu.stock.cooked}</b> cooked and <b>{menu.stock.raw}</b> raw meat
+              {menu.stock.total !== null && (
+                <>
+                  The village's comfort was <b>{menu.stock.total}</b> of {menu.stock.best} last night.{" "}
+                  {menu.stock.full && "When everyone is as comfortable as they can be, somebody new comes. "}
+                </>
+              )}
+              The storehouse has <b>{menu.stock.cooked}</b> cooked and <b>{menu.stock.raw}</b> raw meat
               {menu.stock.more.map((t) => `, ${t}`).join("")}. The village eats {menu.stock.eats} cooked a
               day.
             </p>
@@ -456,6 +525,13 @@ function Report({ menu, onClose }) {
               <Halves wolf={menu.mine.wolf} human={menu.mine.human} />
             </p>
             <Parts parts={menu.mine.parts} />
+            {menu.wild && (
+              <p>
+                {menu.wild.from === menu.wild.to
+                  ? `You're ${menu.wild.to} wild, same as yesterday.`
+                  : `You're ${menu.wild.to} wild. Yesterday you were ${menu.wild.from}.`}
+              </p>
+            )}
           </section>
         )}
         {menu.forest && (
@@ -486,9 +562,25 @@ function Report({ menu, onClose }) {
         </section>
         {menu.village && (
           <section>
-            <h3>The village stockpile</h3>
+            <h3>The village storehouse</h3>
             <Things rows={menu.village.things} />
             <p>{menu.village.text}</p>
+          </section>
+        )}
+        {menu.village?.total != null && (
+          <section>
+            <h3>The village: {menu.village.total}</h3>
+            <ul className="cu-parts">
+              {menu.village.who.map((p) => (
+                <li key={p.name}>
+                  <span>
+                    {p.name}
+                    <small>{p.why}</small>
+                  </span>
+                  <b>{p.have}</b>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
         {menu.brought.length > 0 && (
@@ -602,12 +694,84 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
             </p>
             {r.cannot && <p>{r.cannot}</p>}
           </div>
-          <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
-            Choose a spot
-          </button>
+          {r.gives ? (
+            <span className="cu-two">
+              <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
+                Make
+              </button>
+              <button disabled={!!r.cannot} onClick={() => onMake(r.id, true)}>
+                Make all
+              </button>
+            </span>
+          ) : (
+            <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
+              Choose a spot
+            </button>
+          )}
         </div>
       ))}
       {menu.recipes.length === 0 && <p className="cu-note">You don't know how to make anything yet.</p>}
+    </div>
+  );
+}
+
+// Selling to the trader, and buying things for the forest
+function Shop({ menu, onSell, onBuy, onClose }) {
+  const box = useRef(null);
+  useEffect(() => {
+    box.current?.querySelector(".cu-recipe button:not(:disabled)")?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className="cu-menu cu-craft cu-shop" role="dialog" aria-label="The trader's shop" ref={box}>
+      <MenuTop title="The trader's shop" hotkey="E" onClose={onClose} />
+      <p className="cu-carry">
+        <span>
+          <img src={ICONS.copper} alt="" /> You have <b>{menu.copper}</b> copper
+        </span>
+        <span>
+          He has <b>{menu.purse}</b> left today
+        </span>
+        <span>
+          You're <b>{menu.wild}</b> wild
+        </span>
+      </p>
+      <h3>He buys</h3>
+      {menu.sell.length === 0 && <p>You have nothing he wants.</p>}
+      {menu.sell.map((x) => (
+        <div className="cu-recipe" key={x.id}>
+          <p className="cu-carry">
+            <span>
+              <img src={ICONS[x.id]} alt="" /> {x.name} <b>{x.n}</b>
+            </span>
+            <small>{x.price} copper each</small>
+          </p>
+          <span className="cu-two">
+            {[...new Set([1, Math.min(10, x.most), x.most])]
+              .filter((n) => n > 0 && n <= x.most)
+              .map((n) => (
+                <button key={n} onClick={() => onSell(x.id, n)}>
+                  Sell {n}
+                </button>
+              ))}
+            {x.most < 1 && <small>He's out of copper</small>}
+          </span>
+        </div>
+      ))}
+      <h3>He sells</h3>
+      {menu.buy.map((x) => (
+        <div className="cu-recipe" key={x.id}>
+          <div>
+            <h3>
+              <img src={ICONS[x.id]} alt="" /> {x.name}
+              {x.own > 0 && ` (you have ${x.own})`}
+            </h3>
+            <p>{x.about}</p>
+          </div>
+          <button disabled={!x.can} onClick={() => onBuy(x.id)}>
+            Buy for {x.price}
+          </button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -634,7 +798,7 @@ export default function ChasingUtopia() {
   };
 
   return (
-    <div className="cu-root">
+    <div className={ui?.touch ? "cu-root cu-touch" : "cu-root"}>
       {ui && <Header ui={ui} />}
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
@@ -656,8 +820,15 @@ export default function ChasingUtopia() {
           </Side>
         )}
         {ui?.today && !ui.menu && (
-          <Side id="today" title="Today" hotkey="T" open={ui.view.today} onToggle={press("toggle", "today")}>
-            <Today today={ui.today} />
+          <Side
+            id="today"
+            title={ui.view.today ? `Today: ${ui.view.today} half` : "Today"}
+            hotkey="T"
+            open={!!ui.view.today}
+            sign={{ wolf: "›", human: "−" }[ui.view.today] || "+"}
+            onToggle={press("toggle", "today")}
+          >
+            <Today today={ui.today} page={ui.view.today} />
           </Side>
         )}
 
@@ -665,7 +836,7 @@ export default function ChasingUtopia() {
           <div className="cu-place">
             <p aria-live="polite">
               {ui.placing.problem ||
-                `Tap where you want the ${ui.placing.name.toLowerCase()}, or move it with the arrow keys.`}
+                `${ui.touch ? "Tap" : "Click"} where you want the ${ui.placing.name.toLowerCase()}${ui.touch ? "" : ", or move it with WASD"}.`}
             </p>
             <div>
               <button onClick={press("cancel")}>
@@ -731,8 +902,24 @@ export default function ChasingUtopia() {
         {ui?.menu?.kind === "craft" && (
           <CraftMenu
             menu={ui.menu}
-            onMake={(id) => game.current?.make(id)}
+            onMake={(id, all) => game.current?.make(id, all)}
             onTakeApart={() => game.current?.takeApart()}
+            onClose={() => game.current?.closeMenu()}
+          />
+        )}
+        {ui?.menu?.kind === "shop" && (
+          <Shop
+            menu={ui.menu}
+            onSell={(id, n) => game.current?.sell(id, n)}
+            onBuy={(id) => game.current?.buy(id)}
+            onClose={() => game.current?.closeMenu()}
+          />
+        )}
+        {ui?.menu?.kind === "who" && (
+          <Who
+            menu={ui.menu}
+            onGesture={(id) => game.current?.gesture(id)}
+            onJob={(id, job) => game.current?.setJob(id, job)}
             onClose={() => game.current?.closeMenu()}
           />
         )}

@@ -56,6 +56,64 @@
   font-weight: 700;
   line-height: 1.3;
 }
+/* Your site styles every table, image and section. Doubling up .cu-root makes sure these win inside the game. */
+.cu-root.cu-root :is(table, thead, tbody, tr, th, td) {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: inherit;
+  overflow: visible;
+  white-space: normal;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.cu-root.cu-root table {
+  display: table;
+  width: 100%;
+  margin: 0 0 6px;
+  border-collapse: collapse;
+  font-size: inherit;
+}
+.cu-root.cu-root :is(th, td) {
+  padding: 3px 0 3px 10px;
+  font-size: inherit;
+  font-weight: 400;
+  text-align: right;
+  vertical-align: middle;
+}
+.cu-root.cu-root :is(tr, th, td):hover {
+  background: none;
+}
+.cu-root.cu-root tbody th {
+  padding-left: 0;
+  text-align: left;
+}
+.cu-root.cu-root thead th {
+  font-size: 14px;
+  color: var(--cu-soft);
+}
+.cu-root.cu-root td.cu-up {
+  color: var(--cu-leaf);
+}
+.cu-root.cu-root td.cu-warn {
+  color: #ffb08c;
+}
+.cu-root.cu-root img {
+  display: inline-block;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.cu-root section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
 .cu-stat b {
   font-variant-numeric: tabular-nums;
 }
@@ -129,6 +187,12 @@
 .cu-bar.cu-words i {
   background: #a9b4ff;
 }
+.cu-bar.cu-wild i {
+  background: #d9a5ff;
+}
+.cu-bar.cu-tame i {
+  background: var(--cu-warm);
+}
 .cu-bar.cu-energy i {
   background: #ffe27a;
 }
@@ -164,7 +228,7 @@
   image-rendering: pixelated;
   touch-action: none;
 }
-/* Quests on the left, today's list on the right */
+/* Quests on the left, today's list on the right. Clicks go through them to whoever is behind. */
 .cu-side {
   position: absolute;
   top: 12px;
@@ -172,10 +236,12 @@
   gap: 6px;
   max-height: calc(100% - 190px);
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   pointer-events: none;
 }
 .cu-side > button {
+  white-space: nowrap;
   min-height: 34px;
   padding: 2px 12px;
   border: 3px solid var(--cu-black);
@@ -188,7 +254,10 @@
   width: min(320px, 46%);
   justify-items: start;
 }
+/* Only has to stay clear of the buttons under it */
 .cu-today {
+  max-height: calc(100% - 138px);
+  gap: 4px;
   right: 12px;
   width: min(270px, 46%);
   justify-items: end;
@@ -207,7 +276,9 @@
 }
 .cu-list {
   width: 100%;
+  padding: 5px 10px 6px;
   font-size: 14px;
+  line-height: 1.25;
 }
 .cu-list h3 {
   color: var(--cu-leaf);
@@ -220,10 +291,9 @@
   grid-template-columns: 16px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: start;
-  padding-top: 4px;
+  padding-top: 2px;
 }
 .cu-list small {
-  display: block;
   font-size: 13px;
   color: #ffc9ad;
 }
@@ -234,7 +304,7 @@
 .cu-box {
   width: 16px;
   height: 16px;
-  margin-top: 2px;
+  margin-top: 1px;
   border: 2px solid var(--cu-soft);
   font-size: 12px;
   line-height: 12px;
@@ -274,6 +344,13 @@
   border: 3px solid var(--cu-black);
   background: var(--cu-panel);
   font-weight: 700;
+}
+/* Touch screens: no keys to show, and the joystick needs the bottom corner */
+.cu-touch kbd {
+  display: none;
+}
+.cu-touch .cu-toasts {
+  bottom: 132px;
 }
 .cu-actions {
   position: absolute;
@@ -451,6 +528,57 @@
   color: var(--cu-night);
 }
 
+/* One wolf or person. Low on the screen, so you can still see them. */
+.cu-who {
+  width: min(600px, calc(100% - 24px));
+  padding: 10px 14px 12px;
+}
+.cu-who .cu-close {
+  min-height: 44px;
+  padding: 0 12px;
+  background: #0f211c;
+  border: 3px solid var(--cu-line);
+}
+.cu-who ul {
+  list-style: none;
+}
+.cu-who .cu-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0;
+  border: 0;
+}
+.cu-who .cu-acts,
+.cu-who .cu-jobs {
+  grid-column: 1 / -1;
+}
+.cu-who .cu-name {
+  font-size: 17px;
+}
+.cu-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cu-acts p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.cu-acts button {
+  min-height: 46px;
+  padding: 0 16px;
+  background: var(--cu-leaf);
+  border: 3px solid var(--cu-black);
+  color: var(--cu-night);
+  font-weight: 700;
+}
+.cu-who small,
+.cu-acts small {
+  display: block;
+  font-size: 14px;
+  color: var(--cu-soft);
+}
+
 /* ---------- The panel, the morning report and the log ---------- */
 .cu-menu {
   top: 12px;
@@ -550,25 +678,8 @@
   content: "• ";
   color: var(--cu-leaf);
 }
-.cu-report table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 6px;
-}
-.cu-report td,
-.cu-report th {
-  padding: 3px 0 3px 10px;
-  text-align: right;
-  font-weight: 400;
+.cu-report :is(td, th) {
   font-variant-numeric: tabular-nums;
-}
-.cu-report thead th {
-  font-size: 14px;
-  color: var(--cu-soft);
-}
-.cu-report tbody th {
-  padding-left: 0;
-  text-align: left;
 }
 .cu-report table img {
   width: 22px;
@@ -718,7 +829,30 @@
   color: var(--cu-soft);
   cursor: default;
 }
+.cu-two {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.cu-recipe h3 img {
+  width: auto;
+  height: 18px;
+  vertical-align: middle;
+}
+.cu-shop > h3 {
+  margin-top: 18px;
+}
+.cu-shop .cu-recipe button {
+  padding: 0 12px;
+}
 
+/* Short screens: keep the messages from covering the quests */
+@media (max-height: 760px) {
+  .cu-toasts span:nth-last-of-type(n + 4) {
+    display: none;
+  }
+}
 @media (max-width: 640px) {
   .cu-header {
     gap: 2px 14px;
@@ -744,6 +878,10 @@
   .cu-side {
     max-height: 48%;
   }
+  .cu-side > button {
+    padding: 2px 8px;
+    font-size: 15px;
+  }
   .cu-goal,
   .cu-list {
     padding: 6px 9px;
@@ -760,8 +898,16 @@
     margin: -14px -14px 10px;
     padding: 12px;
   }
-  .cu-card {
+  .cu-card,
+  .cu-recipe {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .cu-two {
+    justify-content: flex-start;
+  }
+  /* It's in the panel too, and there isn't much room up here */
+  .cu-stat.cu-lang {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

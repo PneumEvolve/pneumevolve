@@ -4,6 +4,14 @@
 import {
   ART,
   AXE,
+  HUT,
+  LAMP,
+  STALL,
+  STUMP,
+  TENT,
+  dress,
+  sprites,
+  tents,
   BOY,
   BR,
   BRANCH,
@@ -13,7 +21,6 @@ import {
   DEN,
   FIRE,
   FLINT,
-  FOLK,
   HH,
   HOUSES,
   MEAT,
@@ -67,7 +74,7 @@ export const CFG = {
   roam: 360, // how far a wolf goes from home to follow tracks
 
   // Comfort is counted every morning, one wolf at a time. The forest's comfort is everyone's added up.
-  wolfComfort: { meal: 3, pile: 3, howl: 2, hunt: 2, fire: 3, pet: 1 },
+  wolfComfort: { meal: 3, pile: 3, howl: 2, hunt: 2, fire: 3, pet: 1, treat: 3, collar: 2 },
   arrivals: [42, 56, 72], // forest comfort that brings each new wolf
   maxPack: 7, // including the boy
   // The boy's comfort has two halves, worth 10 each. The wolf half counts toward the forest.
@@ -85,6 +92,7 @@ export const CFG = {
   // Scavenging
   perBush: 3, // berries
   perRock: { stone: 2, flint: 1 },
+  nightEyes: 4, // tracking needed to see tracks in the dark, and hunting needed to see animals
   flintLevel: 2, // scavenging needed to spot flint
   gather: 4, // seconds to pick something up, divided by scavenging
   placeRange: 72, // how far from the boy he can place something
@@ -107,6 +115,27 @@ export const CFG = {
   manFar: 150, // how far a wolf stays from a hunter it doesn't know
   together: 50, // a wolf and a person both need this much before they'll follow you together
   safeDay: 2, // what both sides gain from a day when somebody was in the forest and nothing went wrong
+
+  // How wild everyone is, from 0 (tame) to 100 (wild). Wolves and the boy start at 100, people near 0.
+  wild: {
+    boy: { pile: 5, howl: 3, hunt: 2, inside: -4, phrase: -2, chat: -1 }, // a chat counts once a day for each person
+    wolf: { hunt: 2, howl: 1, treat: -8, collar: -6 },
+    person: { forest: 2, village: -1 },
+  },
+  copperPerWild: 5, // every 5 copper that goes through the boy's hands costs him 1
+  fading: 50, // the wolves start to sound far away
+  deaf: 30, // below this they don't understand him anymore
+
+  // Growing the village
+  storeGoal: 50, // meat in the storehouse, raw or cooked
+  peopleMax: 10,
+  villageComfort: { meal: 4, home: 4, store: 2 }, // each night, for each person
+  chop: 2.5, // seconds to chop down a tree
+  // The trader. He only has so much copper a day, and he falls asleep unless somebody pays him.
+  purse: 60,
+  wake: 2,
+  sell: { meat: 1, cooked: 3, berries: 1, branch: 1, stone: 1, flint: 3, board: 2 },
+  buy: { treat: 6, collar: 40, lantern: 60 },
 
   // Language and the village
   phraseWorth: 5, // how much each learned phrase adds to the language meter (out of 100)
@@ -137,7 +166,41 @@ export const RECIPES = {
     work: 6,
   },
 };
+// where: "pile" is near the wolves, "village" is across the river, "any" is either side.
+// town: what the village has scavenged counts too. big: how much more room it needs than a fire.
+Object.assign(RECIPES, {
+  boards: { name: "Boards", about: "One log makes four boards.", needs: { log: 1 }, gives: { board: 4 } },
+  hut: {
+    name: "Hut",
+    about:
+      "In the village, somebody moves in. In the forest, it's yours to sleep in. Branches and stones from the village count too.",
+    needs: { board: 12, branch: 10, stone: 6 },
+    work: 14,
+    where: "any",
+    town: true,
+    big: 13,
+  },
+  stall: {
+    name: "Shop",
+    about: "A little market shop for the trader. Branches from the village count too.",
+    needs: { board: 8, branch: 4 },
+    work: 10,
+    where: "village",
+    town: true,
+    big: 10,
+  },
+  lamp: {
+    name: "Lantern",
+    about: "A fire that nobody is scared of. Hang it close to the pile and every wolf gets the comfort.",
+    needs: { lantern: 1 },
+    work: 1,
+    where: "pile",
+    big: -5,
+  },
+});
+RECIPES.stock.big = 9;
 const NAMES = { branch: "Branches", flint: "Flint", stone: "Stones" };
+const WOOD = { log: "Logs", board: "Boards" };
 // Where people put what they find
 const TOWN = { berries: "townBerries", branch: "townBranch", stone: "townStone" };
 // Everything the morning report keeps track of
@@ -151,6 +214,11 @@ const THINGS = {
   townBerries: "Berries",
   townBranch: "Branches",
   townStone: "Stones",
+  ...WOOD,
+  copper: "Copper",
+  treat: "Dog treats",
+  collar: "Sparkly collars",
+  lantern: "Lanterns",
 };
 
 export const JOBS = {
@@ -168,6 +236,37 @@ const NEW = [
   ["The quiet wolf", 1.6, 0.6],
 ];
 
+// People who come to live in the village. The trader is always first. The rest are made up as they arrive.
+const TRADER_LOOK = ["#2b2233", "#7a4f9a", "#573572"];
+const HAIR = ["#2d1c14", "#6b3f22", "#b98a3a", "#a5482e", "#1f1f28", "#8a8378"];
+const SHIRTS = [
+  ["#4f8a6b", "#376450"],
+  ["#c08a3e", "#8f642a"],
+  ["#5a78b8", "#3f568a"],
+  ["#b0607a", "#814358"],
+  ["#7d7a55", "#59573b"],
+  ["#4c9aa8", "#336d78"],
+];
+// [name, is it a woman]
+const ROMANS = [
+  ["Marcus", false],
+  ["Livia", true],
+  ["Quintus", false],
+  ["Flavia", true],
+  ["Gaius", false],
+  ["Tullia", true],
+  ["Lucius", false],
+  ["Cassia", true],
+  ["Titus", false],
+  ["Drusilla", true],
+];
+const TRADES = [
+  { track: 1.2, kill: 1.3, job: "hunt" },
+  { scav: 1.5, job: "scav" },
+  { cook: 1.5, job: "cook" },
+];
+
+const STICK = 46; // how far the thumb can push, in screen pixels
 const KEY = "chasing-utopia-2d-v1"; // where the save lives in localStorage
 const rnd = (a, b) => a + Math.random() * (b - a),
   dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -194,6 +293,11 @@ export function createGame(canvas, onUi) {
     fire: 0, // how used to fire it is, from 0 to 1
     knows: {}, // wolves: how much they trust each person
     trust: 0, // people: how much they trust wolves
+    wild: 100,
+    dog: false,
+    collar: false,
+    treated: false, // had a treat today
+    tent: null, // people: which tent they sleep in
     petted: false,
     last: null, // last night's comfort
     x: DEN.x,
@@ -203,9 +307,9 @@ export function createGame(canvas, onUi) {
     ...more,
   });
   const folk = () => [
-    being("cook", "The cook", 0, 0, "cook", { human: true, ...HOMES.cook, f: -1, cook: 5 }),
-    being("hunter", "The hunter", 0.2, 0.3, "rest", { human: true, ...HUNTER, f: -1 }),
-    being("man", "The old man", 0, 0, "sit", { human: true, ...MAN }),
+    being("cook", "The cook", 0, 0, "cook", { human: true, wild: 0, ...HOMES.cook, f: -1, cook: 5 }),
+    being("hunter", "The hunter", 0.2, 0.3, "rest", { human: true, wild: 10, ...HUNTER, f: -1 }),
+    being("man", "The old man", 0, 0, "sit", { human: true, wild: 0, ...MAN }),
   ];
   const fresh = () => ({
     v: 1,
@@ -249,6 +353,30 @@ export function createGame(canvas, onUi) {
     townBerries: 0,
     townBranch: 0,
     townStone: 0,
+    nightTold: false, // he knows why the tracks disappear at night
+    chats: {}, // the last day he talked to each person
+    fill: false, // the old man asked for a full storehouse
+    full: false, // and got one
+    axe: false, // he gave the boy his axe
+    log: 0,
+    board: 0,
+    cut: {}, // which day each tree was chopped
+    gone: [], // trees that were cleared for good
+    huts: [], // { x, y, who }: nobody means it's the boy's
+    traderMet: false,
+    coin: false, // the boy knows what money is
+    copper: 0,
+    coins: 0, // copper handled since his wildness last dropped
+    stall: null,
+    awake: 0, // the last day the trader was paid to wake up
+    purse: CFG.purse, // copper he has left today
+    sold: false,
+    bought: false,
+    treat: 0,
+    lantern: 0,
+    lamps: [],
+    forgot: false, // the wolves have stopped listening before
+    dogs: false, // a wolf has become a dog before
     stockKnown: false, // he worked out how to make a stockpile
     store: null, // where it is
     brought: {}, // what everyone carried home today
@@ -257,11 +385,12 @@ export function createGame(canvas, onUi) {
     flint: 0,
     stone: 0,
     firstTrust: false, // a wolf has got used to fire
-    log: [], // everything that happened: [day, message]
+    history: [], // everything that happened: [day, message]
+    collar: 0, // sparkly collars nobody is wearing
     news: [], // the important parts, for the morning
     got: {}, // what came in today
     start: null, // what there was this morning
-    view: { quests: true, today: window.innerWidth > 700 }, // which side panels are open
+    view: { quests: true, today: window.innerWidth > 700 && "wolf" }, // which side panels are open
     mined: {}, // which day each stone deposit last gave stone
     fire: null, // your fire: { x, y, n: raw meat on it, left: seconds, ready: cooked and waiting }
     beings: [
@@ -277,7 +406,10 @@ export function createGame(canvas, onUi) {
     floats = [],
     talking = null,
     keys = {},
-    hold = null,
+    stick = null, // the thumb on a touch screen: where it landed, and where it is now
+    touch = window.matchMedia?.("(pointer: coarse)").matches || false,
+    hover = null, // whoever the mouse is over
+    whoId = null, // whose menu is open
     lying = false, // asleep in the pile
     told = null, // the last part of the day you were told about
     sitting = false, // resting by your fire
@@ -290,10 +422,14 @@ export function createGame(canvas, onUi) {
     howlT = 0,
     fading = false,
     gateT = 0,
-    menu = null, // "panel", "craft", "log", "report" or null
+    menu = null, // "panel", "who", "craft", "shop", "log", "report" or null
     tab = "you", // which part of the panel is open
     report = null, // what the morning screen shows
-    afterReport = null, // something that happens once it closes
+    afterReport = null,
+    scene = null, // something to say as soon as nothing else is open
+    chop = null, // the tree being chopped: { i, t }
+    inside = null, // the hut the boy is asleep in
+    // something that happens once it closes
     placing = null, // what you're choosing a spot for: { k, x, y }
     working = false, // building something
     openedAt = 0, // when the last conversation opened
@@ -317,13 +453,19 @@ export function createGame(canvas, onUi) {
   // You're only comforted by what you're used to
   const likesFire = (b) => (b.id === "boy" ? S.fireWarm : b.fire >= 1);
   const nearFire = () => S.fire && dist(S.fire, DEN) < CFG.nearPile;
+  const nearLamp = () => S.lamps.some((l) => dist(l, DEN) < CFG.nearPile);
   const inForest = (o) => o.x < riverX(o.y);
   // Things wolves keep away from, how far, and how used to each one a wolf is (1 is completely)
   const scares = () => [
     ...(S.fire ? [{ x: S.fire.x, y: S.fire.y, far: CFG.fireFar, used: (w) => w.fire }] : []),
     ...workers()
       .filter((p) => (p.with || p.out) && inForest(p))
-      .map((p) => ({ x: p.x, y: p.y, far: CFG.manFar, used: (w) => (w.knows[p.id] || 0) / 100 })),
+      .map((p) => ({
+        x: p.x,
+        y: p.y,
+        far: CFG.manFar,
+        used: (w) => (w.dog ? 1 : (w.knows[p.id] || 0) / 100),
+      })),
   ];
   const keepOff = (w, s) => (s.used(w) >= 1 ? 0 : 18 + (s.far - 18) * (1 - s.used(w)));
   // The nearest place to p that this wolf will go
@@ -353,13 +495,141 @@ export function createGame(canvas, onUi) {
   const person = (id) => S.people.find((p) => p.id === id);
   const hunter = () => person("hunter");
   // Everyone in the village who can get up and do something
-  const workers = () => S.people.filter((p) => p.id !== "man");
+  const workers = () => S.people.filter((p) => p.id !== "man" && p.id !== "trader");
+  const low1 = (p) => (p.look && p.id !== "trader" ? p.name : low(p.name)); // names keep their capital
+  const He = (p) => (p.she ? "She" : "He"),
+    his = (p) => (p.she ? "her" : "his"),
+    him = (p) => (p.she ? "her" : "him");
+  const inVillage = (o) => o.x > riverX(o.y);
+  const hutOf = (p) => S.huts.find((h) => h.who === p.id);
+  const homeOf = (p) => {
+    const hut = hutOf(p),
+      tent = p.tent !== null && tents[p.tent];
+    return hut ? { x: hut.x, y: hut.y + 14 } : tent ? { x: tent.x, y: tent.y + 13 } : HOMES[p.id] || HUNTER;
+  };
+  const housed = (p) => !!hutOf(p) || p.tent === null;
+  // Whoever has been in a tent the longest moves into an empty hut in the village
+  function moveIn() {
+    for (const hut of S.huts) {
+      if (hut.who || !inVillage(hut)) continue;
+      const p = S.people.find((o) => o.tent !== null);
+      if (!p) return;
+      hut.who = p.id;
+      p.tent = null;
+      note(`${p.name} moved into the hut.`);
+    }
+  }
+  function arrive(p) {
+    const taken = S.people.map((o) => o.tent),
+      tent = tents.findIndex((_, i) => !taken.includes(i));
+    if (tent < 0) return null;
+    p.tent = tent;
+    dress(p.id, p.look);
+    Object.assign(p, homeOf(p));
+    S.people.push(p);
+    return p;
+  }
+  // Somebody nobody has met before: a name, a look, and one thing they're good at
+  function stranger() {
+    const any = (list) => list[(Math.random() * list.length) | 0],
+      free = ROMANS.filter(([n]) => !S.people.some((p) => p.name === n)),
+      [name, she] = any(free.length ? free : ROMANS),
+      { job, ...skills } = any(TRADES);
+    return being("p" + S.day + "-" + S.people.length, name, 0, 0, job, {
+      human: true,
+      wild: 0,
+      she,
+      look: [any(HAIR), ...any(SHIRTS)],
+      ...skills,
+    });
+  }
+  // The village's comfort: everyone in it added up
+  const personTotal = (p) => (p.last ? sum(p.last) : 0),
+    villageTotal = () => S.people.reduce((a, p) => a + personTotal(p), 0),
+    stored = () => S.town + S.townCooked;
+
+  // Move somebody toward wild (up) or tame (down)
+  const deaf = () => boy().wild < CFG.deaf;
+  function shift(b, n) {
+    const was = b.wild,
+      now = Math.max(0, Math.min(100, was + n));
+    b.wild = now;
+    if (b.id === "boy") {
+      if (was >= CFG.fading && now < CFG.fading)
+        note("The wolves sound a little farther away than they used to.");
+      if (was < CFG.deaf && now >= CFG.deaf)
+        note("You can understand the wolves again. They'll listen to you.");
+      if (was >= CFG.deaf && now < CFG.deaf) forget();
+    } else if (!b.human) {
+      if (now <= 0 && !b.dog) becomeDog(b);
+      else if (b.dog && now >= 25) {
+        b.dog = false;
+        note(b.name + " is a wolf again.");
+        b.name = b.name.replace(/dog$/, "wolf");
+      }
+    }
+  }
+  // Too much talking and trading: the wolves can't understand him, and go back to what they do best
+  function forget() {
+    for (const w of wolves()) if (!w.dog) goWild(w);
+    note("The wolves don't understand you anymore.");
+    if (S.forgot) return;
+    S.forgot = true;
+    scene = () =>
+      talk("The pup", "You call him over. He tilts his head at you, one way and then the other.", [
+        [
+          "Call him again",
+          () =>
+            talk(
+              "You forgot how to talk to wolves",
+              `To him, it's just noise.\n\nThey've all gone back to what they do best. Sleep in the pile, howl and hunt until you're ${CFG.deaf} wild again.`,
+              [["Okay", save]],
+            ),
+        ],
+      ]);
+  }
+  function goWild(w) {
+    const own = { old: "track", mid: "hunt", pup: "hunt" }[w.id] || (w.track > w.kill ? "track" : "hunt");
+    if (w.carry) putDown(w);
+    Object.assign(w, { job: own, tr: null, goal: null, sn: 0 });
+  }
+  function becomeDog(w) {
+    w.dog = true;
+    if (w.job === "track" || w.job === "hunt") Object.assign(w, { job: "follow", tr: null });
+    note(w.name + " is a dog now.");
+    w.name = w.name.replace(/wolf$/, "dog");
+    if (S.dogs) return;
+    S.dogs = true;
+    scene = () =>
+      talk(
+        w.name,
+        "A stick lands at your feet. You bend down to add it to the pile.\n\nThere's a bark. That's not what the stick was for.",
+        [
+          [
+            "Throw it",
+            () =>
+              talk(
+                "A wolf became a dog",
+                "Dogs always understand you, and people don't scare them. But a dog won't track, hunt or go wild again on its own.",
+                [["Throw it again", save]],
+              ),
+          ],
+        ],
+      );
+  }
+  // Copper changes hands
+  function handled(copper) {
+    S.coins += copper;
+    const n = Math.floor(S.coins / CFG.copperPerWild);
+    S.coins -= n * CFG.copperPerWild;
+    if (n) shift(boy(), -n);
+  }
   // Once the village can hunt, the wolves won't hunt by day while anybody is out there
   const wolvesWait = () => S.taught && sky() === "light" && workers().some((p) => p.with || p.out);
   // A wolf who's following you, if this person and that wolf don't trust each other enough yet
   const clash = (p) =>
     wolves().find(
-      (w) => w.job === "follow" && (p.trust < CFG.together || (w.knows[p.id] || 0) < CFG.together),
+      (w) => w.job === "follow" && !w.dog && (p.trust < CFG.together || (w.knows[p.id] || 0) < CFG.together),
     );
   // Which jobs somebody can do
   const canDo = (b) =>
@@ -371,7 +641,7 @@ export function createGame(canvas, onUi) {
           "follow",
           "rest",
         ]
-      : ["track", "hunt", ...(b.scav >= 1 ? ["scav"] : []), "follow", "rest"];
+      : [...(b.dog ? [] : ["track", "hunt"]), ...(b.scav >= 1 ? ["scav"] : []), "follow", "rest"];
   const slot = (i) => ({
     x: DEN.x + [0, -26, 20, -4, 30, -30, 4][i % 7],
     y: DEN.y + [8, -8, -13, 18, 6, 12, -18][i % 7],
@@ -385,8 +655,8 @@ export function createGame(canvas, onUi) {
   const toast = (m) => {
     toasts.push({ id: ++toastId, m, until: clock + 6 });
     if (toasts.length > 4) toasts.shift();
-    S.log.push([S.day, m]);
-    if (S.log.length > 120) S.log.shift();
+    S.history.push([S.day, m]);
+    if (S.history.length > 120) S.history.shift();
   };
   const note = (m) => {
     toast(m);
@@ -409,10 +679,22 @@ export function createGame(canvas, onUi) {
   const resting = () => lying || sitting;
   // Light, getting dark, or dark. The boy has no clock, only the sky.
   const sky = () => (S.t < CFG.evening ? "light" : S.t < CFG.nightfall ? "dusk" : "dark");
-  const fires = () => [
+  const blocks = () => [
     ...[S.fire, S.site]
       .filter(Boolean)
-      .map((f) => (f.k === "stock" ? { x: f.x, y: f.y - 4, r: 11 } : { x: f.x, y: f.y, r: 5 })),
+      .map((f) =>
+        f.k === "stock"
+          ? { x: f.x, y: f.y - 4, r: 11 }
+          : f.k === "hut" || f.k === "stall"
+            ? { x: f.x, y: f.y - 8, r: 13 }
+            : { x: f.x, y: f.y, r: 5 },
+      ),
+    ...S.huts.map((h) => ({ x: h.x, y: h.y - 9, r: 15 })),
+    ...(S.stall ? [{ x: S.stall.x, y: S.stall.y - 3, r: 10, shop: true }] : []),
+    ...S.people
+      .filter((p) => p.tent !== null)
+      .map((p) => ({ x: tents[p.tent].x, y: tents[p.tent].y - 5, r: 9 })),
+    ...S.lamps.map((l) => ({ x: l.x, y: l.y, r: 1 })),
     ...(S.store ? [{ x: S.store.x, y: S.store.y - 4, r: 11 }] : []),
   ];
   const sum = (o, keys = Object.keys(o)) => keys.reduce((a, k) => a + o[k], 0);
@@ -426,8 +708,13 @@ export function createGame(canvas, onUi) {
   // options.again: reopens this conversation afterwards. options.learned: a phrase to show off.
   function talk(h, p, c, o = {}) {
     talking = { h, p, c, ...o };
+    // Every person he talks to makes him a little more like them, once a day
+    if (o.who && S.chats[o.who] !== S.day) {
+      S.chats[o.who] = S.day;
+      shift(boy(), CFG.wild.boy.chat);
+    }
     keys = {};
-    hold = null;
+    stick = null;
     menu = null;
     openedAt = performance.now();
     emit();
@@ -443,6 +730,7 @@ export function createGame(canvas, onUi) {
     S.phrases.push(id);
     S.words = [...new Set([...S.words, ...p.teaches])];
     S.lang = Math.min(100, S.lang + CFG.phraseWorth);
+    shift(boy(), CFG.wild.boy.phrase);
     const back = () =>
       first
         ? talk(
@@ -482,7 +770,7 @@ export function createGame(canvas, onUi) {
           () =>
             talk(
               "The old wolf",
-              '"That makes you 18, in wolf years. Old enough."\n\nThe whole pack is watching you. The pup can\'t keep his tail still.\n\n"Come on. Today you learn to find things."',
+              `"That was many seasons ago, and we've decided it's time for you to learn more of our ways."\n\nThe whole pack is watching you. The pup can't keep his tail still.\n\n"Come on. Today you learn to find things."`,
               [["Follow the old wolf", lead]],
             ),
         ],
@@ -561,17 +849,67 @@ export function createGame(canvas, onUi) {
       ],
     ]);
   }
-  function order(b) {
-    const w = doing(b);
-    talk(
-      b.name,
-      `Tracking ${fmt(b.track)}, hunting ${fmt(b.kill)}. ${w}.${b.hungry ? " Hungry, so half as quick today." : ""}`,
-      [
-        ...(S.home && !b.petted ? [["Pet", () => pet(b)]] : []),
-        ...canDo(b).map((j) => [JOBS[j], () => setJob(b.id, j)]),
-        ["Never mind", null],
-      ],
-    );
+  // What you can do with someone who's right next to you
+  const beside = (b) => dist(b.id === "man" ? MAN : b, boy()) < (b.human ? 36 : 40);
+  function gestures(b) {
+    if (!beside(b) || b.out) return [];
+    if (b.human) {
+      const say = { cook: cookTalk, hunter: hunterTalk, man: manTalk, trader: traderTalk }[b.id];
+      return [["talk", "Talk", say || (() => neighbourTalk(b))]];
+    }
+    return [
+      ...(S.home && !b.petted ? [["pet", "Pet", () => pet(b)]] : []),
+      ...(S.treat && !b.treated ? [["treat", `Give a treat (${S.treat})`, () => treat(b)]] : []),
+      ...(S.collar && !b.collar
+        ? [["collar", `Put on a sparkly collar (${S.collar})`, () => collar(b, true)]]
+        : []),
+      ...(b.collar ? [["bare", "Take off the collar", () => collar(b, false)]] : []),
+    ];
+  }
+  function openWho(b) {
+    if (!b) return;
+    whoId = b.id;
+    hover = null;
+    cv.style.cursor = "";
+    openMenu("who");
+  }
+  const who = () => by(whoId) || person(whoId);
+  function gesture(id) {
+    const f = menu === "who" && gestures(who()).find((x) => x[0] === id)?.[2];
+    if (!f) return;
+    if (id === "talk") menu = null;
+    f();
+    emit();
+  }
+  function whoMenu() {
+    const b = who(),
+      lost = !b.human && deaf() && !b.dog,
+      near = beside(b);
+    return {
+      kind: "who",
+      who: { ...card(b), name: nameOf(b) },
+      text: lost ? "Grrf. Rrrrf. Awoo? You used to know what that meant." : "",
+      acts: gestures(b).map(([id, label]) => [id, label]),
+      hint: near ? "" : b.human ? "Get closer to talk." : S.home ? "Get closer to pet it." : "",
+    };
+  }
+  // What the boy calls people before he knows them
+  const nameOf = (b) =>
+    (b.id === "hunter" && !S.helping && "The angry one") ||
+    (b.id === "cook" && !S.helping && "The one by the fire") ||
+    (b.id === "man" && !S.tasted && "The man in the rocking chair") ||
+    b.name;
+  function treat(b) {
+    S.treat--;
+    b.treated = true;
+    pop(b.x, b.y - 18, "+3 comfort tonight", "#ffcf8a");
+    pop(b.x, b.y - 32, `${CFG.wild.wolf.treat} wild`, "#a9b4ff");
+    shift(b, CFG.wild.wolf.treat);
+  }
+  function collar(b, on) {
+    S.collar += on ? -1 : 1;
+    b.collar = on;
+    if (on) pop(b.x, b.y - 18, "so shiny", "#ffe27a");
   }
   function pet(b) {
     b.petted = true;
@@ -618,8 +956,9 @@ export function createGame(canvas, onUi) {
   const wants = {
     old: () => S.stage === "ask",
     hunter: () => S.arrived && !S.helping && S.asked.hunter !== S.day,
+    trader: () => !S.traderMet || (!S.coin && !!hutOf(person("trader"))),
     cook: () => S.helping && (!S.townFire || (S.given >= CFG.teachFireAfter && !S.fireKnown)),
-    man: () => S.tasted && !S.comfort,
+    man: () => (S.tasted && !S.comfort) || (S.home && S.taught && !S.fill) || (S.traderMet && !S.axe),
   };
   function cookTalk() {
     const o = (line) => ({ line, who: "cook", again: cookTalk });
@@ -752,7 +1091,7 @@ export function createGame(canvas, onUi) {
     };
     talk(
       "The hunter",
-      S.taught && sky() !== "light" ? "He never goes into the forest after dark." : "",
+      S.taught && sky() !== "light" ? "After dark, he won't go any farther than the bridge." : "",
       [
         ...canDo(h)
           .filter((j) => j !== h.job)
@@ -775,7 +1114,7 @@ export function createGame(canvas, onUi) {
           () =>
             talk(
               "You learned about people",
-              "They have jobs, the same as the wolves do.\n\nPress F anywhere to see what everyone is doing.",
+              "They have jobs, the same as the wolves do.\n\nClick on anyone to see what they're doing or change their job. Press F to see everyone at once.",
               [["Keep going", save]],
             ),
         ],
@@ -805,13 +1144,203 @@ export function createGame(canvas, onUi) {
         ],
         o(["sit"]),
       );
+    if (S.home && S.taught && !S.fill)
+      return talk(
+        "The old man",
+        "He points at the storehouse, then holds his hand flat above his head. All the way up.",
+        [
+          [
+            "Hold your hand up too",
+            () => {
+              S.fill = true;
+              talk(
+                "You learned what a village needs",
+                `Nobody sleeps well next to an empty storehouse.\n\nGet ${CFG.storeGoal} meat in there, raw or cooked. You can put your own in, too.`,
+                [["Keep going", save]],
+              );
+            },
+          ],
+        ],
+        o(["fillIt", "grows"]),
+      );
+    if (S.traderMet && !S.axe)
+      return talk(
+        "The old man",
+        "You point at the tents. He gets out of his chair for the first time.\n\nHe takes the axe from beside the door and holds it for a long time. Then he gives it to you.",
+        [
+          [
+            "Take it with both hands",
+            () => {
+              const need = RECIPES.hut.needs;
+              S.axe = true;
+              talk(
+                "You learned woodworking",
+                `Stand still next to a tree and press Space to chop it down. Press C to saw a log into four boards.\n\nA hut takes ${need.board} boards, ${need.branch} branches and ${need.stone} stones. You can build as many as you want, on either side of the river.`,
+                [["Keep going", save]],
+              );
+            },
+          ],
+        ],
+        o(["makeHut"]),
+      );
     talk(
       "The old man",
-      S.townBranch
-        ? "He counts the branches in the stockpile, twice. Then he looks at his old axe."
-        : "An old axe leans against his door. The handle is worn to the shape of his hands.",
+      S.axe
+        ? "The wall by his door is a different color where the axe used to lean."
+        : S.townBranch
+          ? "He counts the branches in the stockpile, twice. Then he looks at his old axe."
+          : "An old axe leans against his door. The handle is worn to the shape of his hands.",
       [["Nod", null]],
       o(["hello", "grows"]),
+    );
+  }
+
+  // Putting your own meat in the storehouse
+  function storehouseTalk() {
+    const put = (k, n) => {
+      S[k] -= n;
+      gain(k === "meat" ? "town" : "townCooked", n);
+      pop(STORE.x, STORE.y - 40, `+${n} ${low(THINGS[k])}`, "#ffd0b8");
+    };
+    const some = ["meat", "cooked"].flatMap((k) =>
+      [...new Set([Math.min(5, S[k]), S[k]])]
+        .filter((n) => n > 0)
+        .map((n) => [`Put in ${n} ${low(THINGS[k])}`, () => put(k, n)]),
+    );
+    talk(
+      "The storehouse",
+      `${stored()} meat${S.full ? "" : ` of ${CFG.storeGoal}`}. The village eats ${S.people.length} a day.${some.length ? "" : " You have no meat to put in."}`,
+      [...some, ["Leave", null]],
+    );
+  }
+
+  // The trader
+  function traderTalk() {
+    const o = (line) => ({ line, who: "trader", again: traderTalk }),
+      p = person("trader");
+    if (!S.traderMet) {
+      S.traderMet = true;
+      return talk(
+        "The trader",
+        "His tent has a hole in it. He's put a bucket under the hole, and now the bucket has a hole in it.\n\nHe points at the tent, and then at you, as if you did it.",
+        [["Back away slowly", save]],
+        o(["wantHut"]),
+      );
+    }
+    if (!hutOf(p))
+      return talk(
+        "The trader",
+        "He pokes the hole in his tent. It gets bigger.",
+        [["Nod", null]],
+        o(["wantHut"]),
+      );
+    if (!S.coin)
+      return talk(
+        "The trader",
+        "He likes his hut. He puts something small and shiny in your hand.\n\nYou bite it. It isn't food.",
+        [
+          [
+            "Bite it again",
+            () => {
+              S.coin = true;
+              gain("copper", 5);
+              talk(
+                "You learned what money is",
+                `It isn't food, and it isn't warm. But if you give enough of them away, somebody gives you something else.\n\nHe wants a shop. ${RECIPES.stall.needs.board} boards and ${RECIPES.stall.needs.branch} branches would do it.`,
+                [["Put them in your cheek", save]],
+              );
+            },
+          ],
+        ],
+        o(["money"]),
+      );
+    if (!S.stall)
+      return talk(
+        "The trader",
+        "He's drawing a tiny shop in the dirt with his toe.",
+        [["Nod", null]],
+        o(["wantShop"]),
+      );
+    if (sky() !== "light")
+      return talk("The trader", "He only works during the day. Barely.", [["Leave", null]], o(["money"]));
+    if (S.awake === S.day) return openShop();
+    talk(
+      "The trader",
+      "He's asleep on his own counter. Next to him there's a little dish with a coin painted on it.",
+      [
+        ...(S.copper >= CFG.wake
+          ? [
+              [
+                `Drop in ${CFG.wake} copper`,
+                () => {
+                  S.copper -= CFG.wake;
+                  handled(CFG.wake);
+                  openShop();
+                },
+              ],
+            ]
+          : []),
+        ...(S.cooked
+          ? [
+              [
+                "Wave a cooked meat under his nose",
+                () => {
+                  S.cooked--;
+                  openShop();
+                },
+              ],
+            ]
+          : []),
+        ["Let him sleep", null],
+      ],
+    );
+  }
+  function openShop() {
+    S.awake = S.day;
+    openMenu("shop");
+  }
+  function sell(k, n) {
+    const price = CFG.sell[k];
+    n = Math.min(n, S[k], Math.floor(S.purse / price));
+    if (menu !== "shop" || n < 1) return;
+    S[k] -= n;
+    S.purse -= n * price;
+    S.sold = true;
+    gain("copper", n * price);
+    handled(n * price);
+    emit();
+  }
+  function buy(k) {
+    const price = CFG.buy[k];
+    if (menu !== "shop" || S.copper < price) return;
+    S.copper -= price;
+    S[k]++;
+    S.bought = true;
+    handled(price);
+    emit();
+  }
+
+  // Anybody else who moved here
+  function neighbourTalk(p) {
+    const ask = {
+      follow: "Come with me",
+      hunt: "Hunt for the village",
+      cook: "Cook for the village",
+      scav: "Scavenge for the village",
+      rest: "Take a break",
+    };
+    talk(
+      p.name,
+      p.tent !== null
+        ? `${He(p)} sleeps in a tent. ${He(p)} wouldn't mind a hut.`
+        : `${He(p)} looks settled in.`,
+      [
+        ...canDo(p)
+          .filter((j) => j !== p.job)
+          .map((j) => [ask[j], () => setJob(p.id, j)]),
+        ["Leave", null],
+      ],
+      { line: ["hello", "thanks"], who: p.id, again: () => neighbourTalk(p) },
     );
   }
 
@@ -828,7 +1357,7 @@ export function createGame(canvas, onUi) {
             pet(by("pup"));
             talk(
               "You learned to pet a wolf",
-              "His back leg starts kicking all by itself.\n\nPress E next to a wolf to pet it. It helps them sleep.",
+              "His back leg starts kicking all by itself.\n\nClick on a wolf next to you to pet it. It helps them sleep.",
               [["Keep going", save]],
             );
           },
@@ -839,42 +1368,82 @@ export function createGame(canvas, onUi) {
 
   // ---------- Crafting ----------
   // Pick something from the menu, choose a spot near you, then walk up to it and build it.
-  const known = () => [...(S.stockKnown ? ["stock"] : []), ...(S.fireKnown ? ["fire"] : [])];
+  const known = () => [
+    ...(S.axe ? ["boards", "hut"] : []),
+    ...(S.coin && !S.stall ? ["stall"] : []),
+    ...(S.lantern ? ["lamp"] : []),
+    ...(S.stockKnown ? ["stock"] : []),
+    ...(S.fireKnown ? ["fire"] : []),
+  ];
+  // How much of something you have for this recipe. Some of them can use what the village has scavenged.
+  const have = (k, m) => S[m] + (RECIPES[k].town && TOWN[m] ? S[TOWN[m]] : 0);
+  const enough = (k) => Object.entries(RECIPES[k].needs).every(([m, n]) => have(k, m) >= n);
+  function pay(k) {
+    for (const [m, n] of Object.entries(RECIPES[k].needs)) {
+      const theirs = RECIPES[k].town && TOWN[m] ? Math.min(n, S[TOWN[m]]) : 0;
+      if (theirs) S[TOWN[m]] -= theirs;
+      S[m] -= n - theirs;
+    }
+  }
   const cannot = (k) =>
-    S.site
+    S.site && !RECIPES[k].gives
       ? "Finish what you started first."
       : k === "fire" && S.fire
         ? "You already have one. Put it out if you want to move it."
         : k === "stock" && S.store
           ? "You already have one. Take it apart if you want to move it."
-          : Object.entries(RECIPES[k].needs).some(([m, n]) => S[m] < n)
+          : !enough(k)
             ? "You need more materials."
             : null;
   // What's wrong with this spot, or null if it's fine
   function problem(p) {
-    const [near, far] = CFG.fireRange,
-      d = dist(p, DEN);
-    if (p.x > riverX(p.y) - 22) return "Too close to the water";
-    if (d < near) return "Too close to the pile";
-    if (d > far) return "Too far from the pile";
-    if (Math.abs(p.y - BR) < 15 && p.x > DEN.x) return "That's the path";
-    if (dist(p, boy()) < 13) return "You're standing there";
-    if ([S.fire, S.store].some((f) => f && dist(f, p) < 34)) return "Something's in the way";
-    const big = p.k === "stock" ? 9 : 0; // the stockpile needs more room
-    if ([...trees, ...rocks, ...bushes].some((t) => dist(t, p) < 17 + big)) return "Something's in the way";
-    if (trees.some((t) => Math.abs(t.x - p.x) < 20 + big && t.y > p.y && t.y - p.y < 42 + big))
+    const { where = "pile", big = 0 } = RECIPES[p.k],
+      [near, far] = CFG.fireRange,
+      d = dist(p, DEN),
+      across = inVillage(p),
+      bank = riverX(p.y),
+      standing = trees.filter((t, i) => !t.gone && S.cut[i] !== S.day);
+    if (p.x > bank - 22 - big && p.x < bank + RW + 20 + big) return "Too close to the water";
+    if (across && where === "pile") return "That belongs in the forest";
+    if (!across && where === "village") return "That belongs in the village";
+    if (!across && d < near + big) return "Too close to the pile";
+    if (!across && where === "pile" && d > far) return "Too far from the pile";
+    if (Math.abs(p.y - BR) < 15 + big / 2 && p.x > DEN.x && p.x < FIRE.x) return "That's the path";
+    if (dist(p, boy()) < 13 + big / 2) return "You're standing there";
+    if (across) {
+      if (dist(p, FIRE) < 44 + big) return "Too close to the fire";
+      if (homes.some((h) => Math.abs(h.x - p.x) < 34 + big && p.y > h.y - 52 && p.y < h.y + 34 + big))
+        return "Something's in the way";
+      if (Math.abs(p.x - 762) < 34 + big && p.y > 350 && p.y < 392 + big * 2) return "Not on the carrots";
+      if (dist(p, HUNTER) < 26 + big) return "The hunter sits there";
+      if (dist(p, STORE) < 34 + big || dist(p, MAN) < 30 + big) return "Something's in the way";
+    }
+    if (blocks().some((o) => dist(o, p) < o.r + 22 + big)) return "Something's in the way";
+    if ([...rocks, ...bushes].some((t) => dist(t, p) < 17 + big)) return "Something's in the way";
+    if (standing.some((t) => dist(t, p) < 17 + big))
+      return S.axe ? "Chop down the tree that's in the way" : "Something's in the way";
+    if (standing.some((t) => Math.abs(t.x - p.x) < 20 + big && t.y > p.y && t.y - p.y < 42 + big / 2))
       return "A tree would hide it";
     return null;
   }
-  function make(k) {
+  function make(k, all) {
     if (menu !== "craft" || cannot(k)) return;
+    const { gives } = RECIPES[k];
+    if (gives) {
+      // Made on the spot, as many as you like
+      do {
+        pay(k);
+        for (const [m, n] of Object.entries(gives)) gain(m, n);
+      } while (all && enough(k));
+      return emit();
+    }
     const me = boy();
     menu = null;
     keys = {};
     // Start on a spot that works, if there is one
     placing = { k, x: me.x + me.f * 30, y: me.y + 6 };
-    for (let r = 24; r <= CFG.placeRange && problem(placing); r += 12)
-      for (let a = 0; a < 6.28; a += 0.4) {
+    for (let r = 18; r <= CFG.placeRange && problem(placing); r += 6)
+      for (let a = 0; a < 6.28; a += 0.2) {
         const p = { k, x: me.x + Math.cos(a) * r, y: me.y + Math.sin(a) * r };
         if (problem(p)) continue;
         Object.assign(placing, p);
@@ -895,7 +1464,7 @@ export function createGame(canvas, onUi) {
     placing = null;
     keys = {};
     if (yes) {
-      for (const [m, n] of Object.entries(RECIPES[p.k].needs)) S[m] -= n;
+      pay(p.k);
       S.site = { k: p.k, x: p.x, y: p.y, work: 0 };
       save();
     }
@@ -917,7 +1486,30 @@ export function createGame(canvas, onUi) {
     if (site.work < RECIPES[site.k].work) return;
     working = false;
     S.site = null;
-    if (site.k === "stock") {
+    const { big = 0 } = RECIPES[site.k];
+    if (site.k === "hut") {
+      // Building on a stump clears it for good
+      trees.forEach((t, i) => {
+        if (t.gone || dist(t, site) >= 17 + big) return;
+        t.gone = true;
+        S.gone.push(i);
+      });
+      S.huts.push({ x: site.x, y: site.y, who: null });
+      note(
+        inVillage(site) ? "You built a hut in the village." : "You built a hut in the forest. It's yours.",
+      );
+      moveIn();
+    } else if (site.k === "stall") {
+      S.stall = { x: site.x, y: site.y };
+      note("You built the trader a shop.");
+    } else if (site.k === "lamp") {
+      S.lamps.push({ x: site.x, y: site.y });
+      note(
+        nearLamp()
+          ? "The lantern lights up the pile. Nobody is scared of it."
+          : "The lantern is lit, but the pile is too far away.",
+      );
+    } else if (site.k === "stock") {
       S.store = { x: site.x, y: site.y };
       note("You built a stockpile.");
     } else {
@@ -928,8 +1520,22 @@ export function createGame(canvas, onUi) {
     save();
   }
 
+  // Chopping down a tree takes a moment. It grows back by morning, unless you build on the stump.
+  function chopping(dt) {
+    chop.t += dt * strength();
+    if (chop.t < CFG.chop) return;
+    const t = trees[chop.i];
+    S.cut[chop.i] = S.day;
+    chop = null;
+    spend(2);
+    gain("log", 1);
+    pop(t.x, t.y - 20, "+1 log", "#e0b98a");
+  }
+
   function storeTalk() {
-    const have = ["branch", "stone", "flint", "berries", "meat", "cooked"].filter((k) => S[k] > 0);
+    const have = ["branch", "stone", "flint", "log", "board", "berries", "meat", "cooked"].filter(
+      (k) => S[k] > 0,
+    );
     talk(
       "Your stockpile",
       have.length ? have.map((k) => `${S[k]} ${low(THINGS[k])}`).join(", ") + "." : "It's empty.",
@@ -1042,7 +1648,8 @@ export function createGame(canvas, onUi) {
     for (let n = 0; n < 400 && sticks.length < CFG.branches; n++) addStick();
   }
   function addStick() {
-    const t = trees[(Math.random() * trees.length) | 0],
+    const standing = trees.filter((o) => !o.gone),
+      t = standing[(Math.random() * standing.length) | 0],
       p = { x: t.x + rnd(-15, 15), y: t.y + rnd(5, 14), f: Math.random() < 0.5 ? -1 : 1 };
     if (land(p) && dist(p, DEN) > 60 && !sticks.some((q) => dist(p, q) < 40))
       sticks.push({ ...p, id: ++stickId });
@@ -1054,8 +1661,8 @@ export function createGame(canvas, onUi) {
     o.y > 34 &&
     o.y < HH - 20 &&
     o.x < riverX(o.y) - 18 &&
-    !trees.some((t) => dist(t, o) < 13) &&
-    ![...rocks, ...bushes, ...fires()].some((t) => dist(t, o) < 18);
+    !trees.some((t) => !t.gone && dist(t, o) < 13) &&
+    ![...rocks, ...bushes, ...blocks()].some((t) => dist(t, o) < 18);
   function addTrail(away) {
     for (let n = 0; n < 80; n++) {
       const far = away || Math.random() < 0.5,
@@ -1081,6 +1688,14 @@ export function createGame(canvas, onUi) {
     return false;
   }
   // Can you tell whose tracks these are?
+  // How dark it is, from 0 to 1
+  const gloom = () => {
+    const part = (from, to) => Math.max(0, Math.min(1, (S.t - from) / (to - from)));
+    return part(CFG.evening, CFG.nightfall) * (1 - part(CFG.firstLight, CFG.dayLength));
+  };
+  // Tracks and animals fade into the dark until the boy is good enough to see them at night. The wolves don't need to.
+  const clear = (skill) => (boy()[skill] >= CFG.nightEyes ? 1 : Math.max(0, 1 - gloom() / 0.7)),
+    inSight = () => (clear("kill") ? prey : []);
   const canTell = (k) => boy().track >= CFG.animals[k].level + 1;
   const grow = (b, k, g, cap = 6) => {
     if (b[k] < cap) b[k] = Math.min(cap, b[k] + g / (1 + b[k] * 0.4));
@@ -1104,7 +1719,9 @@ export function createGame(canvas, onUi) {
   function learned(b, k, was) {
     if (was >= 1 || b[k] < 1) return;
     if (k === "scav" || k === "cook") {
-      note(`${b.name} can ${k === "cook" ? "cook" : "scavenge"} now. Press F to change jobs.`);
+      note(
+        `${b.name} can ${k === "cook" ? "cook" : "scavenge"} now. Click on ${b.human ? him(b) : "it"} to change jobs.`,
+      );
       if (!b.human && !S.stockKnown) stockTalk(b);
     } else if (b.id === "cook" && b.track >= 1 && b.kill >= 1) {
       note("The cook can hunt now.");
@@ -1147,6 +1764,8 @@ export function createGame(canvas, onUi) {
         const at = CFG.animals[k].level + 1;
         if (was < at && who.track >= at) note(`Tracking ${at}. You can tell ${k} tracks apart now.`);
       }
+      if (was < CFG.nightEyes && who.track >= CFG.nightEyes)
+        note(`Tracking ${CFG.nightEyes}. You can see tracks in the dark now.`);
       for (const w of wolves()) if (w.job === "follow" && dist(w, who) < 95) w.worked = true;
       teach("track");
     } else grow(who, "track", 0.05);
@@ -1190,7 +1809,12 @@ export function createGame(canvas, onUi) {
     gain(!forTown ? "meat" : chef ? "townCooked" : "town", a.meat);
     if (!forTown) S.caught = true;
     pop(p.x, p.y - 12, "+" + a.meat + (forTown ? " for the village" : " meat"), "#ffd0b8");
-    if (mine) grow(me, "kill", p.script ? 0.5 : 0.32);
+    if (mine) {
+      const was = me.kill;
+      grow(me, "kill", p.script ? 0.5 : 0.32);
+      if (was < CFG.nightEyes && me.kill >= CFG.nightEyes)
+        note(`Hunting ${CFG.nightEyes}. You can see animals in the dark now.`);
+    }
     for (const b of p.by) {
       b.worked = true;
       if (!b.human && b !== me && b.job === "hunt") grow(b, "kill", 0.08);
@@ -1203,7 +1827,8 @@ export function createGame(canvas, onUi) {
     } else
       toast(
         (forTown
-          ? (mine ? "You and " + low(people[0].name) : people[0].name) + " caught"
+          ? (mine ? "You and " + (people[0].look ? people[0].name : low(people[0].name)) : people[0].name) +
+            " caught"
           : mine
             ? "You helped catch"
             : "The pack caught") + ` a ${p.k}${chef ? ", and cooked it for the village" : ""}.`,
@@ -1312,7 +1937,7 @@ export function createGame(canvas, onUi) {
     if (b.id !== "boy") b.x = Math.min(b.x, riverX(b.y) - 10);
     const ox = b.x,
       oy = b.y;
-    push(b, fires());
+    push(b, blocks());
     if (ox !== b.x || oy !== b.y) {
       const way = around(b, dt);
       b.x += (-dy / d) * s * way;
@@ -1456,24 +2081,26 @@ export function createGame(canvas, onUi) {
   function personBrain(p, dt) {
     const me = boy(),
       day = sky() === "light",
-      at = workers().indexOf(p),
+      at = Math.max(0, workers().indexOf(p)),
       wolf = clash(p),
-      come = S.helping && day && p.job === "follow" && !wolf,
+      come = S.helping && p.job === "follow" && !wolf,
+      // After dark they'll go anywhere in the village, but no farther than the bridge
+      stay = come && !day && !inVillage(me),
       side = (o) => (o.x < riverX(o.y) - 2 ? 0 : o.x > riverX(o.y) + RW + 2 ? 2 : 1);
-    if (come && !p.with && dist(p, me) < 70) {
+    if (come && !stay && !p.with && dist(p, me) < 70) {
       p.with = true;
       toast(p.name + " is coming with you.");
     }
     if (p.with && !come) {
       p.with = false;
       toast(
-        !day
-          ? p.name + " went home before dark."
-          : wolf
-            ? `${wolf.name} is following you, so ${low(p.name)} went home.`
-            : p.name + " stopped following you.",
+        wolf
+          ? `${wolf.name} is following you, so ${p.she === undefined ? low(p.name) : p.name} went home.`
+          : p.name + " stopped following you.",
       );
     }
+    if (p.with && stay && !p.wait) toast(`It's too dark for ${low1(p)}. ${He(p)} won't go past the bridge.`);
+    p.wait = p.with && stay;
     p.out = S.helping && day && !p.with && ["hunt", "scav"].includes(p.job) && canDo(p).includes(p.job);
     if ((p.out || p.with) && inForest(p)) p.worked = true;
     // Turning the village's raw meat into meals
@@ -1483,29 +2110,34 @@ export function createGame(canvas, onUi) {
       p.pot = { left: of, of };
     }
     const chase = p.with
-      ? !resting() && prey.find((o) => o.left !== null && dist(o, me) < 95)
+      ? !p.wait && !resting() && prey.find((o) => o.left !== null && dist(o, me) < 95)
       : p.out && p.job === "hunt" && prey.find((o) => o.man === p.id && inForest(p));
     const away = (o) => dist(o, DEN) > CFG.manPile[1] + 15;
-    let t = HOMES[p.id],
+    let t = homeOf(p),
       stop = 2,
       then = null; // what to do on arriving
     if (p.carry && !p.with) {
-      t = { x: STORE.x + 8 - at * 16, y: STORE.y + 15 };
+      t = { x: STORE.x + 8 - (at % 4) * 8, y: STORE.y + 15 + (at >> 2) * 8 };
       stop = 5;
       then = () => putDown(p);
     } else if (p.pot) {
-      t = { x: FIRE.x + (at ? -17 : 17), y: FIRE.y + 3 };
+      t = { x: FIRE.x + [17, -17, 12, -12][at % 4], y: FIRE.y + (at % 4 < 2 ? 3 : 14) };
       then = () => {
         if ((p.pot.left -= dt) > 0) return;
         p.pot = null;
         S.town--;
         gain("townCooked", 1);
       };
+    } else if (p.job === "trade") {
+      if (S.stall && day) t = { x: S.stall.x, y: S.stall.y - 9 };
     } else if (chase) {
       t = chase;
       stop = 12;
+    } else if (p.wait) {
+      t = { x: riverX(BR) + RW - 12 - (at % 4) * 9, y: BR + (at % 2 ? 4 : -2) };
+      then = () => (p.f = -1);
     } else if (p.with) {
-      t = { x: me.x - me.f * (22 + at * 16), y: me.y + 9 - at * 12 };
+      t = { x: me.x - me.f * (22 + (at % 4) * 14), y: me.y + 9 - (at % 3) * 12 };
       stop = 9;
     } else if (p.out && p.job === "hunt") {
       // On their own they look for tracks well away from the pile
@@ -1518,7 +2150,7 @@ export function createGame(canvas, onUi) {
           .filter((q) => q !== me.tr && !theirs.includes(q) && q.marks.every(away))
           .sort((a, c) => dist(a.marks[a.i], p) - dist(c.marks[c.i], p))[0];
       }
-      t = p.tr ? p.tr.marks[p.tr.i] : { x: riverX(BR) - 60 - at * 24, y: BR };
+      t = p.tr ? p.tr.marks[p.tr.i] : { x: riverX(BR) - 60 - (at % 5) * 24, y: BR };
       stop = 6;
       then = () => {
         // Nothing out this way? Wait a bit, and something new comes through
@@ -1530,7 +2162,7 @@ export function createGame(canvas, onUi) {
       };
     } else if (p.out) {
       const q = nextFind(p, away);
-      t = q || { x: riverX(BR) - 60 - at * 24, y: BR };
+      t = q || { x: riverX(BR) - 60 - (at % 5) * 24, y: BR };
       stop = q ? q.stop : 9;
       then = () => q && pickUp(p, dt);
     }
@@ -1560,8 +2192,9 @@ export function createGame(canvas, onUi) {
     if (Math.abs(dx) > 2) p.f = Math.sign(dx);
     const ox = p.x,
       oy = p.y;
-    push(p, fires());
-    if (p.x !== ox || p.y !== oy) {
+    push(p, p.id === "trader" ? blocks().filter((o) => !o.shop) : blocks()); // he has to get behind his counter
+    const bumped = p.x !== ox || p.y !== oy;
+    if (bumped) {
       const way = around(p, dt),
         sx = p.x - (dy / d) * s * way,
         sy = p.y + (dx / d) * s * way;
@@ -1572,12 +2205,17 @@ export function createGame(canvas, onUi) {
     }
     // They won't go near the pile
     const pile = dist(p, DEN),
-      far = CFG.manPile[p.with ? 0 : 1];
+      far = CFG.manPile[p.with ? 0 : 1] + (p.wide || 0);
+    // If a tree is standing right on that edge, go wider until there's room to get past it
+    p.wide = Math.max(0, Math.min(30, (p.wide || 0) + (bumped && pile < far + 14 ? 40 : -8) * dt));
     if (pile < far) {
       // Walk around the edge toward where they're going
       const from = Math.atan2(p.y - DEN.y, p.x - DEN.x),
-        turn = Math.atan2(t.y - DEN.y, t.x - DEN.x) - from,
-        a = from + Math.sign(Math.atan2(Math.sin(turn), Math.cos(turn))) * (s / far);
+        ahead = Math.atan2(t.y - DEN.y, t.x - DEN.x) - from,
+        turn = Math.atan2(Math.sin(ahead), Math.cos(ahead)),
+        a = from + Math.sign(turn) * Math.min(Math.abs(turn), s / far);
+      // As close as they dare to get. Wait here
+      if (Math.abs(turn) < 0.06) p.mv = false;
       p.x = DEN.x + Math.cos(a) * far;
       p.y = DEN.y + Math.sin(a) * far;
     }
@@ -1612,7 +2250,7 @@ export function createGame(canvas, onUi) {
       p.x += Math.cos(a) * s;
       p.y += Math.sin(a) * s;
       p.f = Math.cos(a) < 0 ? -1 : 1;
-      push(p, fires());
+      push(p, blocks());
       p.x = Math.min(p.x, riverX(p.y) - 14);
     }
     if (p.got >= CFG.animals[p.k].hp) return caught(p);
@@ -1627,7 +2265,9 @@ export function createGame(canvas, onUi) {
   function option() {
     const me = boy();
     if (talking || menu || fading || placing) return null;
-    const p = prey.filter((p) => dist(p, me) < CFG.reach + 4).sort((a, b) => dist(a, me) - dist(b, me))[0];
+    const p = inSight()
+      .filter((p) => dist(p, me) < CFG.reach + 4)
+      .sort((a, b) => dist(a, me) - dist(b, me))[0];
     if (p && !resting())
       return {
         l: "Pounce",
@@ -1645,7 +2285,7 @@ export function createGame(canvas, onUi) {
       };
     if (sitting) return { l: "Get up", f: () => (sitting = false) };
     // Whoever is closest, or the town fire
-    const free = (p) => (p.mv || p.out || dist(p, HOMES[p.id]) > 60 ? 999 : dist(me, p)),
+    const free = (p) => (p.mv || p.out || p.with ? 999 : dist(me, p)),
       near = [
         {
           d: free(person("cook")),
@@ -1657,6 +2297,15 @@ export function createGame(canvas, onUi) {
           l: "Talk to the " + (S.helping ? "hunter" : S.village ? "angry one" : "stranger"),
           f: hunterTalk,
         },
+        ...S.people
+          .filter((p) => p.look)
+          .map((p) => ({
+            // You talk to the trader over the counter
+            d: p.id === "trader" && S.stall && dist(p, S.stall) < 14 ? free(p) - 8 : free(p),
+            l: "Talk to " + (p.id === "trader" ? "the trader" : p.name),
+            f: p.id === "trader" ? traderTalk : () => neighbourTalk(p),
+          })),
+        ...(S.fill ? [{ d: dist(me, STORE) - 6, l: "Open the storehouse", f: storehouseTalk }] : []),
         {
           d: dist(me, MAN),
           l: "Talk to the " + (S.tasted ? "old man" : "man in the rocking chair"),
@@ -1673,7 +2322,11 @@ export function createGame(canvas, onUi) {
           : []),
       ].sort((a, b) => a.d - b.d)[0];
     if (S.arrived && near.d < 30) return near;
-    const t = trails.find((t) => dist(t.marks[t.i], me) < 20);
+    // What you're building comes before any tracks that happen to run past it
+    if (working) return { l: "Take a break", f: () => (working = false) };
+    if (S.site && dist(S.site, me) < 30)
+      return { l: "Build the " + low(RECIPES[S.site.k].name), f: () => (working = true) };
+    const t = clear("track") && trails.find((t) => dist(t.marks[t.i], me) < 20);
     if (t)
       return { l: canTell(t.k) ? `Follow the ${t.k} tracks` : "Look at the tracks", f: () => advance(t, me) };
     if (S.stage === "ask" && dist(by("old"), me) < 30) return { l: "Talk to the old wolf", f: askOld };
@@ -1681,9 +2334,6 @@ export function createGame(canvas, onUi) {
     if (bush >= 0 && (S.stage === "berries" || S.stage === "play"))
       return { l: "Pick berries", f: () => pickBerries(bush) };
     if (S.stage !== "play") return null;
-    if (working) return { l: "Take a break", f: () => (working = false) };
-    if (S.site && dist(S.site, me) < 30)
-      return { l: "Build the " + low(RECIPES[S.site.k].name), f: () => (working = true) };
     {
       const b = sticks.find((q) => dist(q, me) < 18);
       if (b)
@@ -1705,20 +2355,38 @@ export function createGame(canvas, onUi) {
         l: S.fire.ready ? `Take ${S.fire.ready} cooked meat` : "Use the fire",
         f: () => useFire(S.fire),
       };
-    // Never while you're on the move or in the middle of a hunt
-    const busy = me.mv || prey.some((p) => dist(p, me) < 170 || (p.left !== null && p.by.has(me)));
-    if (atPile() && !busy) return { l: "Sleep", f: sleepTalk };
+    const lamp = S.lamps.find((l) => dist(l, me) < 20);
+    if (lamp)
+      return {
+        l: "Pick up the lantern",
+        f: () => {
+          S.lamps = S.lamps.filter((l) => l !== lamp);
+          S.lantern++;
+        },
+      };
+    // Nothing else while you're on the move or chasing something
+    if (me.mv || inSight().some((p) => p.left !== null && p.by.has(me))) return null;
+    if (chop) return { l: "Stop chopping", f: () => (chop = null) };
+    // Never fall asleep with an animal in sight
+    if (!inSight().some((p) => dist(p, me) < 170)) {
+      const hut = S.huts.find((h) => !h.who && Math.hypot(h.x - me.x, h.y + 8 - me.y) < 24);
+      if (hut) return { l: "Sleep inside", f: () => sleepTalk(hut) };
+      if (atPile()) return { l: "Sleep", f: () => sleepTalk() };
+    }
+    if (S.axe) {
+      const i = trees.findIndex((t, n) => !t.gone && S.cut[n] !== S.day && dist(t, me) < 19);
+      if (i >= 0) return { l: "Chop down the tree", f: () => (chop = { i, t: 0 }) };
+    }
     return null;
   }
-  // Looking at one wolf has its own button, so it never hides anything else
+  // The closest wolf, or anyone walking with you, has its own button too. It opens the same menu as a click.
   const lookAt = () => {
     if (S.stage !== "play" || talking || menu || fading || placing || resting()) return null;
-    const near = wolves().filter((w) => dist(w, boy()) < 26);
+    const near = [...wolves(), ...workers().filter((p) => p.with)].filter((w) => dist(w, boy()) < 26);
     return near.sort((a, b) => dist(a, boy()) - dist(b, boy()))[0] || null;
   };
   function look() {
-    const w = lookAt();
-    if (w) order(w);
+    openWho(lookAt());
   }
 
   // ---------- Scavenging ----------
@@ -1768,7 +2436,7 @@ export function createGame(canvas, onUi) {
     working = false;
     openedAt = performance.now();
     keys = {};
-    hold = null;
+    stick = null;
     emit();
   }
   function closeMenu() {
@@ -1788,17 +2456,24 @@ export function createGame(canvas, onUi) {
   };
   // Show or hide a side panel
   const toggle = (id) => {
-    S.view[id] = !S.view[id];
+    // Today goes from the wolf half to the human half, then closes
+    S.view[id] = id === "today" ? ({ wolf: "human", human: false }[S.view.today] ?? "wolf") : !S.view[id];
     emit();
   };
   function setJob(id, job) {
     const b = by(id) || S.people.find((p) => p.id === id);
+    if (b && !b.human && !b.dog && deaf()) return toast("The wolves don't understand you.");
     if (b && id !== "boy") {
       if (b.carry && job !== "scav") putDown(b);
       b.job = job;
       b.tr = null;
       b.sn = 0;
       b.goal = null;
+      if (menu === "who") {
+        // Picked from someone's own menu, so go straight back to the game
+        pop(b.x, b.y - (b.human ? 28 : 18), b.human && job === "rest" ? "Home" : JOBS[job], "#8fd07a");
+        closeMenu();
+      }
       emit();
     }
   }
@@ -1816,34 +2491,41 @@ export function createGame(canvas, onUi) {
   // ---------- Days ----------
   // Sleeping in daylight skips to nightfall. Sleeping any later skips to morning.
   // The time really passes, so everyone keeps working while you sleep.
-  function sleepTalk() {
+  function sleepTalk(hut = null) {
     const nap = sky() === "light",
       left = nap || !S.comfort ? [] : today().mine.filter((x) => !x.done && !x.tonight);
     talk(
-      nap ? "Sleep until dark?" : "Sleep until morning?",
-      left.length ? "Still on today's list: " + left.map((x) => low(x.label)).join(", ") + "." : "",
+      (nap ? "Sleep until dark?" : "Sleep until morning?") + (hut ? " In here?" : ""),
+      hut && !nap
+        ? "It's warm, and nobody's tail is in your mouth. The wolves will wonder where you are."
+        : left.length
+          ? "Still on today's list: " + left.map((x) => low(x.label)).join(", ") + "."
+          : "",
       [
-        ["Sleep", sleep],
+        ["Sleep", () => sleep(hut)],
         ["Not yet", null],
       ],
       { guard: 700 },
     );
   }
-  function sleep() {
+  function sleep(hut = null) {
     const nap = sky() === "light",
       day = S.day,
       meat = S.meat;
     fading = lying = true;
     sitting = working = false;
+    chop = null;
+    inside = hut;
     // Anyone who's with you goes home, or the wolves wouldn't sleep
-    for (const p of workers()) if (p.with) Object.assign(p, HOMES[p.id], { with: false, mv: false, f: -1 });
+    for (const p of workers()) if (p.with) Object.assign(p, homeOf(p), { with: false, mv: false, f: -1 });
     keys = {};
-    hold = null;
+    stick = null;
     emit();
     later(() => {
       fading = false;
       while (!talking && !menu && S.day === day && !(nap && S.t >= CFG.nightfall)) step(0.05);
       lying = false;
+      inside = null;
       floats = [];
       if (nap && !talking) {
         const got = S.meat - meat;
@@ -1862,7 +2544,13 @@ export function createGame(canvas, onUi) {
     if (now === told) return;
     if (told && now === "dusk")
       toast(ateAny() ? "It's getting dark." : "It's getting dark, and you haven't eaten today.");
-    if (told && now === "dark") toast("It's dark. You can sleep in the pile until morning.");
+    if (told && now === "dark") {
+      toast("It's dark. You can sleep in the pile until morning.");
+      if (!S.nightTold && !(clear("track") && clear("kill"))) {
+        S.nightTold = true;
+        note("You can't see tracks or animals in the dark yet. The wolves can still smell them.");
+      }
+    }
     told = now;
   }
   // The forest comfort that brings the next wolf, if there's one left to come
@@ -1920,7 +2608,7 @@ export function createGame(canvas, onUi) {
             ...(S.fire
               ? [
                   {
-                    label: "Wolves used to the fire",
+                    label: "Used to the fire",
                     more: `${used} of ${n}`,
                     done: used === n && nearFire(),
                     worth: c.fire * n,
@@ -1934,7 +2622,11 @@ export function createGame(canvas, onUi) {
   // Morning comes whether or not you slept. The pile only comforts you if you were in it.
   function dawn(slept) {
     const pack = wolves(),
-      lit = !!nearFire(),
+      lamp = nearLamp(),
+      flame = !!nearFire(),
+      lit = flame || lamp,
+      indoors = slept && !!inside,
+      inPile = slept && !indoors,
       c = CFG.wolfComfort,
       a = CFG.wolfHalf,
       b = CFG.humanHalf,
@@ -1955,17 +2647,19 @@ export function createGame(canvas, onUi) {
         pile: yes(!out[i], c.pile),
         howl: yes(S.howled, c.howl),
         hunt: yes(S.caught, c.hunt),
-        fire: yes(lit && likesFire(w), c.fire),
+        fire: yes(lamp || (flame && likesFire(w)), c.fire),
         pet: yes(w.petted, c.pet),
+        treat: yes(w.treated, c.treat),
+        collar: yes(w.collar, c.collar),
       };
     });
     S.mine = {
       meal: yes(ateMeal(), a.meal),
-      pile: yes(slept, a.pile),
+      pile: yes(inPile, a.pile),
       howl: yes(S.howled, a.howl),
       hunt: yes(boy().worked, a.hunt),
       cooked: yes(S.comfort && S.eaten.cooked, b.cooked),
-      fire: yes(S.comfort && S.fireWarm && (slept ? lit : sitting), b.fire),
+      fire: yes(S.comfort && (indoors || (S.fireWarm && (slept ? lit : sitting))), b.fire),
     };
     const ate = ateAny();
     S.missed = ate ? 0 : S.missed + 1;
@@ -1981,7 +2675,22 @@ export function createGame(canvas, onUi) {
         villageFed++;
       }
     // They all watched you sleep in the firelight, and nothing bad happened
-    if (slept && lit) for (const w of pack) warmUp(w, 1, true);
+    if (inPile && flame) for (const w of pack) warmUp(w, 1, true);
+    // What yesterday did to everyone: a little wilder, or a little tamer
+    const w3 = CFG.wild;
+    shift(
+      boy(),
+      yes(inPile, w3.boy.pile) +
+        yes(indoors, w3.boy.inside) +
+        yes(S.howled, w3.boy.howl) +
+        yes(boy().worked, w3.boy.hunt),
+    );
+    for (const w of pack)
+      shift(
+        w,
+        yes(w.worked && !w.dog, w3.wolf.hunt) + yes(S.howled, w3.wolf.howl) + yes(w.collar, w3.wolf.collar),
+      );
+    for (const p of S.people) shift(p, p.worked ? w3.person.forest : w3.person.village);
     if (out.some(Boolean)) {
       const n = out.filter(Boolean).length;
       S.news.push(n === 1 ? "One wolf slept away from the fire." : `${n} wolves slept away from the fire.`);
@@ -1992,7 +2701,7 @@ export function createGame(canvas, onUi) {
         p.trust = Math.min(100, p.trust + CFG.safeDay);
         for (const w of pack) w.knows[p.id] = Math.min(100, (w.knows[p.id] || 0) + CFG.safeDay);
         S.news.push(
-          `${p.name} came home safe. He trusts wolves ${p.trust} of 100, and the wolves know his smell a little better.`,
+          `${p.name} came home safe. ${He(p)} trusts wolves ${p.trust} of 100, and the wolves know ${his(p)} smell a little better.`,
         );
       }
     // Somebody new
@@ -2003,17 +2712,43 @@ export function createGame(canvas, onUi) {
       S.news.push(joined + " joined the pack.");
       S.beings.push(being("new" + S.came, n[0], n[1], n[2], "rest"));
     }
+    // The village's comfort, and who hears about it
+    const vc = CFG.villageComfort,
+      came = [];
+    for (const p of S.people)
+      p.last = {
+        meal: yes(!p.hungry, vc.meal),
+        home: yes(housed(p), vc.home),
+        store: yes(stored() >= CFG.storeGoal, vc.store),
+      };
+    if (S.full && !person("trader")) {
+      came.push(
+        arrive(
+          being("trader", "The trader", 0, 0, "trade", {
+            human: true,
+            wild: 0,
+            she: false,
+            look: TRADER_LOOK,
+          }),
+        ),
+        arrive(stranger()),
+      );
+    } else if (S.full && S.people.length < CFG.peopleMax && S.people.every((p) => personTotal(p) === sum(vc)))
+      came.push(arrive(stranger()));
+    const strangers = came.filter(Boolean);
+    for (const p of strangers) S.news.push(`${p.name} put up a tent in the village.`);
     report = morning({ slept, fed, packSize: pack.length, villageFed, joined });
     // A new day: everything grows back
     S.day++;
     S.t = 0;
     S.howled = S.caught = false;
+    S.purse = CFG.purse;
     S.eaten = {};
     S.got = {};
     S.brought = {};
     S.news = [];
     for (const x of [...S.beings, ...S.people]) {
-      x.worked = x.petted = false;
+      x.worked = x.petted = x.treated = false;
       x.goal = null;
     }
     sticks = [];
@@ -2024,11 +2759,21 @@ export function createGame(canvas, onUi) {
     if (slept) {
       for (const x of S.beings) x.tr = null;
       prey = [];
+      const at = inside && { x: inside.x, y: inside.y + 12 };
       home();
+      if (at) Object.assign(boy(), at);
     }
+    moveIn();
     S.start = snapshot();
-    S.log.push([S.day, slept ? "You woke up." : "The sun came up. You never slept."]);
-    if (joined && S.came === 1)
+    S.history.push([S.day, slept ? "You woke up." : "The sun came up. You never slept."]);
+    if (strangers.length > 1)
+      afterReport = () =>
+        talk(
+          "Two tents in the village",
+          "Word got around. There are two tents near the fire, and somebody is already eating.\n\nOne of them is dressed in purple. He waves at you like you owe him something.",
+          [["Go and see", save]],
+        );
+    else if (joined && S.came === 1)
       afterReport = () =>
         talk(
           "Somebody new",
@@ -2037,7 +2782,7 @@ export function createGame(canvas, onUi) {
         );
     menu = "report";
     keys = {};
-    hold = null;
+    stick = null;
     openedAt = performance.now();
     save();
     emit();
@@ -2046,6 +2791,7 @@ export function createGame(canvas, onUi) {
   function morning({ slept, fed, packSize, villageFed, joined }) {
     const start = S.start || {},
       was = start.skills || [],
+      lived = S.people.filter((p) => p.last), // not the ones who only just got here
       row = (k) => {
         const from = start[k] ?? S[k],
           got = S.got[k] || 0;
@@ -2056,16 +2802,17 @@ export function createGame(canvas, onUi) {
     return {
       day: S.day,
       slept,
-      things: ["berries", "meat", "cooked", "branch", "stone", "flint"]
+      things: ["copper", "berries", "meat", "cooked", "branch", "stone", "flint", "log", "board"]
         .map(row)
         .filter((x) => x.from || x.got || x.now),
       ate: [
         ate.length ? `You ate ${ate.join(" and ")}.` : "You didn't eat.",
         fed === packSize
           ? `All ${packSize} wolves ate, one meat each.`
-          : `Only ${fed} of ${packSize} wolves ate. The others are hungry, so they'll be half as quick today.`,
+          : `${fed ? `Only ${fed} of ${packSize} wolves ate. The others are` : "None of the wolves ate. They're"} hungry, so they'll be half as quick today.`,
       ],
       mine: S.comfort ? { wolf: wolfHalf(), human: humanHalf(), parts: myParts() } : null,
+      wild: S.comfort ? { from: Math.round(was[0]?.wild ?? 100), to: boy().wild } : null,
       forest: S.home
         ? {
             total: forestTotal(),
@@ -2084,9 +2831,17 @@ export function createGame(canvas, onUi) {
               .map(row)
               .filter((x, i) => i < 2 || x.from || x.got || x.now),
             text:
-              villageFed === S.people.length
+              villageFed === lived.length
                 ? "Everyone in the village ate."
-                : `Only ${villageFed} of ${S.people.length} people ate. The village needs more food.`,
+                : `Only ${villageFed} of ${lived.length} people ate. The village needs more food.`,
+            total: S.fill ? villageTotal() : null,
+            who: S.fill
+              ? lived.map((p) => ({
+                  name: p.name,
+                  have: personTotal(p),
+                  why: why(p.last, TOWN_WHY),
+                }))
+              : [],
           }
         : null,
       skills: [...S.beings, ...S.people].flatMap((x) => {
@@ -2103,7 +2858,17 @@ export function createGame(canvas, onUi) {
     };
   }
   // Where comfort came from, in a few words
-  const WOLF_WHY = { meal: "ate", pile: "pile", howl: "howled", hunt: "hunt", fire: "fire", pet: "petted" };
+  const WOLF_WHY = {
+    meal: "ate",
+    pile: "pile",
+    howl: "howled",
+    hunt: "hunt",
+    fire: "fire",
+    pet: "petted",
+    treat: "treat",
+    collar: "collar",
+  };
+  const TOWN_WHY = { meal: "ate", home: "has a home", store: "full storehouse" };
   const why = (parts, names) =>
     Object.keys(names)
       .filter((k) => parts[k])
@@ -2128,6 +2893,11 @@ export function createGame(canvas, onUi) {
         placing.y + ((keys.d ? v : 0) - (keys.u ? v : 0)),
       );
     }
+    if (scene && !talking && !menu && !fading && !placing) {
+      const next = scene;
+      scene = null;
+      return next();
+    }
     if (talking || menu || fading || placing) return;
     const me = boy();
     pounce -= dt;
@@ -2135,18 +2905,17 @@ export function createGame(canvas, onUi) {
     gateT -= dt;
     let vx = (keys.r ? 1 : 0) - (keys.l ? 1 : 0),
       vy = (keys.d ? 1 : 0) - (keys.u ? 1 : 0);
-    if (hold) {
-      const dx = hold.x + cam.x - me.x,
-        dy = hold.y + cam.y - me.y;
-      if (Math.hypot(dx, dy) > 7) {
-        vx = dx;
-        vy = dy;
-      }
+    if (stick?.moved) {
+      vx = stick.x - stick.x0;
+      vy = stick.y - stick.y0;
+      if (Math.hypot(vx, vy) * sc < 9) vx = vy = 0;
     }
     me.mv = !!(vx || vy);
     if (working && !me.mv) build(dt);
+    if (chop && !me.mv) chopping(dt);
     if (me.mv) {
       lying = sitting = working = false;
+      chop = null;
       const d = Math.hypot(vx, vy),
         s = CFG.speed.boy * strength() * dt,
         nx = me.x + (vx / d) * s,
@@ -2157,7 +2926,7 @@ export function createGame(canvas, onUi) {
       faceY = Math.abs(vx) >= Math.abs(vy) * 0.9 ? "s" : vy < 0 ? "u" : "d";
       const bx = me.x,
         by0 = me.y;
-      push(me, fires());
+      push(me, blocks());
       if (me.x !== bx || me.y !== by0) {
         // Slide around tree trunks instead of stopping dead
         const side = vx * (me.y - by0) - vy * (me.x - bx) >= 0 ? 1 : -1;
@@ -2168,8 +2937,8 @@ export function createGame(canvas, onUi) {
           me.y = sy;
         }
       }
-      for (const h of homes)
-        if (Math.abs(me.x - h.x) < 31 && me.y > h.y - 24 && me.y < h.y + 4) {
+      for (const h of [...homes, ...S.huts])
+        if (Math.abs(me.x - h.x) < (h.i === undefined ? 24 : 31) && me.y > h.y - 24 && me.y < h.y + 4) {
           if (me.y > h.y - 10) me.y = h.y + 4;
           else me.y = h.y - 24;
         }
@@ -2222,7 +2991,7 @@ export function createGame(canvas, onUi) {
         w.mv = true;
         w.lie = false;
       }
-    workers().forEach((p) => personBrain(p, dt));
+    [...workers(), ...S.people.filter((p) => p.id === "trader")].forEach((p) => personBrain(p, dt));
     if (talking) return;
     [...prey].forEach((p) => runPrey(p, dt));
     // Resting by your fire: wolves who follow you keep running up to check on you
@@ -2283,6 +3052,15 @@ export function createGame(canvas, onUi) {
         { line: ["thanks"] },
       );
     }
+    if (S.fill && !S.full && stored() >= CFG.storeGoal) {
+      S.full = true;
+      note("The storehouse is full.");
+      talk(
+        "A full storehouse",
+        "There's no room left. The cook keeps opening the door just to look at it.\n\nThe old man has stopped rocking. He's smiling at the road.",
+        [["Look down the road", save]],
+      );
+    }
     if (S.comfort && !S.home && !lying && dist(me, DEN) < 48) homeTalk();
   }
   function stockGoals() {
@@ -2297,7 +3075,7 @@ export function createGame(canvas, onUi) {
           : `Branches ${S.branch} of ${pile.branch}, stones ${S.stone} of ${pile.stone}.`,
       );
     if (S.store && !wolves().some((w) => w.job === "scav"))
-      add("Fill the stockpile", "Press F and give a wolf the Scavenge job.");
+      add("Fill the stockpile", "Click on a wolf and give it the Scavenge job.");
     return out;
   }
   // The quests on the left. There can be a few at once.
@@ -2311,7 +3089,7 @@ export function createGame(canvas, onUi) {
           ? ["Eat some berries", "Press Q."]
           : [
               "Find some breakfast",
-              "Raspberry bushes grow around the clearing. Walk up to one and press Space.",
+              "Walk with WASD. Raspberry bushes grow around the clearing. Walk up to one and press Space.",
             ],
       ];
     if (l === "lead")
@@ -2322,7 +3100,7 @@ export function createGame(canvas, onUi) {
       return [
         [
           "Teach the pup",
-          `He learns what you do while he follows you. Tracking ${fmt(Math.min(1, p.track))} of 1, hunting ${fmt(Math.min(1, p.kill))} of 1.`,
+          `He learns what you do while he follows you. Tracking ${fmt(Math.min(1, p.track))} of 1, hunting ${fmt(Math.min(1, p.kill))} of 1.${clear("track") ? "" : " It's too dark to see any tracks, so wait for morning."}`,
         ],
         ...stockGoals(),
       ];
@@ -2388,6 +3166,63 @@ export function createGame(canvas, onUi) {
               ? ` You'll spot flint when scavenging reaches ${CFG.flintLevel}. It's ${fmt(me.scav)} now.`
               : ""),
         );
+    if (deaf())
+      out.unshift([
+        "The wolves can't understand you",
+        `Sleep in the pile, howl and hunt until you're ${CFG.deaf} wild. You're at ${me.wild}.`,
+      ]);
+    // Growing the village
+    const list2 = (k) =>
+      Object.entries(RECIPES[k].needs)
+        .map(([m, n]) => `${low(THINGS[m])} ${Math.min(n, have(k, m))} of ${n}`)
+        .join(", ");
+    if (S.home && S.taught && !S.fill)
+      add("The old man again", "He's looking at the storehouse and sighing.");
+    if (S.fill && !S.full)
+      add(
+        "Fill the storehouse",
+        `${stored()} of ${CFG.storeGoal} meat, raw or cooked. The village eats ${S.people.length} a day. You can put your own in.`,
+      );
+    if (S.full && !person("trader")) add("Word gets around", "Somebody might show up by morning.");
+    if (person("trader")) {
+      const tents2 = S.people.filter((p) => p.tent !== null),
+        waiting =
+          tents2.length > 1 ? `${tents2.length} people are` : tents2.length ? `${tents2[0].name} is` : "";
+      if (!S.traderMet) add("The man in purple", "He's waiting next to his tent in the village.");
+      else if (!S.axe) add("They need huts", "The old man knows something about that.");
+      else if (waiting && S.site?.k !== "hut")
+        add(
+          "Build a hut",
+          enough("hut")
+            ? `${waiting} sleeping in a tent. Press C and find a spot in the village.`
+            : `${waiting} sleeping in a tent. You need ${list2("hut")}. Chop trees, then saw the logs with C.`,
+        );
+      if (S.axe && hutOf(person("trader")) && !S.coin)
+        add("The trader has something for you", "He's at his new hut.");
+      if (S.coin && !S.stall && S.site?.k !== "stall")
+        add(
+          "Build the trader a shop",
+          enough("stall") ? "Press C and find a spot in the village." : `You need ${list2("stall")}.`,
+        );
+      if (S.stall && !S.sold)
+        add(
+          "Open for business",
+          "Wake up the trader and sell him something. He's only there during the day.",
+        );
+      else if (S.sold && !S.bought)
+        add("Something for the forest", "See if the trader has anything the wolves would like.");
+      if (S.lantern) add("Hang the lantern", "Press C, close to the pile.");
+      if (S.stall && S.people.length < CFG.peopleMax)
+        add(
+          "Make the village comfortable",
+          `It was at ${villageTotal()} of ${S.people.length * sum(CFG.villageComfort)} last night. ` +
+            (stored() < CFG.storeGoal
+              ? `The storehouse is down to ${stored()} of ${CFG.storeGoal} meat.`
+              : waiting
+                ? "Nobody likes sleeping in a tent."
+                : "When everyone is happy, somebody new comes."),
+        );
+    }
     if (S.fire && !nearFire())
       add("Your fire is too far away", "It can't reach the pile. Put it out and build one closer.");
     if (nextWolf())
@@ -2405,7 +3240,7 @@ export function createGame(canvas, onUi) {
   const craftMenu = () => ({
     kind: "craft",
     title: "Crafting",
-    have: Object.entries(NAMES).map(([id, name]) => ({ id, name, n: S[id] })),
+    have: Object.entries({ ...NAMES, ...(S.axe ? WOOD : {}) }).map(([id, name]) => ({ id, name, n: S[id] })),
     site: S.site && RECIPES[S.site.k].name,
     recipes: known().map((id) => ({
       id,
@@ -2413,24 +3248,69 @@ export function createGame(canvas, onUi) {
       about: RECIPES[id].about,
       needs: Object.entries(RECIPES[id].needs).map(([m, n]) => ({
         id: m,
-        name: NAMES[m],
-        have: S[m],
+        name: THINGS[m],
+        have: have(id, m),
         need: n,
       })),
       cannot: cannot(id),
+      gives: !!RECIPES[id].gives,
+    })),
+  });
+  const shopMenu = () => ({
+    kind: "shop",
+    copper: S.copper,
+    purse: S.purse,
+    wild: boy().wild,
+    sell: Object.entries(CFG.sell)
+      .filter(([k]) => S[k] > 0)
+      .map(([id, price]) => ({
+        id,
+        name: THINGS[id],
+        n: S[id],
+        price,
+        most: Math.min(S[id], Math.floor(S.purse / price)),
+      })),
+    buy: [
+      [
+        "treat",
+        "Dog treat",
+        `+${CFG.wolfComfort.treat} comfort for one wolf tonight. Makes it ${-CFG.wild.wolf.treat} less wild.`,
+      ],
+      [
+        "collar",
+        "Sparkly collar",
+        `+${CFG.wolfComfort.collar} comfort every night for the wolf who wears it. Makes it ${-CFG.wild.wolf.collar} less wild every day.`,
+      ],
+      ["lantern", "Lantern", "A fire that nobody is scared of. Hang it near the pile."],
+    ].map(([id, name, about]) => ({
+      id,
+      name,
+      about,
+      price: CFG.buy[id],
+      own: S[id],
+      can: S.copper >= CFG.buy[id],
     })),
   });
   // What someone is doing right now
   function doing(b) {
     if (b.id === "man") return "Rocking in his chair";
+    if (b.id === "trader")
+      return !S.stall
+        ? "Complaining"
+        : sky() !== "light"
+          ? "At home"
+          : S.awake === S.day
+            ? "Working. Sort of"
+            : "Asleep at his shop";
     if (b.carry && !b.with) return `Carrying ${list(b.carry)} home`;
     if (b.human) {
+      if (b.wait) return "Waiting for you on the bridge";
       if (b.with) return "Following you";
       const away = { hunt: "Hunting in the forest", scav: "Scavenging in the forest" }[b.job];
-      if (b.out) return inForest(b) ? away : "On his way to the forest";
+      if (b.out) return inForest(b) ? away : `On ${his(b)} way to the forest`;
       if (away) return "Home until morning";
       if (b.job === "cook") return b.pot ? "Cooking for the village" : "Looking after the town fire";
-      return b.job === "follow" ? "Waiting for you to come and get him" : "At home";
+      return b.job === "follow" ? `Waiting for you to come and get ${him(b)}` : "At home";
     }
     if (b.job === "rest") return "Resting at the pile";
     if (b.job === "follow") return "Following you";
@@ -2453,11 +3333,14 @@ export function createGame(canvas, onUi) {
     hungry: b.hungry,
     // The cook can come along once the hunter can, but nobody points it out
     jobs:
-      b.id === "man" || (b.human && (!S.helping || (b.id === "cook" && !S.taught)))
+      b.id === "man" ||
+      b.id === "trader" ||
+      (!b.human && !b.dog && deaf()) ||
+      (b.human && (!S.helping || (b.id === "cook" && !S.taught)))
         ? []
         : canDo(b).map((j) => [j, b.human && j === "rest" ? "Home" : JOBS[j]]),
     skills:
-      b.id === "man"
+      b.id === "man" || b.id === "trader"
         ? []
         : [
             ["Tracking", fmt(b.track)],
@@ -2468,14 +3351,25 @@ export function createGame(canvas, onUi) {
     facts: b.human
       ? [
           ["Food", b.hungry ? "Went hungry last night" : "Fed"],
-          ["Wolves", b.trust >= CFG.together ? "Will walk with one that knows him" : "Scared of all of them"],
+          [
+            "Wolves",
+            b.trust >= CFG.together ? `Will walk with one that knows ${him(b)}` : "Scared of all of them",
+          ],
+          ["Home", hutOf(b) ? "A hut you built" : b.tent !== null ? "A tent" : "A house"],
         ]
       : [["Food", b.hungry ? "Went hungry, so half as quick today" : "Fed"]],
     bars: b.human
-      ? [["Trusts wolves", Math.floor(b.trust)]]
+      ? [
+          ["Trusts wolves", Math.floor(b.trust)],
+          ["Wild", b.wild],
+        ]
       : [
+          ["Wild", b.wild],
           ...(S.fireKnown ? [["Used to fire", Math.floor(b.fire * 100)]] : []),
-          ...Object.entries(b.knows).map(([id, n]) => ["Trusts " + low(person(id).name), Math.floor(n)]),
+          ...Object.entries(b.knows).map(([id, n]) => [
+            "Trusts " + (person(id)?.look ? person(id).name : low(person(id)?.name || "somebody")),
+            Math.floor(n),
+          ]),
         ],
     comfort:
       !b.human && S.home && b.last
@@ -2487,10 +3381,21 @@ export function createGame(canvas, onUi) {
               howl: "Howled",
               hunt: "The pack caught something",
               pet: "You petted it",
-              ...(S.fire ? { fire: "Fire" } : {}),
+              ...(S.fire || S.lamps.length ? { fire: "Fire" } : {}),
+              ...(b.last.treat ? { treat: "Had a treat" } : {}),
+              ...(b.last.collar ? { collar: "Wore a sparkly collar" } : {}),
             }),
           }
-        : null,
+        : b.human && S.fill && b.last
+          ? {
+              have: personTotal(b),
+              parts: parts(b.last, CFG.villageComfort, {
+                meal: "Ate",
+                home: "Has a home",
+                store: "Full storehouse",
+              }),
+            }
+          : null,
   });
   function panel() {
     const me = boy(),
@@ -2500,8 +3405,12 @@ export function createGame(canvas, onUi) {
             ? "At 1, you can tell rabbit tracks apart."
             : me.track < 2
               ? "At 2, you can tell deer tracks apart."
-              : "The higher it gets, the more deer you find.",
-        kill: "You pounce harder with every level.",
+              : me.track < CFG.nightEyes
+                ? `At ${CFG.nightEyes}, you can see tracks in the dark.`
+                : "The higher it gets, the more deer you find.",
+        kill:
+          "You pounce harder with every level." +
+          (me.kill < CFG.nightEyes ? ` At ${CFG.nightEyes}, you can see animals in the dark.` : ""),
         scav:
           me.scav < CFG.flintLevel ? "At 2, you can spot flint." : "You can find everything there is so far.",
         cook: "Meat cooks faster with every level.",
@@ -2512,6 +3421,16 @@ export function createGame(canvas, onUi) {
       tabs: [["you", "You"], ["wolves", "Wolves"], ...(S.village ? [["people", "People"]] : [])],
       you: {
         comfort: S.comfort ? { wolf: wolfHalf(), human: humanHalf(), parts: myParts() } : null,
+        wild: S.comfort
+          ? {
+              n: me.wild,
+              text: deaf()
+                ? "The wolves can't understand you."
+                : me.wild < CFG.fading
+                  ? "The wolves sound far away."
+                  : "The wolves understand every word.",
+            }
+          : null,
         energy: `${Math.ceil(S.energy)} of ${CFG.energy}`,
         slow: S.energy > 0 ? "" : `Worn out. You're at ${Math.round(strength() * 100)}% speed.`,
         ate: Object.entries(S.eaten)
@@ -2523,30 +3442,60 @@ export function createGame(canvas, onUi) {
           ["Scavenging", "scav"],
           ...(me.cook ? [["Cooking", "cook"]] : []),
         ].map(([n, k]) => [n, fmt(me[k]), levels[k]]),
-        carry: ["berries", "meat", "cooked", "branch", "stone", "flint"].map((k) => [k, THINGS[k], S[k]]),
+        carry: [
+          "berries",
+          "meat",
+          "cooked",
+          "branch",
+          "stone",
+          "flint",
+          ...(S.axe ? ["log", "board"] : []),
+          ...["copper", "treat", "collar", "lantern"].filter((k) => S[k] > 0),
+        ].map((k) => [k, THINGS[k], S[k]]),
         lang: S.phrases.length ? S.lang : null,
         phrases: S.phrases.map((id) => [PHRASES[id].la, PHRASES[id].en]),
       },
       wolves: wolves().map(card),
       forest: S.home ? { have: forestTotal(), next: nextWolf(), mine: wolfHalf() } : null,
       people: S.village
-        ? S.people
-            .filter((p) => p.id !== "man" || S.tasted)
-            .map((p) => (p.id === "hunter" && !S.helping ? { ...card(p), name: "The angry one" } : card(p)))
+        ? S.people.filter((p) => p.id !== "man" || S.tasted).map((p) => ({ ...card(p), name: nameOf(p) }))
         : [],
       stock: S.helping
         ? {
             raw: S.town,
             cooked: S.townCooked,
             eats: S.people.length,
+            total: S.fill ? villageTotal() : null,
+            best: S.people.length * sum(CFG.villageComfort),
+            full: S.full,
             more: ["berries", "branch", "stone"]
               .filter((k) => S[TOWN[k]] > 0)
               .map((k) => list({ [k]: S[TOWN[k]] })),
           }
         : null,
       shared: !!S.store,
+      lost: deaf(),
     };
   }
+  // On a touch screen there are no keys, so the words name the buttons instead
+  const say = (text) =>
+    touch && text
+      ? [
+          ["Walk with WASD", "Drag your thumb to walk"],
+          ["ress Space", "ap the orange button", "t"],
+          ["ress C", "ap Craft", "t"],
+          ["ress F", "ap Panel", "t"],
+          ["ress Q", "ap Eat", "t"],
+          ["lick on", "ap", "t"],
+          ["saw the logs with C", "saw the logs in Craft"],
+        ].reduce(
+          (all, [from, to, t]) =>
+            t
+              ? all.replace(new RegExp(`([A-Za-z])${from}\\b`, "g"), (_, c) => (c < "a" ? "T" : "t") + to)
+              : all.replace(from, to),
+          text,
+        )
+      : text;
   function emit() {
     const o = option(),
       one = lookAt();
@@ -2560,7 +3509,9 @@ export function createGame(canvas, onUi) {
             : sky() === "dark" && S.day === 1
               ? "full"
               : sky(),
+      wild: S.coin || boy().wild < 80 ? boy().wild : null,
       items: [
+        ...(S.coin ? [["copper", "Copper", S.copper]] : []),
         ["berries", "Berries", S.berries],
         ["meat", "Raw meat", S.meat],
         ...(S.tasted ? [["cooked", "Cooked meat", S.cooked]] : []),
@@ -2569,13 +3520,13 @@ export function createGame(canvas, onUi) {
       comfort: S.comfort ? { wolf: wolfHalf(), human: humanHalf() } : null,
       forest: S.home ? { have: forestTotal(), next: nextWolf() } : null,
       lang: S.phrases.length ? S.lang : null,
-      goals: talking || placing ? [] : goals(),
+      goals: talking || placing ? [] : goals().map(([title, text]) => [title, say(text)]),
       today: S.comfort && !talking && !placing ? today() : null,
       view: { ...S.view },
       talk: talking
         ? {
             title: talking.h,
-            text: talking.p,
+            text: say(talking.p),
             choices: talking.c.map((c) => c[0]),
             line: (talking.line || []).map((id) => read(id, S)),
             canAsk: canAsk(),
@@ -2583,27 +3534,32 @@ export function createGame(canvas, onUi) {
             learned: talking.learned || null,
           }
         : null,
-      toasts: toasts.map((t) => ({ id: t.id, text: t.m })),
+      toasts: toasts.map((t) => ({ id: t.id, text: say(t.m) })),
       action: o ? o.l : null,
-      look: one && one.name,
+      look: one && nameOf(one),
+      touch,
       canEat: canEat(),
       hungry: S.energy < CFG.energy * 0.4 || (sky() !== "light" && !ateMeal()),
       canCraft: canMenu(),
       placing: placing && { name: RECIPES[placing.k].name, problem: problem(placing) },
       canHowl: howlOk(),
       canMenu: canMenu(),
-      canLog: S.stage === "play" || S.log.length > 0,
+      canLog: S.stage === "play" || S.history.length > 0,
       fading,
       menu:
         menu === "craft"
           ? craftMenu()
-          : menu === "panel"
-            ? panel()
-            : menu === "report"
-              ? { kind: "report", ...report }
-              : menu === "log"
-                ? { kind: "log", log: S.log }
-                : null,
+          : menu === "who"
+            ? whoMenu()
+            : menu === "shop"
+              ? shopMenu()
+              : menu === "panel"
+                ? panel()
+                : menu === "report"
+                  ? { kind: "report", ...report }
+                  : menu === "log"
+                    ? { kind: "log", log: S.history }
+                    : null,
     };
     const k = JSON.stringify(ui);
     if (k !== lastUi) {
@@ -2694,6 +3650,33 @@ export function createGame(canvas, onUi) {
       Math.round(b.y - cam.y + dy - im.height / 2),
     );
   }
+  function drawCollar(b, im) {
+    const x = Math.round(b.x - cam.x + b.f * (im.width * 0.2)),
+      y = Math.round(b.y - cam.y - im.height * (b.lie ? 0.35 : 0.55));
+    g.fillStyle = b.collar ? "#e24d8f" : "#c2542f";
+    g.fillRect(x - 1, y, 3, 4);
+    if (!b.collar) return;
+    g.fillStyle = "#fff6c9";
+    if (((clock * 5) | 0) % 3) g.fillRect(x, y + (((clock * 5) | 0) % 4), 1, 1);
+    if (((clock * 2 + b.x) | 0) % 4 === 0) {
+      g.fillRect(x + 3, y - 2, 1, 3);
+      g.fillRect(x + 2, y - 1, 3, 1);
+    }
+  }
+  function drawSnore(wx, wy) {
+    for (let i = 0; i < 2; i++) {
+      const t = (clock * 0.6 + i * 0.5) % 1,
+        x = Math.round(wx - cam.x + 6 + t * 7),
+        y = Math.round(wy - cam.y - 24 - t * 12);
+      g.globalAlpha = 1 - t;
+      g.fillStyle = "#fff";
+      g.fillRect(x, y, 4, 1);
+      g.fillRect(x + 2, y + 1, 1, 1);
+      g.fillRect(x + 1, y + 2, 1, 1);
+      g.fillRect(x, y + 3, 4, 1);
+    }
+    g.globalAlpha = 1;
+  }
   // The stockpile: a square of branches with a stone on each corner, and a heap that grows with what's inside
   function drawStore(wx, wy, done) {
     const x = Math.round(wx - cam.x),
@@ -2758,6 +3741,18 @@ export function createGame(canvas, onUi) {
       drawStore(wx, wy, Math.min(0.99, done));
       return drawBar(wx, wy, 32, done);
     }
+    const im = { hut: HUT, stall: STALL, lamp: LAMP }[kind];
+    if (im) {
+      // Goes up from the ground
+      const h = Math.max(3, Math.round(im.height * Math.min(1, done))),
+        x = Math.round(wx - cam.x - im.width / 2),
+        y = Math.round(wy - cam.y);
+      g.globalAlpha = 0.25;
+      g.drawImage(im, x, y - im.height + 1);
+      g.globalAlpha = 1;
+      g.drawImage(im, 0, im.height - h, im.width, h, x, y - h + 1, im.width, h);
+      return drawBar(wx, wy, im.height + 5, done);
+    }
     const x = (wx - cam.x) | 0,
       y = (wy - cam.y) | 0,
       ring = [
@@ -2800,11 +3795,13 @@ export function createGame(canvas, onUi) {
     g.setLineDash([]);
     g.fillStyle = ok ? "#8fd07a77" : "#e2512f88";
     g.beginPath();
-    const wide = placing.k === "stock" ? 27 : 15;
+    const im = { hut: HUT, stall: STALL, lamp: LAMP }[placing.k],
+      wide = { stock: 27, hut: 30, stall: 27, lamp: 9 }[placing.k] || 15;
     g.ellipse(x, y - (wide > 20 ? 6 : 0), wide, wide * 0.65, 0, 0, 6.3);
     g.fill();
     g.globalAlpha = 0.75;
-    if (placing.k === "stock") drawStore(placing.x, placing.y, 0.99);
+    if (im) spr(im, placing.x, placing.y);
+    else if (placing.k === "stock") drawStore(placing.x, placing.y, 0.99);
     else drawFire(placing.x, placing.y, 0, false);
     g.globalAlpha = 1;
   }
@@ -2825,7 +3822,8 @@ export function createGame(canvas, onUi) {
       if (Math.abs(y - BR) < 12) continue;
       g.fillRect((riverX(y) + 8 + ((i * 23) % (RW - 22)) - cam.x) | 0, y - cam.y, 6 + (i % 5), 1);
     }
-    for (const t of trails)
+    g.globalAlpha = clear("track");
+    for (const t of g.globalAlpha ? trails : [])
       t.marks.forEach((m, i) => {
         if (i > t.i || dist(m, me) > 105 + me.track * 25) return;
         const x = (m.x - cam.x) | 0,
@@ -2870,18 +3868,29 @@ export function createGame(canvas, onUi) {
           g.fillRect(x - 1, y - 7, 2, 2);
         }
       });
+    g.globalAlpha = 1;
     const L = [];
     const on = (x, y) => x > cam.x - 40 && x < cam.x + vw + 40 && y > cam.y - 30 && y < cam.y + vh + 60;
-    for (const t of trees)
-      if (on(t.x, t.y))
-        L.push([
-          t.y + 3,
-          () => {
-            g.globalAlpha = me.y < t.y && me.y > t.y - 36 && Math.abs(me.x - t.x) < 13 ? 0.55 : 1;
-            spr(PINES[t.k], t.x, t.y + 3);
-            g.globalAlpha = 1;
-          },
-        ]);
+    trees.forEach((t, i) => {
+      if (t.gone || !on(t.x, t.y)) return;
+      const cut = S.cut[i] === S.day;
+      L.push([
+        t.y + 3,
+        () => {
+          if (cut) return spr(STUMP, t.x, t.y + 3);
+          g.globalAlpha = me.y < t.y && me.y > t.y - 36 && Math.abs(me.x - t.x) < 13 ? 0.55 : 1;
+          const shake = chop?.i === i ? Math.round(Math.sin(clock * 30)) : 0;
+          spr(PINES[t.k], t.x + shake, t.y + 3);
+          g.globalAlpha = 1;
+          if (chop?.i === i) drawBar(t.x, t.y, 50, chop.t / CFG.chop);
+        },
+      ]);
+    });
+    for (const h of S.huts) L.push([h.y, () => spr(HUT, h.x, h.y)]);
+    for (const p of S.people)
+      if (p.tent !== null) L.push([tents[p.tent].y, () => spr(TENT, tents[p.tent].x, tents[p.tent].y)]);
+    if (S.stall) L.push([S.stall.y, () => spr(STALL, S.stall.x, S.stall.y)]);
+    for (const l of S.lamps) L.push([l.y, () => spr(LAMP, l.x, l.y)]);
     for (const h of homes) L.push([h.y, () => spr(HOUSES[h.i], h.x, h.y)]);
     const drawVillageFire = () => {
       const f = S.hearth,
@@ -2903,21 +3912,25 @@ export function createGame(canvas, onUi) {
     if (S.site)
       L.push([S.site.y, () => drawSite(S.site.x, S.site.y, S.site.work / RECIPES[S.site.k].work, S.site.k)]);
     for (const q of sticks) if (on(q.x, q.y)) L.push([q.y - 6, () => spr(BRANCH, q.x, q.y, q.f)]);
-    workers().forEach((p, n) =>
-      L.push([
-        p.y,
-        () => {
-          spr(FOLK[n].s[p.mv ? ((clock * 8) | 0) % 2 : 0], p.x, p.y, p.f);
-          drawCarry(p, p.f * 7, -9);
-        },
-      ]),
-    );
+    S.people
+      .filter((p) => p.id !== "man")
+      .forEach((p) =>
+        L.push([
+          p.y,
+          () => {
+            spr(sprites(p.id).s[p.mv ? ((clock * 8) | 0) % 2 : 0], p.x, p.y, p.f);
+            if (p.id === "trader" && S.stall && !p.mv && sky() === "light" && S.awake !== S.day)
+              drawSnore(p.x, p.y);
+            drawCarry(p, p.f * 7, -9);
+          },
+        ]),
+      );
     if (S.store) L.push([S.store.y + 2, () => drawStore(S.store.x, S.store.y, 1)]);
     L.push([
       MAN.y,
       () => {
         // The axe by his door, and the old man rocking
-        g.drawImage(AXE, (homes[0].x + 11 - cam.x) | 0, (homes[0].y - 15 - cam.y) | 0);
+        if (!S.axe) g.drawImage(AXE, (homes[0].x + 11 - cam.x) | 0, (homes[0].y - 15 - cam.y) | 0);
         g.save();
         g.translate((MAN.x - cam.x) | 0, (MAN.y - cam.y) | 0);
         g.rotate(Math.sin(clock * 1.8) * 0.09);
@@ -2929,18 +3942,22 @@ export function createGame(canvas, onUi) {
       STORE.y,
       () => {
         spr(SHED, STORE.x, STORE.y);
-        for (let i = 0; i < Math.min(6, S.helping ? S.town + S.townCooked : 0); i++)
+        // One piece for every few meat, so you can see it fill up
+        const each = CFG.storeGoal / 9,
+          raw = Math.ceil(S.town / each);
+        for (let i = 0; i < Math.min(9, S.helping ? Math.ceil(stored() / each) : 0); i++)
           g.drawImage(
-            i < S.town ? MEAT : COOKED,
+            i < raw ? MEAT : COOKED,
             (STORE.x - cam.x - 15 + (i % 3) * 5) | 0,
             (STORE.y - cam.y - 20 - ((i / 3) | 0) * 4) | 0,
           );
       },
     ]);
-    for (const p of prey)
+    for (const p of inSight())
       L.push([
         p.y,
         () => {
+          g.globalAlpha = clear("kill");
           spr(PREY[p.k][p.mv ? ((clock * 9) | 0) % 2 : 0], p.x, p.y, p.f);
           if (p.left !== null) {
             const x = (p.x - cam.x - 12) | 0,
@@ -2954,6 +3971,7 @@ export function createGame(canvas, onUi) {
               g.fillRect(x, y + 3, (24 * Math.max(0, p.left / CFG.animals[p.k].time)) | 0, 1);
             }
           }
+          g.globalAlpha = 1;
         },
       ]);
     for (const b of S.beings) {
@@ -2962,6 +3980,7 @@ export function createGame(canvas, onUi) {
           b.y,
           () => {
             const n = b.mv ? 1 + (((clock * 8) | 0) % 2) : 0;
+            if (lying && inside) return;
             if (lying) {
               const im = BOY.s[0];
               g.save();
@@ -2972,12 +3991,18 @@ export function createGame(canvas, onUi) {
             } else if (sitting) spr(SIT, b.x, b.y, b.f);
             else
               spr(
-                working
+                working || chop
                   ? BOY.s[((clock * 5) | 0) % 2]
                   : BOY[faceY][faceY === "s" ? (b.mv ? ((clock * 8) | 0) % 2 : 0) : n],
                 b.x,
                 b.y,
-                working ? (S.site.x < b.x ? -1 : 1) : faceY === "s" ? b.f : 1,
+                working || chop
+                  ? (working ? S.site : trees[chop.i]).x < b.x
+                    ? -1
+                    : 1
+                  : faceY === "s"
+                    ? b.f
+                    : 1,
               );
           },
         ]);
@@ -2995,6 +4020,7 @@ export function createGame(canvas, onUi) {
             const x = (b.x - cam.x) | 0,
               y = (b.y - cam.y - a.a.height - 4) | 0;
             drawCarry(b, b.f * (a.a.width / 2), -a.a.height * 0.5);
+            if (b.collar || b.dog) drawCollar(b, a.a);
             if (b.sn > 0 && !b.mv && (b.job === "track" || b.goal)) {
               g.fillStyle = "#0a1613";
               g.fillRect(x - 9, y, 18, 3);
@@ -3021,7 +4047,7 @@ export function createGame(canvas, onUi) {
     // Firelight: brighten the ground around each fire, then draw the fire again so the night doesn't dull it
     if (n) {
       g.globalCompositeOperation = "lighter";
-      for (const f of [FIRE, ...fires()])
+      for (const f of [FIRE, ...(S.fire ? [S.fire] : []), ...S.lamps])
         for (const rad of [70, 52, 34, 18]) {
           g.fillStyle = `rgba(255,150,60,${0.09 * n})`;
           g.beginPath();
@@ -3039,10 +4065,32 @@ export function createGame(canvas, onUi) {
       ["hunter", hunter(), 30],
       ["cook", person("cook"), 30],
       ["man", MAN, 27],
+      ["trader", person("trader"), 30],
     ])
-      if (!talking && !who.with && !who.out && wants[id]())
+      if (!talking && who && !who.with && !who.out && wants[id]())
         drawBubble(who.x, who.y - up + Math.sin(clock * 3) * 1.2);
+    if (touch && S.stage !== "wake" && !talking && !menu && !placing && !fading) drawStick(vh);
     drawFloats();
+  }
+  // The joystick. It rests in the corner, and jumps to wherever the thumb lands.
+  function drawStick(vh) {
+    const big = STICK / sc,
+      on = stick?.moved,
+      at = on ? { x: stick.x0, y: stick.y0 } : { x: big + 16 / sc, y: vh - big - 16 / sc },
+      knob = on ? stick : at;
+    for (const [x, y, rad, col, a] of [
+      [at.x, at.y, big, "#0a1613", on ? 0.45 : 0.35],
+      [at.x, at.y, big - 2, "#f1f7e8", on ? 0.22 : 0.14],
+      [knob.x, knob.y, big * 0.45, "#0a1613", 0.6],
+      [knob.x, knob.y, big * 0.45 - 1.5, "#f1f7e8", on ? 0.95 : 0.6],
+    ]) {
+      g.globalAlpha = a;
+      g.fillStyle = col;
+      g.beginPath();
+      g.arc(x, y, rad, 0, 6.3);
+      g.fill();
+    }
+    g.globalAlpha = 1;
   }
   function drawBubble(wx, wy) {
     const x = Math.round(wx - cam.x),
@@ -3068,14 +4116,28 @@ export function createGame(canvas, onUi) {
       k = top.width / (cv.width * sc);
     t.setTransform(1, 0, 0, 1, 0, 0);
     t.clearRect(0, 0, top.width, top.height);
-    if (!floats.length) return;
+    // The name of whoever the mouse is over
+    const on = hover && !talking && !menu && !placing && (by(hover) || person(hover)),
+      words = on
+        ? [
+            ...floats,
+            {
+              x: on.id === "man" ? MAN.x : on.x,
+              y: (on.id === "man" ? MAN.y : on.y) - (on.human ? 27 : 20),
+              t: nameOf(on),
+              c: "#fff",
+              a: 1,
+            },
+          ]
+        : floats;
+    if (!words.length) return;
     t.setTransform(k, 0, 0, k, 0, 0);
     t.font = "700 15px 'Atkinson Hyperlegible',system-ui,sans-serif";
     t.textAlign = "center";
     t.lineJoin = "round";
     t.lineWidth = 4;
     t.strokeStyle = "#0a1613";
-    for (const f of floats) {
+    for (const f of words) {
       const x = (f.x - cam.x) * sc,
         y = (f.y - cam.y) * sc;
       t.globalAlpha = Math.max(0, Math.min(1, f.a));
@@ -3116,7 +4178,7 @@ export function createGame(canvas, onUi) {
       go = k === " " || k === "enter",
       onButton = e.target.closest?.("button");
     if (menu) {
-      if (k === "escape" || k === { craft: "c", panel: "f", log: "l" }[menu]) {
+      if (k === "escape" || k === { craft: "c", panel: "f", log: "l", shop: "e", who: "e" }[menu]) {
         e.preventDefault();
         closeMenu();
       } else if (go && (e.repeat || tooSoon())) e.preventDefault();
@@ -3139,7 +4201,7 @@ export function createGame(canvas, onUi) {
     }
     if (KM[e.key]) {
       keys[KM[e.key]] = 1;
-      hold = null;
+      stick = null;
       e.preventDefault();
     } else if (go) {
       e.preventDefault();
@@ -3165,28 +4227,76 @@ export function createGame(canvas, onUi) {
     },
     onBlur = () => {
       keys = {};
-      hold = null;
+      stick = null;
     };
   const pt = (e) => {
     const r = cv.getBoundingClientRect();
     return { x: (e.clientX - r.left) / sc, y: (e.clientY - r.top) / sc };
   };
+  // Whoever is under the mouse or the thumb
+  function pick(p, room = 0) {
+    if (S.stage !== "play") return null;
+    const x = p.x + cam.x,
+      y = p.y + cam.y,
+      hit = (b, wide, tall) =>
+        Math.abs(b.x - x) < wide + room &&
+        y < b.y + 5 + room &&
+        y > b.y - tall - room && { b, d: dist(b, { x, y: y + tall / 2 }) };
+    return (
+      [
+        ...wolves().map((b) => hit(b, 13, 17)),
+        ...(S.village ? S.people.map((b) => hit(b.id === "man" ? { ...b, ...MAN } : b, 9, 24)) : []),
+      ]
+        .filter(Boolean)
+        .sort((a, b) => a.d - b.d)[0]?.b || null
+    );
+  }
   const onDown = (e) => {
-      if (!talking && !menu) {
-        hold = pt(e);
-        if (placing) moveSpot(hold.x + cam.x, hold.y + cam.y);
-        try {
-          cv.setPointerCapture(e.pointerId);
-        } catch {
-          /* fine without it */
-        }
+      if (e.button) return;
+      const p = pt(e);
+      touch = e.pointerType !== "mouse";
+      // Anywhere outside somebody's menu closes it
+      if (menu === "who") closeMenu();
+      if (talking || menu || fading) return;
+      try {
+        cv.setPointerCapture(e.pointerId);
+      } catch {
+        /* fine without it */
       }
+      if (placing) {
+        stick = { id: e.pointerId, place: true };
+        moveSpot(p.x + cam.x, p.y + cam.y);
+      } else if (!touch || stick) openWho(pick(p, touch ? 5 : 1));
+      else stick = { id: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, moved: false };
     },
     onMove = (e) => {
-      if (hold) hold = pt(e);
-      if (hold && placing) moveSpot(hold.x + cam.x, hold.y + cam.y);
+      const p = pt(e);
+      if (e.pointerType === "mouse") hover = talking || menu || placing ? null : pick(p, 1)?.id || null;
+      cv.style.cursor = hover ? "pointer" : "";
+      if (stick?.id !== e.pointerId) return;
+      if (stick.place) {
+        if (placing) moveSpot(p.x + cam.x, p.y + cam.y);
+        return;
+      }
+      Object.assign(stick, p);
+      const dx = p.x - stick.x0,
+        dy = p.y - stick.y0,
+        d = Math.hypot(dx, dy),
+        most = STICK / sc;
+      if (d * sc > 9) stick.moved = true;
+      // The base follows a thumb that slides too far
+      if (d > most) {
+        stick.x0 = p.x - (dx / d) * most;
+        stick.y0 = p.y - (dy / d) * most;
+      }
     },
-    onUp = () => (hold = null);
+    onUp = (e) => {
+      if (stick?.id !== e.pointerId) return;
+      const tap = e.type === "pointerup" && !stick.moved && !stick.place && { x: stick.x, y: stick.y };
+      stick = null;
+      if (tap && !talking && !menu) openWho(pick(tap, 5));
+    },
+    onLeave = () => (hover = null);
   const snap = () =>
     JSON.parse(
       JSON.stringify(S, (k, v) => (["tr", "goal", "skip", "near", "nearAt"].includes(k) ? undefined : v)),
@@ -3212,7 +4322,8 @@ export function createGame(canvas, onUi) {
     toasts = [];
     sticks = [];
     lying = sitting = working = false;
-    told = placing = report = afterReport = null;
+    told = placing = report = afterReport = scene = chop = inside = null;
+    for (const t of trees) t.gone = false;
     tab = "you";
     menu = null;
     wake();
@@ -3238,6 +4349,9 @@ export function createGame(canvas, onUi) {
     [cv, "pointermove", onMove],
     [cv, "pointerup", onUp],
     [cv, "pointercancel", onUp],
+    [cv, "pointerleave", onLeave],
+    // Without this, the tap that opens a menu also presses whatever button lands under the thumb
+    [cv, "touchend", (e) => e.cancelable && e.preventDefault()],
   ];
   listen.forEach(([t, n, f]) => t.addEventListener(n, f));
   if (saved) {
@@ -3278,6 +4392,13 @@ export function createGame(canvas, onUi) {
       const was = S.people.find((o) => o.id === p.id);
       return was?.cook === undefined ? { ...p, ...was, ...HOMES[p.id] } : { ...p, ...was };
     });
+    // Everyone who moved here since
+    for (const p of saved.people || [])
+      if (p.look) S.people.push({ ...being(p.id, p.name, 0, 0, "rest"), ...p });
+    for (const p of S.people) if (p.look) dress(p.id, p.look);
+    if (S.view.today === true) S.view = { ...S.view, today: "wolf" };
+    if (Array.isArray(saved.log)) Object.assign(S, { history: saved.log, log: 0 });
+    trees.forEach((t, i) => (t.gone = S.gone.includes(i)));
     S.start ||= snapshot();
     fillSticks();
     for (let i = 0; i < CFG.trails; i++) addTrail();
@@ -3313,6 +4434,20 @@ export function createGame(canvas, onUi) {
       return placing;
     },
     clearFloats: () => (floats = []),
+    lookAt,
+    pick,
+    openWho,
+    get cam() {
+      return { ...cam, sc };
+    },
+    get stick() {
+      return stick;
+    },
+    trees,
+    tents,
+    homeOf,
+    shift,
+    blocks,
     bushes,
     eat,
     problem,
@@ -3351,9 +4486,12 @@ export function createGame(canvas, onUi) {
   return {
     act,
     look,
+    gesture,
     eat: eatMenu,
     craft: () => openMenu("craft"),
     make,
+    sell,
+    buy,
     takeApart,
     place: () => place(true),
     cancel: () => place(false),
