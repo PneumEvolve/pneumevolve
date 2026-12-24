@@ -138,7 +138,8 @@ export const CFG = {
   deaf: 30, // below this they don't understand him anymore
 
   // Growing the village
-  storeGoal: 50, // meat in the storehouse, raw or cooked
+  storeGoal: 50, // meat in the storehouse, raw or cooked, to get the word out
+  storeNight: 25, // how much of it has to be left after dinner for people to sleep better
   peopleMax: 10,
   villageComfort: { meal: 4, home: 4, store: 2, howl: 2, carrot: 2 }, // each night, for each person
   villageNeed: 10, // somebody new comes when the village has this much for every person in it
@@ -616,7 +617,8 @@ export function createGame(canvas, onUi) {
   // The village's comfort: everyone in it added up
   const personTotal = (p) => (p.last ? sum(p.last) : 0),
     villageTotal = () => S.people.reduce((a, p) => a + personTotal(p), 0),
-    stored = () => S.town + S.townCooked;
+    stored = () => S.town + S.townCooked,
+    leftover = () => stored() - Math.min(S.people.length, S.townCooked); // after everyone eats
 
   // The most the village could have, with everything they know so far, and how much brings somebody new
   const villageBest = () => {
@@ -1389,7 +1391,7 @@ export function createGame(canvas, onUi) {
     );
     talk(
       "The storehouse",
-      `${stored()} meat${S.full ? "" : ` of ${CFG.storeGoal}`}. The village eats ${S.people.length} a day.${some.length ? "" : " You have no meat to put in."}`,
+      `${stored()} meat${S.full ? "" : ` of ${CFG.storeGoal}`}. The village eats ${S.people.length} a day.${S.full ? ` People sleep better when there's ${CFG.storeNight} left after dinner.` : ""}${some.length ? "" : " You have no meat to put in."}`,
       [...some, ["Leave", null]],
     );
   }
@@ -3296,7 +3298,7 @@ export function createGame(canvas, onUi) {
       p.last = {
         meal: yes(!p.hungry, vc.meal),
         home: yes(housed(p), vc.home),
-        store: yes(stored() >= CFG.storeGoal, vc.store),
+        store: yes(stored() >= CFG.storeNight, vc.store),
         howl: yes(S.howled && S.townHowl, vc.howl),
         carrot: yes(carrots[i], vc.carrot),
       };
@@ -3516,7 +3518,7 @@ export function createGame(canvas, onUi) {
   const TOWN_WHY = {
     meal: "ate",
     home: "has a home",
-    store: "full storehouse",
+    store: "storehouse half full",
     howl: "howled",
     carrot: "carrot",
   };
@@ -3884,8 +3886,8 @@ export function createGame(canvas, onUi) {
         add(
           "Make the village comfortable",
           `It was at ${villageTotal()} last night. At ${villageNeed()}, somebody new comes. ` +
-            (stored() < CFG.storeGoal
-              ? `The storehouse is down to ${stored()} of ${CFG.storeGoal} meat.`
+            (leftover() < CFG.storeNight
+              ? `The storehouse will be down to ${leftover()} meat after dinner. Keep it at ${CFG.storeNight}.`
               : waiting
                 ? "But nobody moves here while somebody's still in a tent."
                 : "Press F to see what counts."),
@@ -4157,7 +4159,7 @@ export function createGame(canvas, onUi) {
               parts: parts(b.last, CFG.villageComfort, {
                 meal: "Ate",
                 home: "Has a home",
-                store: "Full storehouse",
+                store: "Storehouse half full",
                 ...(S.townHowl ? { howl: "Howled" } : {}),
                 ...(S.farming ? { carrot: "Had a carrot" } : {}),
               }),
