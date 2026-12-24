@@ -198,6 +198,11 @@ export const FLINT = bake(["...ll...", "..lgggg.", ".lggddg.", "lggdddd.", ".gdd
   g: "#7d8a92",
   d: "#4f5a62",
 });
+export const STONE = bake(["..lll..", ".lgggd.", "lggggdd", "gggdddd", ".ddddd."], {
+  l: "#c4cbcc",
+  g: "#98a2a3",
+  d: "#6c777a",
+});
 const ROCKROWS = [
   "......llll......",
   "....llggggll....",
@@ -285,6 +290,29 @@ function house(r, r2) {
   return outline(c);
 }
 export const HOUSES = [house("#a34b3e", "#7d352d"), house("#54719c", "#3d5479")];
+
+// The stockpile: an open shed with crates and a barrel
+export const SHED = (() => {
+  const c = mk(46, 40),
+    f = (col, x, y, w, h) => {
+      const g = c.getContext("2d");
+      g.fillStyle = col;
+      g.fillRect(x, y, w, h);
+    };
+  f("#6b4a30", 4, 14, 38, 25);
+  f("#4a3120", 6, 16, 34, 21);
+  f("#a67d4f", 3, 12, 3, 27);
+  f("#a67d4f", 40, 12, 3, 27);
+  for (let y = 0; y < 13; y++)
+    f(y % 4 === 3 ? "#8a6a2c" : "#c9a04a", 3 - Math.min(3, y >> 1), y, 40 + 2 * Math.min(3, y >> 1), 1);
+  f("#b98a5a", 8, 26, 12, 11);
+  f("#8f653c", 8, 30, 12, 1);
+  f("#8f653c", 13, 26, 1, 11);
+  f("#9a6b42", 29, 24, 9, 13);
+  f("#5d6a70", 29, 27, 9, 1);
+  f("#5d6a70", 29, 33, 9, 1);
+  return outline(c);
+})();
 
 // ---------- The map ----------
 export const RW = 58; // river width
@@ -394,7 +422,9 @@ for (let i = 0; i < 4000 && rocks.length < 7; i++) {
   if (rocks.some((k) => Math.hypot(k.x - x, k.y - y) < 105)) continue;
   rocks.push({ x, y, r: 7 });
 }
-const solids = [...trees, ...rocks, { ...FIRE, r: 6 }];
+// The town stockpile, where the player manages the villagers
+export const STORE = { x: 742, y: 252 };
+const solids = [...trees, ...rocks, { ...FIRE, r: 6 }, { x: STORE.x, y: STORE.y - 6, r: 13 }];
 
 export const wet = (x, y) => {
   const r = riverX(y);
@@ -426,7 +456,8 @@ const COL = {
 };
 export const ART = {};
 for (const k in COL) ART[k] = wolfSet(...COL[k], k === "pup");
-export const portrait = (id) => ART[id].a.toDataURL();
+const PEOPLE = { cook: 0, hunter: 1 };
+export const portrait = (id) => (id in PEOPLE ? FOLK[PEOPLE[id]].d[0] : ART[id].a).toDataURL();
 
 // Little pictures for the top bar
 export const ICONS = {
@@ -434,4 +465,5 @@ export const ICONS = {
   cooked: COOKED.toDataURL(),
   branch: BRANCH.toDataURL(),
   flint: FLINT.toDataURL(),
+  stone: STONE.toDataURL(),
 };

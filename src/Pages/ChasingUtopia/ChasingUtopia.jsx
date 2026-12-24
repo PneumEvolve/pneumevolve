@@ -1,6 +1,6 @@
 // Chasing Utopia: the page. React draws the menus, game.js runs everything on the canvas.
 import { useEffect, useRef, useState } from "react";
-import { createGame, JOBS } from "./game.js";
+import { createGame } from "./game.js";
 import { ICONS, portrait } from "./art.js";
 import "./ChasingUtopia.css";
 
@@ -43,20 +43,72 @@ function Header({ ui }) {
           </b>
         </span>
       )}
+      {ui.lang !== null && (
+        <span className="cu-stat">
+          Language <Bar value={ui.lang} max={100} className="cu-words" />
+          <b>{ui.lang}</b>
+        </span>
+      )}
     </header>
   );
 }
 
-function Dialogue({ talk, onChoose }) {
+// What a villager says. Words the boy knows show up in English.
+// If he can still ask today, each phrase he doesn't know is a button.
+function Speech({ talk, onAsk }) {
+  const askable = talk.canAsk && talk.line.some((p) => !p.known);
+  return (
+    <div className="cu-speech">
+      <p className="cu-line">
+        {talk.line.map((p) => {
+          const words = p.parts.map((w, i) => (
+            <span key={i} className={w.known ? "cu-known" : undefined}>
+              {w.text}
+            </span>
+          ));
+          return askable && !p.known ? (
+            <button key={p.id} onClick={() => onAsk(p.id)}>
+              {words}
+            </button>
+          ) : (
+            <span key={p.id}>{words}</span>
+          );
+        })}
+      </p>
+      {askable && <small>Pick a phrase to ask about.</small>}
+      {talk.asked && talk.line.some((p) => !p.known) && (
+        <small>You can ask him about another one tomorrow.</small>
+      )}
+    </div>
+  );
+}
+
+function Dialogue({ talk, onChoose, onAsk }) {
+  const box = useRef(null);
   const first = useRef(null);
   useEffect(() => {
     first.current?.focus({ preventScroll: true });
   }, [talk.title, talk.text]);
 
+  // Arrow keys move between the phrases and the choices
+  const onKeyDown = (e) => {
+    const move = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    const all = [...box.current.querySelectorAll("button")];
+    all[(all.indexOf(document.activeElement) + move + all.length) % all.length]?.focus();
+  };
+
   return (
-    <div className="cu-talk" role="dialog" aria-label={talk.title}>
+    <div className="cu-talk" role="dialog" aria-label={talk.title} ref={box} onKeyDown={onKeyDown}>
       <h2>{talk.title}</h2>
-      <p>{talk.text}</p>
+      {talk.line.length > 0 && <Speech talk={talk} onAsk={onAsk} />}
+      {talk.text && <p>{talk.text}</p>}
+      {talk.learned && (
+        <p className="cu-learned">
+          <b>{talk.learned.la}</b> means <b>{talk.learned.en}</b>
+        </p>
+      )}
       <div className="cu-choices">
         {talk.choices.map((label, i) => (
           <button key={label} ref={i === 0 ? first : null} onClick={() => onChoose(i)}>
@@ -68,7 +120,8 @@ function Dialogue({ talk, onChoose }) {
   );
 }
 
-function WolfMenu({ wolves, onJob, onClose }) {
+// The wolves at the pile and the villagers at the stockpile use the same menu
+function JobMenu({ menu, onJob, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     box.current?.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -84,51 +137,55 @@ function WolfMenu({ wolves, onJob, onClose }) {
   };
 
   return (
-    <div className="cu-menu" role="dialog" aria-label="Your wolves" ref={box} onKeyDown={onKeyDown}>
+    <div className="cu-menu" role="dialog" aria-label={menu.title} ref={box} onKeyDown={onKeyDown}>
       <div className="cu-menu-top">
-        <h2>Your wolves</h2>
+        <h2>{menu.title}</h2>
         <button onClick={onClose}>
           Close <kbd>F</kbd>
         </button>
       </div>
+      {menu.note && <p className="cu-note">{menu.note}</p>}
       <ul>
-        {wolves.map((w, row) => (
-          <li key={w.id}>
-            <img src={portrait(w.id)} alt="" />
+        {menu.rows.map((b, row) => (
+          <li key={b.id}>
+            <img src={portrait(b.id)} alt="" />
             <div className="cu-who">
-              <h3>{w.name}</h3>
+              <h3>{b.name}</h3>
+              {b.jobs.length > 0 && (
+                <p>
+                  Tracking <b>{b.track.toFixed(1)}</b> Hunting <b>{b.kill.toFixed(1)}</b>
+                </p>
+              )}
               <p>
-                Tracking <b>{w.track.toFixed(1)}</b> Hunting <b>{w.kill.toFixed(1)}</b>
+                {b.about}
+                {b.hungry && <span className="cu-hungry"> Hungry</span>}
               </p>
-              <p>
-                {w.need ? (
-                  <>
-                    Comfort{" "}
-                    <b>
-                      {w.have}/{w.need}
-                    </b>{" "}
-                    Stays near home
-                  </>
-                ) : (
-                  "Roams far"
-                )}
-                {w.hungry && <span className="cu-hungry"> Hungry</span>}
-              </p>
-              {w.fire && <p>{w.fire}</p>}
+              {b.trust !== null && (
+                <p className="cu-trust">
+                  Trusts fire <Bar value={b.trust} max={100} /> <b>{b.trust}</b>
+                </p>
+              )}
             </div>
-            <div className="cu-jobs" role="group" aria-label={`Job for ${w.name}`}>
-              {JOBS.map(([job, label], col) => (
-                <button
-                  key={job}
-                  data-row={row}
-                  data-col={col}
-                  aria-pressed={w.job === job}
-                  onClick={() => onJob(w.id, job)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {b.jobs.length > 0 && (
+              <div
+                className="cu-jobs"
+                role="group"
+                aria-label={`Job for ${b.name}`}
+                style={{ gridTemplateColumns: `repeat(${b.jobs.length}, minmax(0, 1fr))` }}
+              >
+                {b.jobs.map(([job, label], col) => (
+                  <button
+                    key={job}
+                    data-row={row}
+                    data-col={col}
+                    aria-pressed={b.job === job}
+                    onClick={() => onJob(b.id, job)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -163,10 +220,14 @@ export default function ChasingUtopia() {
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
 
-        {ui?.goal?.[0] && !ui.menu && (
-          <div className="cu-goal">
-            <b>{ui.goal[0]}</b>
-            {ui.goal[1]}
+        {ui && !ui.menu && ui.goals.length > 0 && (
+          <div className="cu-goals">
+            {ui.goals.map(([title, text]) => (
+              <div className="cu-goal" key={title}>
+                <b>{title}</b>
+                {text}
+              </div>
+            ))}
           </div>
         )}
 
@@ -185,7 +246,7 @@ export default function ChasingUtopia() {
               )}
               {ui.canMenu && (
                 <button className="cu-wolves" onClick={press("openMenu")}>
-                  Wolves <kbd>F</kbd>
+                  {ui.canMenu === "town" ? "Village" : "Wolves"} <kbd>F</kbd>
                 </button>
               )}
               {ui.action && (
@@ -199,13 +260,19 @@ export default function ChasingUtopia() {
 
         <div className="cu-fade" style={{ opacity: ui?.fading ? 1 : 0 }} />
         {ui?.menu && (
-          <WolfMenu
-            wolves={ui.menu}
+          <JobMenu
+            menu={ui.menu}
             onJob={(id, job) => game.current?.setJob(id, job)}
             onClose={() => game.current?.closeMenu()}
           />
         )}
-        {ui?.talk && <Dialogue talk={ui.talk} onChoose={(i) => game.current?.choose(i)} />}
+        {ui?.talk && (
+          <Dialogue
+            talk={ui.talk}
+            onChoose={(i) => game.current?.choose(i)}
+            onAsk={(id) => game.current?.askAbout(id)}
+          />
+        )}
       </div>
     </div>
   );
