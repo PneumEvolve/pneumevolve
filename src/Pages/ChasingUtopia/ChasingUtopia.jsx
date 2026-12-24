@@ -13,12 +13,18 @@ function Bar({ value, max, className = "" }) {
   );
 }
 
+const SKY = { light: "Light", dusk: "Getting dark", dark: "Dark", dawn: "Getting light" };
+
 function Header({ ui }) {
   return (
     <header className="cu-header">
       <h1>Chasing Utopia</h1>
       <span className="cu-stat">
         Day <b>{ui.day}</b>
+      </span>
+      <span className="cu-stat">
+        <img src={ICONS[ui.sky]} alt="" />
+        {SKY[ui.sky]}
       </span>
       {ui.items.map(([id, label, n]) => (
         <span className="cu-stat" key={id} title={label}>

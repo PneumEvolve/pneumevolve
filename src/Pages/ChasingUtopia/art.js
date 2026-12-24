@@ -459,8 +459,36 @@ for (const k in COL) ART[k] = wolfSet(...COL[k], k === "pup");
 const PEOPLE = { cook: 0, hunter: 1 };
 export const portrait = (id) => (id in PEOPLE ? FOLK[PEOPLE[id]].d[0] : ART[id].a).toDataURL();
 
+// What the sky is doing
+const SUN = [
+  "....s....",
+  ".s.....s.",
+  "...sss...",
+  "..sssss..",
+  "s.sssss.s",
+  "..sssss..",
+  "...sss...",
+  ".s.....s.",
+  "....s....",
+];
+const SETTING = ["....s....", ".s.....s.", "...sss...", "..sssss..", "s.sssss.s", "ggggggggg"];
+const MOON = [
+  "...mmm...",
+  "..mmm....",
+  ".mmm.....",
+  ".mmm.....",
+  ".mmm.....",
+  ".mmmm...m",
+  "..mmmmmm.",
+  "...mmmm..",
+];
+
 // Little pictures for the top bar
 export const ICONS = {
+  light: bake(SUN, { s: "#ffd97a" }).toDataURL(),
+  dusk: bake(SETTING, { s: "#ff9466", g: "#5b6f86" }).toDataURL(),
+  dawn: bake(SETTING, { s: "#ffd97a", g: "#5b6f86" }).toDataURL(),
+  dark: bake(MOON, { m: "#cdd5ff" }).toDataURL(),
   meat: MEAT.toDataURL(),
   cooked: COOKED.toDataURL(),
   branch: BRANCH.toDataURL(),

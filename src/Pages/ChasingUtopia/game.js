@@ -34,9 +34,10 @@ import { PHRASES, knows, read } from "./language.js";
 // ---------- The numbers. Change these to tune the game. ----------
 export const CFG = {
   // Time, in seconds
-  dayLength: 100,
-  evening: 68, // when it starts getting dark and you can howl
-  sleepSpeed: 6, // sleeping in the evening makes time run this much faster
+  evening: 80, // when it starts getting dark and you can howl
+  nightfall: 95, // when it's fully dark. Sleeping during the day skips to here
+  firstLight: 142, // when the dark starts to lift
+  dayLength: 150, // morning. Everyone eats and everything grows back
 
   // Hunting
   speed: { boy: 80, man: 88, wolf: 94, rabbit: 74, deer: 82 },
@@ -70,7 +71,7 @@ export const CFG = {
   fireRange: [62, 260], // how far from the pile a fire can be built
   nearPile: 135, // a fire this close lights up the pile: it keeps you warm, and the wolves see it all night
   cookTime: 8, // seconds for a batch on your own fire
-  branches: 14, // branches lying around at once
+  branches: 20, // branches lying under the trees each morning
 
   // Trust runs from 0 (terrified) to 100 (it comforts them), and it's always trust IN something.
   // Low trust means keeping your distance. Right now it's only wolves and fire.
@@ -188,10 +189,10 @@ export function createGame(canvas, onUi) {
     keys = {},
     hold = null,
     lying = false, // asleep in the pile
+    told = null, // the last part of the day you were told about
     sitting = false, // resting by your fire
     sticks = [],
     visitT = 3,
-    stickT = 0,
     pounce = 0,
     faceY = "d",
     clock = 0,
@@ -251,7 +252,9 @@ export function createGame(canvas, onUi) {
   };
   const pop = (x, y, t, c = "#fff") => floats.push({ x, y, t, c, a: 1.4 });
   const resting = () => lying || sitting;
-  const isNight = () => S.stage === "play" && S.t >= CFG.evening + 6;
+  // Light, getting dark, or dark. The boy has no clock, only the sky.
+  const sky = () => (S.t < CFG.evening ? "light" : S.t < CFG.nightfall ? "dusk" : "dark");
+  const isNight = () => S.stage === "play" && sky() === "dark";
   const fires = () => (S.fire ? [{ x: S.fire.x, y: S.fire.y, r: 5 }] : []);
   const total = () => S.beings.reduce((a, b) => a + (b.need ? b.have : 0), 0);
 
@@ -660,8 +663,9 @@ export function createGame(canvas, onUi) {
       }
       if (m.length < CFG.marks) continue;
       trails.push({ k: Math.random() < (far ? 0.75 : 0.15) ? "deer" : "rabbit", i: 0, marks: m });
-      return;
+      return true;
     }
+    return false;
   }
   const grow = (b, k, g, cap = 6) => {
     if (b[k] < cap) b[k] = Math.min(cap, b[k] + g / (1 + b[k] * 0.4));
@@ -1005,7 +1009,6 @@ export function createGame(canvas, onUi) {
     if (t) return { l: "Look at the tracks", f: () => advance(t, me) };
     if (S.stage === "ask" && dist(by("old"), me) < 30) return { l: "Talk to the old wolf", f: askOld };
     if (S.stage !== "play") return null;
-    if (lying) return { l: "Get up", f: () => (lying = false) };
     if (S.fireKnown) {
       const b = sticks.find((q) => dist(q, me) < 18);
       if (b)
@@ -1040,10 +1043,8 @@ export function createGame(canvas, onUi) {
         : { l: "Use the fire", f: fireTalk };
     if (atPile())
       return {
-        l: "Sleep in the pile",
-        f: () => {
-          lying = true;
-        },
+        l: sky() === "light" ? "Sleep until dark" : "Sleep until morning",
+        f: sleep,
       };
     const w = wolves()
       .filter((w) => dist(w, me) < 26)
@@ -1096,91 +1097,129 @@ export function createGame(canvas, onUi) {
   }
 
   // ---------- Days ----------
-  function night() {
-    fading = true;
-    lying = sitting = false;
+  // Sleeping in daylight skips to nightfall. Sleeping any later skips to morning.
+  // The time really passes, so the wolves keep working while you sleep.
+  function sleep() {
+    const nap = sky() === "light",
+      day = S.day,
+      meat = S.meat;
+    fading = lying = true;
+    sitting = false;
+    keys = {};
+    hold = null;
     emit();
     later(() => {
-      let miss = 0;
-      const c = CFG.comfort;
-      S.beings.forEach((b, i) => {
-        // The boy goes for cooked meat once he's tasted it. Wolves go for raw.
-        const fussy = b.id === "boy" && S.village;
-        const ate = (fussy ? ["cooked", "meat"] : ["meat", "cooked"]).find((k) => S[k] >= 1);
-        if (ate) S[ate]--;
-        else miss++;
-        b.hungry = !ate;
-        if (!b.need) return;
-        const food = !ate ? 0 : !fussy ? c.meat : ate === "cooked" ? c.cooked : 0;
-        // Too scared of the fire to sleep in the pile
-        const outside = i > 0 && safe(b, slot(i)).x !== slot(i).x;
-        const other =
-          (outside ? 0 : c.pile) +
-          (S.howled ? c.howl : 0) +
-          (b.worked ? c.hunt : 0) +
-          (trusts(b) && nearFire() ? c.fire : 0);
-        b.have = Math.min(b.need, food + other);
-      });
-      const out = wolves().filter((w, i) => safe(w, slot(i + 1)).x !== slot(i + 1).x).length;
-      if (S.fire?.n) S.fire.left = 0;
-      // The village eats from its own stockpile
-      let hungry = 0;
-      if (S.helping)
-        for (const p of S.people) {
-          p.hungry = S.town < 1;
-          if (p.hungry) hungry++;
-          else S.town--;
-        }
-      Object.assign(hunter(), HUNTER, { with: false, mv: false, f: -1 });
-      S.day++;
-      S.t = 0;
-      S.howled = false;
-      S.beings.forEach((b) => {
-        b.worked = false;
-        b.tr = null;
-      });
-      prey = [];
-      home();
-      toast(
-        miss
-          ? "Not enough meat. " + miss + " went to sleep hungry."
-          : out
-            ? "Everyone ate."
-            : "Everyone ate and slept in the pile.",
-      );
-      if (out)
-        toast(out === 1 ? "One wolf slept away from the fire." : out + " wolves slept away from the fire.");
-      // They all watched you sleep in the firelight, and nothing bad happened
-      if (nearFire())
-        for (const w of wolves()) {
-          if (trusts(w)) continue;
-          w.trust.fire = Math.min(100, w.trust.fire + CFG.trustNight * (BOLD[w.id] || 1));
-          if (!trusts(w)) continue;
-          S.firstTrust = true;
-          toast(w.name + " trusts fire now.");
-        }
-      home();
-      if (hungry) toast("The town stockpile is empty. The village went to bed hungry.");
-      let first = false;
-      if (total() >= S.nextAt && S.beings.length < CFG.maxPack && S.came < NEW.length) {
-        const n = NEW[S.came++],
-          b = being("new" + S.came, n[0], n[1], n[2], "rest");
-        S.beings.push(b);
-        home();
-        S.nextAt += CFG.nextArrival;
-        toast(n[0] + " joined the pack.");
-        if (!S.arrived) first = S.arrived = true;
-      }
-      save();
       fading = false;
-      if (first)
-        talk(
-          "Somebody new",
-          'A wolf you\'ve never seen is lying at the edge of the clearing.\n\n"You all looked comfortable," says the grey wolf. "Is there room?"\n\nYou start to wonder who else is out there. There\'s smoke across the river.',
-          [["Make room in the pile", null]],
-        );
+      while (!talking && S.day === day && !(nap && S.t >= CFG.nightfall)) step(0.05);
+      lying = false;
+      floats = [];
+      if (nap && !talking) {
+        const got = S.meat - meat;
+        toasts = [];
+        told = "dark";
+        toast("You slept until dark." + (got > 0 ? ` The pack brought home ${got} meat.` : ""));
+        save();
+      }
       emit();
     }, 750);
+  }
+  // Tell the player when the light changes
+  function watchSky() {
+    const now = sky();
+    if (now === told) return;
+    if (told && now === "dusk") toast("It's getting dark.");
+    if (told && now === "dark") toast("It's dark. You can sleep in the pile until morning.");
+    told = now;
+  }
+  // Morning comes whether or not you slept. The pile only comforts you if you were in it.
+  function dawn(slept) {
+    let miss = 0;
+    const c = CFG.comfort;
+    S.beings.forEach((b, i) => {
+      // The boy goes for cooked meat once he's tasted it. Wolves go for raw.
+      const fussy = b.id === "boy" && S.village;
+      const ate = (fussy ? ["cooked", "meat"] : ["meat", "cooked"]).find((k) => S[k] >= 1);
+      if (ate) S[ate]--;
+      else miss++;
+      b.hungry = !ate;
+      if (!b.need) return;
+      const food = !ate ? 0 : !fussy ? c.meat : ate === "cooked" ? c.cooked : 0;
+      // Too scared of the fire to sleep in the pile
+      const outside = i ? safe(b, slot(i)).x !== slot(i).x : !slept;
+      const warm = i || slept ? nearFire() : sitting;
+      const other =
+        (outside ? 0 : c.pile) +
+        (S.howled ? c.howl : 0) +
+        (b.worked ? c.hunt : 0) +
+        (trusts(b) && warm ? c.fire : 0);
+      b.have = Math.min(b.need, food + other);
+    });
+    const out = wolves().filter((w, i) => safe(w, slot(i + 1)).x !== slot(i + 1).x).length;
+    if (S.fire?.n) S.fire.left = 0;
+    // The village eats from its own stockpile
+    let hungry = 0;
+    if (S.helping)
+      for (const p of S.people) {
+        p.hungry = S.town < 1;
+        if (p.hungry) hungry++;
+        else S.town--;
+      }
+    if (slept) Object.assign(hunter(), HUNTER, { with: false, mv: false, f: -1 });
+    S.day++;
+    S.t = 0;
+    S.howled = false;
+    S.beings.forEach((b) => {
+      b.worked = false;
+    });
+    // Everything grows back
+    sticks = [];
+    if (S.fireKnown) fillSticks();
+    while (trails.length < CFG.trails && addTrail());
+    told = "light";
+    toast(
+      miss
+        ? "Not enough meat. " + miss + " went to sleep hungry."
+        : out
+          ? "Everyone ate."
+          : slept
+            ? "Everyone ate and slept in the pile."
+            : "It's light again. Everyone ate, but you never slept.",
+    );
+    if (out)
+      toast(out === 1 ? "One wolf slept away from the fire." : out + " wolves slept away from the fire.");
+    // They all watched you sleep in the firelight, and nothing bad happened
+    if (slept && nearFire())
+      for (const w of wolves()) {
+        if (trusts(w)) continue;
+        w.trust.fire = Math.min(100, w.trust.fire + CFG.trustNight * (BOLD[w.id] || 1));
+        if (!trusts(w)) continue;
+        S.firstTrust = true;
+        toast(w.name + " trusts fire now.");
+      }
+    if (slept) {
+      for (const b of S.beings) b.tr = null;
+      prey = [];
+      home();
+    }
+    if (hungry) toast("The town stockpile is empty. The village went to bed hungry.");
+    let first = false;
+    if (slept && total() >= S.nextAt && S.beings.length < CFG.maxPack && S.came < NEW.length) {
+      const n = NEW[S.came++],
+        b = being("new" + S.came, n[0], n[1], n[2], "rest");
+      S.beings.push(b);
+      home();
+      S.nextAt += CFG.nextArrival;
+      toast(n[0] + " joined the pack.");
+      if (!S.arrived) first = S.arrived = true;
+    }
+    save();
+    if (first)
+      talk(
+        "Somebody new",
+        'A wolf you\'ve never seen is lying at the edge of the clearing.\n\n"You all looked comfortable," says the grey wolf. "Is there room?"\n\nYou start to wonder who else is out there. There\'s smoke across the river.',
+        [["Make room in the pile", null]],
+      );
+    emit();
   }
 
   // ---------- Every frame ----------
@@ -1238,21 +1277,15 @@ export function createGame(canvas, onUi) {
         }
       }
     }
-    // Time runs faster while you rest in the evening, unless a wolf is busy learning to trust the fire
-    const learning = sitting && wolves().some((w) => w.job === "follow" && !trusts(w));
-    const pace = resting() && !learning && S.t >= CFG.evening ? CFG.sleepSpeed : 1;
     if (S.stage === "play") {
-      S.t += dt * pace;
+      S.t += dt;
       // Keep the forest stocked with fresh trails
-      if (trails.length < CFG.trails && (regrow -= dt * pace) <= 0) {
+      if (trails.length < CFG.trails && (regrow -= dt) <= 0) {
         regrow = CFG.trailRegrow;
         addTrail();
       }
-      if (S.fireKnown && sticks.length < CFG.branches && (stickT -= dt * pace) <= 0) {
-        stickT = 4;
-        addStick();
-      }
-      if (S.t >= CFG.dayLength) return night();
+      if (S.t >= CFG.dayLength) return dawn(lying);
+      watchSky();
     }
     // The villager cooking, then handing it back when you're close enough
     const spot = S.pot ? { x: FIRE.x + 17, y: FIRE.y + 3 } : { x: FIRE.x + 26, y: FIRE.y - 10 };
@@ -1261,7 +1294,7 @@ export function createGame(canvas, onUi) {
     if (S.pot && (S.pot.left -= dt) <= 0 && dist(me, cook) < 62) return takeBack();
     // Your fire
     const fire = S.fire;
-    if (fire && fire.n && (fire.left -= dt * pace) <= 0) {
+    if (fire && fire.n && (fire.left -= dt) <= 0) {
       fire.ready += fire.n;
       fire.n = 0;
       toast("The meat on your fire is cooked.");
@@ -1308,7 +1341,7 @@ export function createGame(canvas, onUi) {
     if (resting())
       for (const w of wolves())
         if (w.job === "follow" && !w.need && dist(w, me) < 140) {
-          w.lesson += (dt * pace) / CFG.comfortLesson;
+          w.lesson += dt / CFG.comfortLesson;
           if (w.lesson >= 1) {
             w.need = CFG.wolfNeed;
             w.have = 0;
@@ -1351,12 +1384,9 @@ export function createGame(canvas, onUi) {
         `He learns what you do while he follows you. Tracking ${Math.min(1, p.track).toFixed(1)} of 1, hunting ${Math.min(1, p.kill).toFixed(1)} of 1.`,
       ];
     if (!S.arrived) {
-      const ln = wolves().find((w) => w.job === "follow" && !w.need);
       return [
         "Make the forest comfortable",
-        lying && ln
-          ? `${ln.name} is learning comfort: ${Math.floor(ln.lesson * 100)}%`
-          : `Sleep in the pile with a wolf following you to teach comfort. At ${S.nextAt}, somebody new comes.`,
+        `Sleep in the pile with a wolf following you to teach comfort. At ${S.nextAt}, somebody new comes.`,
       ];
     }
     const me = boy(),
@@ -1401,7 +1431,7 @@ export function createGame(canvas, onUi) {
     if (me.have < me.need)
       return [
         "Fill your comfort",
-        "In one day: hunt, howl, and have cooked meat to eat. You already have the pile and the fire.",
+        "In one day: hunt, howl, have cooked meat to eat, and sleep in the pile by your fire.",
       ];
     return [
       "20 out of 20",
@@ -1430,6 +1460,7 @@ export function createGame(canvas, onUi) {
       full = S.came >= NEW.length || S.beings.length >= CFG.maxPack;
     const ui = {
       day: S.day,
+      sky: S.stage !== "play" ? "light" : S.t >= CFG.firstLight ? "dawn" : sky(),
       items: [
         ["meat", "Raw meat", S.meat],
         ...(S.village ? [["cooked", "Cooked meat", S.cooked]] : []),
@@ -1715,15 +1746,17 @@ export function createGame(canvas, onUi) {
         ]);
     }
     L.sort((a, b) => a[0] - b[0]).forEach((e) => e[1]());
-    const x = S.t / CFG.dayLength,
-      d = Math.max(0, Math.min(1, (x - 0.62) * 4)),
-      n = Math.max(0, Math.min(1, (x - 0.8) * 5));
+    // Sunset, then dark, then first light
+    const part = (from, to) => Math.max(0, Math.min(1, (S.t - from) / (to - from))),
+      up = part(CFG.firstLight, CFG.dayLength),
+      d = part(CFG.evening - 6, CFG.evening + 4) * (1 - up),
+      n = part(CFG.evening, CFG.nightfall) * (1 - up);
     if (d) {
       g.fillStyle = `rgba(255,120,60,${0.2 * d * (1 - n)})`;
       g.fillRect(0, 0, vw, vh);
     }
     if (n) {
-      g.fillStyle = `rgba(12,20,70,${0.5 * n})`;
+      g.fillStyle = `rgba(10,16,62,${0.62 * n})`;
       g.fillRect(0, 0, vw, vh);
     }
     // Firelight: brighten the ground around each fire, then draw the fire again so the night doesn't dull it
@@ -1846,6 +1879,7 @@ export function createGame(canvas, onUi) {
     toasts = [];
     sticks = [];
     lying = sitting = false;
+    told = null;
     menu = null;
     wake();
   }
@@ -1865,6 +1899,7 @@ export function createGame(canvas, onUi) {
     [window, "keydown", onKeyDown],
     [window, "keyup", onKeyUp],
     [window, "blur", onBlur],
+    [window, "pagehide", save],
     [cv, "pointerdown", onDown],
     [cv, "pointermove", onMove],
     [cv, "pointerup", onUp],
