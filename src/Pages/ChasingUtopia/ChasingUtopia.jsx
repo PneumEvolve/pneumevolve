@@ -80,9 +80,21 @@ function Header({ ui }) {
 }
 
 // The panels at the sides of the screen. Their titles show and hide them.
-function Side({ id, title, hotkey, open, sign = open ? "−" : "+", onToggle, children }) {
+function Side({ id, title, hotkey, open, sign = open ? "−" : "+", onToggle, onPoke, onPeek, children }) {
+  // Clicks on the list go to whoever is behind it, unless they're on the scroll bar or the title
+  const onList = (e) => {
+    const box = e.currentTarget;
+    return !e.target.closest("button") && e.clientX < box.getBoundingClientRect().left + box.clientWidth;
+  };
   return (
-    <section className={`cu-side cu-${id}`}>
+    <section
+      className={`cu-side cu-${id}`}
+      onClick={(e) => onList(e) && onPoke(e)}
+      onMouseMove={(e) => {
+        e.currentTarget.style.cursor = onPeek(onList(e) ? e : null) ? "pointer" : "";
+      }}
+      onMouseLeave={() => onPeek(null)}
+    >
       <button aria-expanded={open} onClick={onToggle}>
         {title} <span aria-hidden="true">{sign}</span> <kbd>{hotkey}</kbd>
       </button>
@@ -233,9 +245,10 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
       {children}
       {who.jobs.length > 0 && (
         <div className="cu-jobs" role="group" aria-label={`Job for ${who.name}`}>
-          {who.jobs.map(([job, label]) => (
+          {who.jobs.map(([job, label, price]) => (
             <button key={job} aria-pressed={who.job === job} onClick={() => onJob(who.id, job)}>
               {label}
+              {price && <small>{price}</small>}
             </button>
           ))}
         </div>
@@ -797,6 +810,9 @@ export default function ChasingUtopia() {
     game.current?.[action](value);
   };
 
+  // For the panels that people can be standing behind
+  const behind = { onPoke: (e) => game.current?.poke(e), onPeek: (e) => game.current?.peek(e) };
+
   return (
     <div className={ui?.touch ? "cu-root cu-touch" : "cu-root"}>
       {ui && <Header ui={ui} />}
@@ -810,6 +826,7 @@ export default function ChasingUtopia() {
             hotkey="J"
             open={ui.view.quests}
             onToggle={press("toggle", "quests")}
+            {...behind}
           >
             {ui.goals.map(([title, text]) => (
               <div className="cu-goal" key={title}>
@@ -827,6 +844,7 @@ export default function ChasingUtopia() {
             open={!!ui.view.today}
             sign={{ wolf: "›", human: "−" }[ui.view.today] || "+"}
             onToggle={press("toggle", "today")}
+            {...behind}
           >
             <Today today={ui.today} page={ui.view.today} />
           </Side>

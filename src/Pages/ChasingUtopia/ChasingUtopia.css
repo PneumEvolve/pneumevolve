@@ -228,7 +228,7 @@
   image-rendering: pixelated;
   touch-action: none;
 }
-/* Quests on the left, today's list on the right. Clicks go through them to whoever is behind. */
+/* Quests on the left, today's list on the right. Their titles stay put when they scroll. */
 .cu-side {
   position: absolute;
   top: 12px;
@@ -238,9 +238,11 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  pointer-events: none;
 }
 .cu-side > button {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   white-space: nowrap;
   min-height: 34px;
   padding: 2px 12px;
@@ -728,6 +730,14 @@
   padding: 0 4px;
   border: 0;
   background: #0f211c;
+}
+.cu-root .cu-jobs small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 400;
+  color: inherit;
+  opacity: 0.8;
 }
 .cu-jobs button:hover {
   background: var(--cu-line);
