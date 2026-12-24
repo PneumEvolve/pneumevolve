@@ -42,6 +42,8 @@ export const WORDS = {
   tabernam: ["a shop", 50],
   pecunia: ["money", 50],
   terram: ["the ground", 50],
+  porta: ["carry", 50],
+  serva: ["save", 50],
   pone: ["put", 50],
 };
 
@@ -247,6 +249,27 @@ export const PHRASES = {
     level: 80,
     teaches: ["terram", "pone"],
     show: "She pushes her thumb into the dirt and drops nothing into the hole, very carefully.",
+  },
+  heavy: {
+    la: "Grave est!",
+    en: "It's heavy!",
+    level: 50,
+    teaches: [],
+    show: "He pretends to pick up something enormous, and falls over.",
+  },
+  helpCarry: {
+    la: "Porta mecum.",
+    en: "Carry with me.",
+    level: 80,
+    teaches: ["porta"],
+    show: "He picks up one end of something that isn't there, and waits for you to get the other end.",
+  },
+  saveIt: {
+    la: "Carnem serva.",
+    en: "Save the meat.",
+    level: 80,
+    teaches: ["carnem", "serva"],
+    show: "He puts away something that isn't there, closes a door that isn't there, and gives it a pat.",
   },
   notComing: {
     la: "Non venio.",

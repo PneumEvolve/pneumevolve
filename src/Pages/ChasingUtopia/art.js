@@ -250,10 +250,9 @@ const FOLK = [
   human("#5a2f1c", "#a8483f", "#7a322c"),
   human("#ecebe4", "#6f8159", "#4e5b40"),
 ];
-// The old man in his rocking chair
-export const OLDMAN = (() => {
-  const him = FOLK[2].s[0],
-    lap = him.height - 5, // where his legs would start
+// Somebody in a rocking chair, or an empty one
+const rocker = (him, legs) => {
+  const lap = FOLK[2].s[0].height - 5, // where his legs would start
     c = mk(28, lap + 13),
     g = c.getContext("2d"),
     f = (col, x, y, w, h) => {
@@ -264,13 +263,19 @@ export const OLDMAN = (() => {
   // The back of the chair, then him from the waist up
   f(dark, 1, 6, 5, lap);
   f(light, 2, 7, 3, lap - 2);
-  g.drawImage(him, 0, 0, him.width, lap, 5, 0, him.width, lap);
-  // His lap, shins and boots
-  f(dark, 7, lap - 1, 15, 5);
-  f("#4e5b40", 8, lap, 13, 3);
-  f(dark, 17, lap + 2, 6, 8);
-  f("#4e5b40", 18, lap + 2, 4, 5);
-  f("#5d4030", 18, lap + 7, 5, 2);
+  if (him) {
+    g.drawImage(him, 0, 0, him.width, lap, 5, 0, him.width, lap);
+    // His lap, shins and boots
+    f(dark, 7, lap - 1, 15, 5);
+    f(legs, 8, lap, 13, 3);
+    f(dark, 17, lap + 2, 6, 8);
+    f(legs, 18, lap + 2, 4, 5);
+    f("#5d4030", 18, lap + 7, 5, 2);
+  } else {
+    // The arm rest
+    f(dark, 4, lap - 3, 13, 3);
+    f(light, 5, lap - 2, 11, 1);
+  }
   // The seat, its legs and the rockers
   f(dark, 1, lap + 3, 16, 4);
   f(light, 2, lap + 4, 14, 2);
@@ -279,7 +284,10 @@ export const OLDMAN = (() => {
   f(dark, 0, lap + 9, 20, 4);
   f(wood, 1, lap + 10, 18, 2);
   return c;
-})();
+};
+export const OLDMAN = rocker(FOLK[2].s[0], "#4e5b40");
+export const ROCKER = rocker(null);
+export const ROCKING = rocker(BOY.s[0], "#5f3d27");
 export const AXE = bake(
   [
     ".gggb..",
@@ -456,6 +464,14 @@ export const TENT = bake(
   ],
   { w: "#d8c9a4", d: "#a8956c", k: "#3b2f26", p: "#7a5534" },
 );
+export const FUR = bake(
+  ["..f..f...", ".ffffff..", "ffwwwwff.", "ffwwwwfff", ".fwwwwff.", ".ffffff..", ".ff..ff.."],
+  { f: "#a3713f", w: "#d9b98c" },
+);
+const BAG = bake(
+  ["...bb...", "..b..b..", ".bbbbbb.", ".bllllb.", "bblyylbb", "bllllllb", "bllllllb", ".bbbbbb."],
+  { b: "#7a5534", l: "#b98a5a", y: "#ffd97a" },
+);
 export const STUMP = bake(
   ["..llllll..", ".lwwwwwwl.", ".lwllllwl.", ".dlwwwwld.", ".dddddddd.", "dd.dddd.dd"],
   {
@@ -480,17 +496,20 @@ export const LAMP = bake(
   ],
   { k: "#4a3a30", y: "#ffe59a", o: "#ff9d4a" },
 );
-const LOG = bake([".bbbbbbb..", "bbdbbbdwl.", "bdbbdbwlwl", "bbbdbbwwlw", ".ddddddww."], {
+export const LOG = bake([".bbbbbbb..", "bbdbbbdwl.", "bdbbdbwlwl", "bbbdbbwwlw", ".ddddddww."], {
   b: "#8a5f39",
   d: "#5d3d2a",
   w: "#e0b98a",
   l: "#b98a5a",
 });
-const BOARD = bake(["....llllll", "...lbbbbbd", "..lbbbbbd.", ".lbbbbbd..", "lbbbbbd...", "dddddd...."], {
-  l: "#e8c48e",
-  b: "#cfa066",
-  d: "#8a5f39",
-});
+export const BOARD = bake(
+  ["....llllll", "...lbbbbbd", "..lbbbbbd.", ".lbbbbbd..", "lbbbbbd...", "dddddd...."],
+  {
+    l: "#e8c48e",
+    b: "#cfa066",
+    d: "#8a5f39",
+  },
+);
 const COPPER = bake(
   ["..cccc..", ".clllcd.", "clcccccd", "clccdccd", "clccdccd", "cccccccd", ".cccccd.", "..dddd.."],
   {
@@ -562,6 +581,8 @@ export const homes = [
 ];
 // Where the old man sits: on the porch of the first house
 export const MAN = { x: homes[0].x - 13, y: homes[0].y + 12 };
+export const CHAIR = { x: homes[0].x + 20, y: homes[0].y + 12 }; // the empty one next to him
+export const HEAP = { x: DEN.x + 56, y: DEN.y - 34 }; // where the pack keeps its meat
 export const trees = [];
 for (let i = 0; i < 2600 && trees.length < 210; i++) {
   const x = sr() * WW,
@@ -707,6 +728,7 @@ const solids = [
   ...bushes,
   { ...FIRE, r: 6 },
   { x: MAN.x, y: MAN.y - 3, r: 6 },
+  { x: CHAIR.x, y: CHAIR.y - 3, r: 6 },
   { x: STORE.x, y: STORE.y - 6, r: 13 },
 ];
 
@@ -741,10 +763,59 @@ const COL = {
 };
 export const ART = {};
 for (const k in COL) ART[k] = wolfSet(...COL[k], k === "pup");
+// Somebody with a bag on their back. The hauler's is huge, and it has another one on top.
+const wearing = (who, huge) => {
+  const pack = (im, k) => {
+    const c = mk(im.width + 16, im.height + 2),
+      g = c.getContext("2d"),
+      box = (x, y, w, h, col = "#cbb684", dark = "#94804f") => {
+        g.fillStyle = "#22302d";
+        g.fillRect(x - 1, y - 1, w + 2, h + 2);
+        g.fillStyle = col;
+        g.fillRect(x, y, w, h);
+        g.fillStyle = dark;
+        g.fillRect(x, y + h - 2, w, 2);
+        g.fillRect(x, y + ((h / 3) | 0), w, 1);
+      },
+      mid = c.width >> 1,
+      him = () => g.drawImage(im, 8, 2);
+    if (k === "s") {
+      // On his back, behind him
+      if (huge) {
+        box(mid - 14, 7, 9, 10);
+        box(mid - 12, 2, 6, 4, "#a8763f", "#7c5229");
+      } else box(mid - 9, 11, 4, 6);
+      him();
+    } else if (k === "u") {
+      him();
+      if (huge) {
+        box(mid - 6, 8, 12, 11);
+        box(mid - 3, 4, 6, 3, "#a8763f", "#7c5229");
+      } else box(mid - 3, 11, 6, 6);
+    } else {
+      if (huge) {
+        box(mid - 9, 7, 18, 10);
+        box(mid - 4, 1, 8, 4, "#a8763f", "#7c5229");
+      }
+      him();
+      g.fillStyle = "#7c5229";
+      for (const x of [mid - 3, mid + 2]) g.fillRect(x, 10, 1, 4);
+    }
+    return c;
+  };
+  return Object.fromEntries(["d", "u", "s"].map((k) => [k, who[k].map((im) => pack(im, k))]));
+};
+export const BOYBAG = wearing(BOY);
+const HAULER = human("#1f1f28", "#8d8a52", "#64613a");
 // What each person looks like. Newcomers get dressed as they arrive: [hair, shirt, shirt in the shade]
-const LOOKS = { boy: BOY, cook: FOLK[0], hunter: FOLK[1], man: FOLK[2] };
-export const dress = (id, look) => (LOOKS[id] = human(...look));
-export const sprites = (id) => LOOKS[id] || FOLK[0];
+const LOOKS = { boy: BOY, cook: FOLK[0], hunter: FOLK[1], man: FOLK[2], hauler: HAULER };
+const BAGGED = {}; // the same people, once somebody has given them a bag
+export const dress = (id, look) => {
+  LOOKS[id] = human(...look);
+  delete BAGGED[id];
+};
+export const sprites = (id, bag) =>
+  bag ? (BAGGED[id] ||= wearing(sprites(id), id === "hauler")) : LOOKS[id] || FOLK[0];
 export const portrait = (id) => (LOOKS[id]?.d[0] || ART[id]?.a || BOY.d[0]).toDataURL();
 
 // What the sky is doing
@@ -774,6 +845,14 @@ const MOON = [
 const FULL = ["..mmmm..", ".mmcmmm.", "mmmmmmmm", "mcmmmccm", "mmmmmccm", "mmmcmmmm", ".mmmmmm.", "..mmmm.."];
 
 // Little pictures for the top bar
+// Raw meat that's still in somebody's mouth
+const PACKMEAT = mk(ART.mid.a.width + 3, 12);
+{
+  const g = PACKMEAT.getContext("2d"),
+    head = ART.mid.a;
+  g.drawImage(head, 12, 0, head.width - 12, 10, 0, 0, head.width - 12, 10);
+  g.drawImage(MEAT, 6, 5);
+}
 export const ICONS = {
   light: bake(SUN, { s: "#ffd97a" }).toDataURL(),
   dusk: bake(SETTING, { s: "#ff9466", g: "#5b6f86" }).toDataURL(),
@@ -788,6 +867,9 @@ export const ICONS = {
   stone: STONE.toDataURL(),
   log: LOG.toDataURL(),
   board: BOARD.toDataURL(),
+  pack: PACKMEAT.toDataURL(),
+  fur: FUR.toDataURL(),
+  bags: BAG.toDataURL(),
   copper: COPPER.toDataURL(),
   townCarrot: CARROT.toDataURL(),
   treat: TREAT.toDataURL(),
