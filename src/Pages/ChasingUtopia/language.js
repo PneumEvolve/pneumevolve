@@ -41,6 +41,8 @@ export const WORDS = {
   volo: ["I want", 50],
   tabernam: ["a shop", 50],
   pecunia: ["money", 50],
+  terram: ["the ground", 50],
+  pone: ["put", 50],
 };
 
 // la: what they say, en: what it means, level: the meter at which the whole phrase is understood,
@@ -238,6 +240,13 @@ export const PHRASES = {
     level: 80,
     teaches: ["tabernam", "volo"],
     show: "He stands behind nothing and leans on it, like there's a counter there.",
+  },
+  plantIt: {
+    la: "In terram pone.",
+    en: "Put it in the ground.",
+    level: 80,
+    teaches: ["terram", "pone"],
+    show: "She pushes her thumb into the dirt and drops nothing into the hole, very carefully.",
   },
   notComing: {
     la: "Non venio.",

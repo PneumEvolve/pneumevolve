@@ -466,12 +466,12 @@ function Panel({ menu, onTab, onJob, onClose }) {
               {menu.stock.total !== null && (
                 <>
                   The village's comfort was <b>{menu.stock.total}</b> of {menu.stock.best} last night.{" "}
-                  {menu.stock.full && "When everyone is as comfortable as they can be, somebody new comes. "}
+                  {menu.stock.full && menu.stock.need && `At ${menu.stock.need}, somebody new comes. `}
                 </>
               )}
               The storehouse has <b>{menu.stock.cooked}</b> cooked and <b>{menu.stock.raw}</b> raw meat
               {menu.stock.more.map((t) => `, ${t}`).join("")}. The village eats {menu.stock.eats} cooked a
-              day.
+              day.{menu.stock.farm !== null && ` The farm has ${menu.stock.farm} chickens.`}
             </p>
           )}
           {cards(menu.people)}

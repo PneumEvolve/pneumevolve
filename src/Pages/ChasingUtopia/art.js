@@ -499,6 +499,14 @@ const COPPER = bake(
     d: "#8d4a22",
   },
 );
+const CARROT = bake(
+  ["......g..", ".....g.g.", "....oog..", "...oooog.", "..oooo...", ".oodo....", ".oo......", "o........"],
+  {
+    o: "#f28c3a",
+    d: "#c96a22",
+    g: "#5fbf5a",
+  },
+);
 const TREAT = bake(["bb.....bb", "bbb...bbb", ".bbbbbbb.", ".ddddddd.", "bbd...bbd", "bd.....bd"], {
   b: "#e0b070",
   d: "#a87539",
@@ -511,6 +519,37 @@ const COLLAR = bake(
     y: "#ffe27a",
   },
 );
+
+// The farm
+export const HEN = [
+  bake(
+    ["....r....", "...www...", "...wkoo..", "w..www...", "wwwwwww..", ".wwwwww..", "..wwww...", "...o.o..."],
+    {
+      w: "#f3ead8",
+      k: "#1a1420",
+      r: "#d8413a",
+      o: "#f2a13a",
+    },
+  ),
+  bake(
+    [".........", ".........", "w........", "wwwww....", ".wwwwwwr.", ".wwwwwkw.", "..wwww.oo", "..o.o...."],
+    {
+      w: "#f3ead8",
+      k: "#1a1420",
+      r: "#d8413a",
+      o: "#f2a13a",
+    },
+  ),
+];
+export const SPROUT = bake(["...g...", ".g.g.g.", "..ggg..", "...g...", ".ddddd.", "ddddddd"], {
+  g: "#5fbf5a",
+  d: "#7a5534",
+});
+// The pup's bone
+export const BONE = bake(["..w.w...", "..www...", "...w....", "...w....", ".ddwdd..", "ddddddd."], {
+  w: "#f3ead8",
+  d: "#7a5534",
+});
 
 // ---------- The map ----------
 export const RW = 58; // river width
@@ -645,6 +684,12 @@ for (let i = 0; i < 6000 && bushes.length < 6; i++) {
 }
 // The town stockpile, where the player manages the villagers
 export const STORE = { x: 742, y: 252 };
+// The carrot patch: 15 plots, in 3 rows of 5
+export const FIELD = { x: 762, y: 370 };
+export const plots = Array.from({ length: 15 }, (_, i) => ({
+  x: 46 * T + 3 + (i % 5) * 11,
+  y: 22 * T + 12 + ((i / 5) | 0) * 9,
+}));
 // Where newcomers put up their tents
 export const tents = [
   { x: 846, y: 272 },
@@ -744,6 +789,7 @@ export const ICONS = {
   log: LOG.toDataURL(),
   board: BOARD.toDataURL(),
   copper: COPPER.toDataURL(),
+  townCarrot: CARROT.toDataURL(),
   treat: TREAT.toDataURL(),
   collar: COLLAR.toDataURL(),
   lantern: LAMP.toDataURL(),

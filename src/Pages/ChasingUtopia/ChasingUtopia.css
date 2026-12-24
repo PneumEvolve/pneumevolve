@@ -858,7 +858,7 @@
 }
 
 /* Short screens: keep the messages from covering the quests */
-@media (max-height: 760px) {
+@media (max-height: 900px) {
   .cu-toasts span:nth-last-of-type(n + 4) {
     display: none;
   }
