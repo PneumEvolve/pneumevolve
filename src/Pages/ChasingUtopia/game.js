@@ -23,6 +23,7 @@ import {
   BOARD,
   BR,
   BRANCH,
+  BED,
   BERRIES,
   BUSH,
   CHAIR,
@@ -90,8 +91,8 @@ export const CFG = {
   roam: 360, // how far a wolf goes from home to follow tracks
 
   // Comfort is counted every morning, one wolf at a time. The forest's comfort is everyone's added up.
-  wolfComfort: { meal: 3, pile: 3, howl: 2, hunt: 2, fire: 3, pet: 1, treat: 3, collar: 2 },
-  // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats and collars are extra.
+  wolfComfort: { meal: 3, pile: 3, howl: 2, hunt: 2, fire: 3, pet: 1, treat: 3, collar: 2, bed: 1 },
+  // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats, collars and beds are extra.
   goodNight: 0.8, // how much of that makes a good night
   goodRow: 3, // good nights in a row that bring somebody new
   maxPack: 7, // including the boy
@@ -113,7 +114,7 @@ export const CFG = {
   stack: 5, // how many fit in one slot
   // Harvesting and hauling
   moreEach: 0.2, // how much more meat and fur somebody gets off an animal, for each level after the first
-  furs: 3, // for one bag
+  furs: 3, // for one bag, or one bed
   finders: 12, // seconds he has to harvest something he caught before anybody else does
   furKeep: 10, // furs somebody else will bring home to each side. More than that would crowd out the meat
   quick: 0.08, // how much faster somebody hauls with each level
@@ -265,6 +266,12 @@ RECIPES.bag = {
   needs: { fur: CFG.furs },
   gives: {},
 };
+RECIPES.bed = {
+  name: "Little bed",
+  about: `For one wolf. It goes in the pile, and it's +${CFG.wolfComfort.bed} comfort every night for whoever owns it.`,
+  needs: { fur: CFG.furs },
+  gives: {},
+};
 const WOOD = { log: "Logs", board: "Boards" };
 // Where people put what they find
 const FARMER_LOOK = ["#d9b04a", "#6b8f4e", "#4a6b38"];
@@ -314,6 +321,7 @@ const THINGS = {
   treat: "Dog treats",
   collar: "Sparkly collars",
   bags: "Bags",
+  beds: "Little beds",
   lantern: "Lanterns",
 };
 
@@ -414,6 +422,7 @@ export function createGame(canvas, onUi) {
     wild: 100,
     dog: false,
     collar: false,
+    bed: false, // wolves: owns one
     treated: false, // had a treat today
     tent: null, // people: which tent they sleep in
     petted: false,
@@ -467,8 +476,9 @@ export function createGame(canvas, onUi) {
     fur: 0,
     townFur: 0,
     furKnown: false, // the hunter showed him how to harvest
-    bagIdea: false, // he worked out what to do with furs
     bags: 0, // bags nobody is wearing
+    beds: 0, // and beds nobody owns
+    bedSeen: false, // a wolf has been given one
     forestTold: false, // the hunter has gone out by himself
     haulKnown: false, // the hauler showed him how to haul
     cookAsk: false, // the cook asked him to put some meat in the storehouse
@@ -1419,6 +1429,7 @@ export function createGame(canvas, onUi) {
         ? [["collar", `Put on a sparkly collar (${S.collar})`, () => collar(b, true)]]
         : []),
       ...(b.collar ? [["bare", "Take off the collar", () => collar(b, false)]] : []),
+      ...(S.beds && !b.bed ? [["bed", `Give it a little bed (${S.beds})`, () => giveBed(b)]] : []),
       ...(S.bags && !b.bag ? [["bag", `Put on a little bag (${S.bags})`, () => packUp(b, true)]] : []),
       ...(b.bag ? [["unbag", "Take off the bag", () => packUp(b, false)]] : []),
     ];
@@ -1514,25 +1525,30 @@ export function createGame(canvas, onUi) {
     S.taught &&
     !resting() &&
     dist(p, boy()) < 60;
-  // Nobody teaches him this one
+  // The first bag. Nobody taught him that.
   function bagTalk() {
-    S.bagIdea = true;
-    if (S.bag) return note(`${CFG.furs} furs make a bag. The hunter and the hauler could use one.`);
     talk(
-      "An idea",
-      "You have three furs, two hands, and a rabbit under your chin.\n\nYou put it all down. You fold one fur around the other two. Then you put the rabbit in it.",
-      [
-        [
-          "Look at it for a while",
-          () =>
-            talk(
-              "You invented the bag",
-              `Nobody taught you that one.\n\nPress C to make it from ${CFG.furs} furs. It's ${CFG.bag} more slots for whoever wears it. The hunter and the hauler only have their hands, too.`,
-              [["Keep going", save]],
-            ),
-        ],
-      ],
+      "You invented the bag",
+      `You fold one fur around the other two. Then you put your lunch in it.\n\nIt's ${CFG.bag} more slots for whoever wears one. The hunter and the hauler only have their hands, too.`,
+      [["Put it on", save]],
     );
+  }
+  function giveBed(b) {
+    S.beds--;
+    b.bed = true;
+    if (S.bedSeen) return pop(b.x, b.y - 18, "its own bed", "#ffcf8a");
+    S.bedSeen = true;
+    talk(b.name, "It sniffs the bed. It turns around three times.\n\nThen it lies down right next to it.", [
+      [
+        "Give it a minute",
+        () =>
+          talk(
+            "A bed of its own",
+            `It's in the pile, and nobody else is allowed in it. That's +${CFG.wolfComfort.bed} comfort every night this wolf sleeps there.`,
+            [["Keep going", save]],
+          ),
+      ],
+    ]);
   }
   function pet(b) {
     b.petted = true;
@@ -1841,7 +1857,7 @@ export function createGame(canvas, onUi) {
             boy().harv = Math.max(1, boy().harv);
             talk(
               "You learned to harvest",
-              "There's a fur on the outside of every animal. You've been leaving them behind.\n\nNow you get it when you harvest something. The better you get, the more meat and fur you get. Whoever follows you can learn it.",
+              "There's a fur on the outside of every animal. You've been leaving them behind.\n\nNow you get it when you harvest something, and whoever follows you can learn how. You already have a couple of ideas for what to make. Press C to see them.",
               [["Keep going", save]],
             );
           },
@@ -2345,7 +2361,7 @@ export function createGame(canvas, onUi) {
   // ---------- Crafting ----------
   // Pick something from the menu, choose a spot near you, then walk up to it and build it.
   const known = () => [
-    ...(S.bagIdea ? ["bag"] : []),
+    ...(S.furKnown ? ["bag", "bed"] : []),
     ...(S.axe ? ["boards", "hut"] : []),
     ...(S.coin && S.shopAsk && !S.stall ? ["stall"] : []),
     ...(S.lantern ? ["lamp"] : []),
@@ -2424,19 +2440,19 @@ export function createGame(canvas, onUi) {
   function make(k, all) {
     if (menu !== "craft" || cannot(k)) return;
     const { gives } = RECIPES[k];
-    if (k === "bag") {
+    if (k === "bag" || k === "bed") {
+      const first = k === "bag" && !S.bag;
       do {
         use("fur", CFG.furs);
-        if (S.bag) S.bags++;
-        else {
-          S.bag = true;
-          note(`You put on the bag. You can carry ${slots()} kinds of things now.`);
-        }
+        if (k === "bed") S.beds++;
+        else if (S.bag) S.bags++;
+        else S.bag = true;
       } while (all && enough(k));
-      if (S.bags)
-        toast(
-          `You have ${S.bags} ${S.bags > 1 ? "bags" : "bag"} to give away. Click on somebody next to you.`,
-        );
+      if (first) return bagTalk();
+      const n = k === "bed" ? S.beds : S.bags;
+      toast(
+        `You have ${n} ${k}${n > 1 ? "s" : ""} to give away. Click on ${k === "bed" ? "a wolf" : "somebody"} next to you.`,
+      );
       return emit();
     }
     if (gives) {
@@ -4382,6 +4398,16 @@ export function createGame(canvas, onUi) {
                   },
                 ]
               : []),
+            ...(S.furKnown
+              ? [
+                  {
+                    label: "Sleep in its own bed",
+                    more: `${pack.filter((w) => w.bed).length} of ${n}, extra`,
+                    tonight: true,
+                    worth: c.bed * n,
+                  },
+                ]
+              : []),
             { label: "Pet each wolf", more: `${pets} of ${n}, extra`, done: pets === n, worth: c.pet * n },
           ]
         : [],
@@ -4466,6 +4492,7 @@ export function createGame(canvas, onUi) {
         pet: yes(w.petted, c.pet),
         treat: yes(w.treated, c.treat),
         collar: yes(w.collar, c.collar),
+        bed: yes(w.bed && !out[i], c.bed),
       };
     });
     S.mine = {
@@ -4825,6 +4852,7 @@ export function createGame(canvas, onUi) {
     pet: "petted",
     treat: "treat",
     collar: "collar",
+    bed: "its own bed",
   };
   const HUMAN_WHY = { cooked: "cooked meal", fire: "fire", chair: "chair" };
   const TOWN_WHY = {
@@ -4993,7 +5021,6 @@ export function createGame(canvas, onUi) {
         [["Keep going", save]],
       );
     }
-    if (S.furKnown && !S.bagIdea && !resting() && !carving && pocket("fur") >= CFG.furs) return bagTalk();
     if (S.fill && !S.full && stored() >= CFG.storeGoal) {
       S.full = true;
       note("There's enough in the storehouse for everyone.");
@@ -5153,15 +5180,10 @@ export function createGame(canvas, onUi) {
         "The hunter has something to show you",
         "Catch him in the village, before he goes out or after dark.",
       );
-    if (S.furKnown && !S.bagIdea)
-      add(
-        "What are furs for?",
-        `Harvest what you catch and hold on to the furs. You're carrying ${pocket("fur")} of ${CFG.furs}.`,
-      );
-    if (S.bagIdea) {
+    if (S.furKnown) {
       const furs = `You have ${have("fur")} furs, and a bag takes ${CFG.furs}.`,
         without = [h, person("hauler")].filter((o) => !o.bag).map((o) => low(o.name));
-      if (!S.bag) add("Make a bag", `Press C. ${furs}`);
+      if (!S.bag) add("Make a bag", `Harvest what you catch, then press C. ${furs}`);
       else if (without.length)
         add(
           without.length > 1 ? "They only have their hands" : `A bag for ${without[0]}`,
@@ -5315,6 +5337,15 @@ export function createGame(canvas, onUi) {
       side("Your fire is too far away", "It can't reach the pile. Put it out and build one closer.");
     if (S.bag && h.bag && person("hauler").bag && !wolves().some((w) => w.bag))
       side("A little bag for a wolf", "Make another one, and click on a wolf next to you to put it on.");
+    if (S.furKnown && S.bag && wolves().some((w) => !w.bed)) {
+      const n = wolves().filter((w) => w.bed).length;
+      side(
+        "Little beds for the pile",
+        S.beds
+          ? "Click on a wolf next to you, and give it a bed."
+          : `Press C to make one from ${CFG.furs} furs. ${n ? `${n} of ${wolves().length} wolves have one.` : "Every wolf gets its own."}`,
+      );
+    }
     if (S.furKnown && !wolves().some((w) => w.harv >= 1))
       side(
         "Teach a wolf to harvest",
@@ -5577,6 +5608,7 @@ export function createGame(canvas, onUi) {
               ...(S.fire || S.lamps.length ? { fire: "Fire" } : {}),
               ...(b.last.treat ? { treat: "Had a treat" } : {}),
               ...(b.last.collar ? { collar: "Wore a sparkly collar" } : {}),
+              ...(b.last.bed ? { bed: "Slept in its own bed" } : {}),
             }),
           }
         : b.human && S.comfort && b.last
@@ -5665,7 +5697,7 @@ export function createGame(canvas, onUi) {
         ].map(([n, k]) => [n, fmt(me[k]), levels[k]]),
         carry: [
           ...KINDS.filter((k) => pocket(k)).map((k) => [k, THINGS[k], pocket(k)]),
-          ...["copper", "bags", "treat", "collar", "lantern"]
+          ...["copper", "bags", "beds", "treat", "collar", "lantern"]
             .filter((k) => S[k] > 0)
             .map((k) => [k, THINGS[k], S[k]]),
         ],
@@ -5712,6 +5744,15 @@ export function createGame(canvas, onUi) {
     const { main, also } = goals(),
       tell = ([title, text]) => [title, say(text)];
     return { main: main && tell(main), also: also.map(tell) };
+  };
+  // Whether he's standing behind the buttons at the bottom, and which ones
+  const behind = () => {
+    const x = (boy().x - cam.x) * sc,
+      up = cv.height * sc - (boy().y - cam.y) * sc,
+      wide = cv.width * sc;
+    if (wide < 640) return null;
+    if (Math.abs(x - wide / 2) < 40 + slots() * 27 && up < 125) return "mid";
+    return x > wide - 370 && up < 75 ? "keys" : null;
   };
   function emit() {
     const o = option(),
@@ -5789,6 +5830,7 @@ export function createGame(canvas, onUi) {
         : null,
       toasts: toasts.map((t) => ({ id: t.id, text: say(t.m) })),
       action: o ? o.l : null,
+      behind: S.stage === "wake" ? null : behind(),
       look: one && nameOf(one),
       touch,
       canEat: canEat(),
@@ -6152,6 +6194,12 @@ export function createGame(canvas, onUi) {
       if (Math.abs(y - BR) < 12) continue;
       g.fillRect((riverX(y) + 8 + ((i * 23) % (RW - 22)) - cam.x) | 0, y - cam.y, 6 + (i % 5), 1);
     }
+    // The little beds in the pile, one in each owner's spot
+    S.beings.forEach((b, i) => {
+      if (!i || !b.bed) return;
+      const p = slot(i);
+      g.drawImage(BED, Math.round(p.x - cam.x - BED.width / 2), Math.round(p.y - cam.y - BED.height + 5));
+    });
     g.globalAlpha = clear("track");
     for (const t of g.globalAlpha ? trails : [])
       t.marks.forEach((m, i) => {

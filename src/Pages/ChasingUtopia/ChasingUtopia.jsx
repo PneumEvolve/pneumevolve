@@ -1112,8 +1112,17 @@ export default function ChasingUtopia() {
                 </span>
               </button>
             )}
+            {/* What he's doing and carrying in the middle, everything else in the corner */}
             <div className="cu-actions">
-              <div>
+              <div className={ui.behind === "mid" ? "cu-mid cu-behind" : "cu-mid"}>
+                {ui.action && (
+                  <button className="cu-main" onClick={press("act")}>
+                    {ui.action} <kbd>Space</kbd>
+                  </button>
+                )}
+                {ui.pocket && <Pocket pocket={ui.pocket} onSlot={(e, id) => press("slot", id)(e)} />}
+              </div>
+              <div className={ui.behind === "keys" ? "cu-keys cu-behind" : "cu-keys"}>
                 {ui.canEat && (
                   <button className={ui.hungry ? "cu-eat cu-now" : "cu-eat"} onClick={press("eat")}>
                     Eat <kbd>Q</kbd>
@@ -1140,12 +1149,6 @@ export default function ChasingUtopia() {
                   </button>
                 )}
               </div>
-              {ui.action && (
-                <button className="cu-main" onClick={press("act")}>
-                  {ui.action} <kbd>Space</kbd>
-                </button>
-              )}
-              {ui.pocket && <Pocket pocket={ui.pocket} onSlot={(e, id) => press("slot", id)(e)} />}
             </div>
           </>
         )}

@@ -468,6 +468,23 @@ export const FUR = bake(
   ["..f..f...", ".ffffff..", "ffwwwwff.", "ffwwwwfff", ".fwwwwff.", ".ffffff..", ".ff..ff.."],
   { f: "#a3713f", w: "#d9b98c" },
 );
+// A little bed made of furs, seen from the front
+export const BED = bake(
+  [
+    "......ffffffffffffffff......",
+    "....ffwwwwwwwwwwwwwwwwff....",
+    "..ffwwwwwdwwwwwwwwdwwwwwff..",
+    ".fwwwwwwwwwwwwwwwwwwwwwwwwf.",
+    ".fwwdwwwwwwwwdwwwwwwwwdwwwf.",
+    "ffwwwwwwwwwwwwwwwwwwwwwwwwff",
+    "fffwwwwwwdwwwwwwwwdwwwwwwfff",
+    ".ffffwwwwwwwwwwwwwwwwwwffff.",
+    ".ddfffffffffffffffffffffdd..",
+    "...dddffffffffffffffffddd...",
+    "......dddddddddddddddd......",
+  ],
+  { f: "#a3713f", w: "#e3c79c", d: "#7c5229" },
+);
 const BAG = bake(
   ["...bb...", "..b..b..", ".bbbbbb.", ".bllllb.", "bblyylbb", "bllllllb", "bllllllb", ".bbbbbb."],
   { b: "#7a5534", l: "#b98a5a", y: "#ffd97a" },
@@ -870,6 +887,7 @@ export const ICONS = {
   pack: PACKMEAT.toDataURL(),
   fur: FUR.toDataURL(),
   bags: BAG.toDataURL(),
+  beds: BED.toDataURL(),
   copper: COPPER.toDataURL(),
   townCarrot: CARROT.toDataURL(),
   treat: TREAT.toDataURL(),
