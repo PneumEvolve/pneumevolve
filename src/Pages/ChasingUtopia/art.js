@@ -217,6 +217,26 @@ const ROCKROWS = [
 const RP2 = { l: "#b7bfc0", g: "#8b9596", d: "#626d70" };
 // [with flint left in it, picked clean]
 export const ROCK = [bake(ROCKROWS, { ...RP2, f: "#2f3a42" }), bake(ROCKROWS, { ...RP2, f: "#8b9596" })];
+const BUSHROWS = [
+  ".....llll.......",
+  "...llggrgll.....",
+  "..lgrgggggglll..",
+  ".lgggggrgggggll.",
+  ".ggrggggggrgggd.",
+  "lgggggrgggggggdd",
+  "ggrgggggggrggrdd",
+  "dggggrggrggggddd",
+  ".ddgggggggggddd.",
+  "..ddddddddddd...",
+];
+const BP = { l: "#5aa35a", g: "#3c8249", d: "#2a5f3b" };
+// [with raspberries, picked]
+export const BUSH = [bake(BUSHROWS, { ...BP, r: "#e2466b" }), bake(BUSHROWS, { ...BP, r: "#3c8249" })];
+export const BERRIES = bake(["...gg...", "..rrgrr.", ".rprrrpr", ".rrrrrrr", "..rprrr.", "...rrr.."], {
+  g: "#5aa35a",
+  r: "#e2466b",
+  p: "#ff9db0",
+});
 export const MEAT = bake(["..rrrr...", ".rrrrrr..", ".rrwrrrw.", "..rrrrrww", "....rr.w."], {
   r: "#c4463a",
   w: "#fff3e0",
@@ -225,7 +245,60 @@ export const BOY = human("#2d1c14", "#8a5b3a", "#5f3d27");
 // The boy sitting down: the same sprite with his legs tucked away
 export const SIT = mk(BOY.s[0].width, BOY.s[0].height - 4);
 SIT.getContext("2d").drawImage(BOY.s[0], 0, 0);
-export const FOLK = [human("#b98a3a", "#3f6fa8", "#2c5080"), human("#5a2f1c", "#a8483f", "#7a322c")];
+export const FOLK = [
+  human("#b98a3a", "#3f6fa8", "#2c5080"),
+  human("#5a2f1c", "#a8483f", "#7a322c"),
+  human("#ecebe4", "#6f8159", "#4e5b40"),
+];
+// The old man in his rocking chair
+export const OLDMAN = (() => {
+  const him = FOLK[2].s[0],
+    lap = him.height - 5, // where his legs would start
+    c = mk(28, lap + 13),
+    g = c.getContext("2d"),
+    f = (col, x, y, w, h) => {
+      g.fillStyle = col;
+      g.fillRect(x, y, w, h);
+    },
+    [dark, wood, light] = ["#22302d", "#7a3f2c", "#a35a3d"];
+  // The back of the chair, then him from the waist up
+  f(dark, 1, 6, 5, lap);
+  f(light, 2, 7, 3, lap - 2);
+  g.drawImage(him, 0, 0, him.width, lap, 5, 0, him.width, lap);
+  // His lap, shins and boots
+  f(dark, 7, lap - 1, 15, 5);
+  f("#4e5b40", 8, lap, 13, 3);
+  f(dark, 17, lap + 2, 6, 8);
+  f("#4e5b40", 18, lap + 2, 4, 5);
+  f("#5d4030", 18, lap + 7, 5, 2);
+  // The seat, its legs and the rockers
+  f(dark, 1, lap + 3, 16, 4);
+  f(light, 2, lap + 4, 14, 2);
+  f(dark, 3, lap + 7, 3, 3);
+  f(dark, 13, lap + 7, 3, 3);
+  f(dark, 0, lap + 9, 20, 4);
+  f(wood, 1, lap + 10, 18, 2);
+  return c;
+})();
+export const AXE = bake(
+  [
+    ".gggb..",
+    "wgggbb.",
+    "wwggbb.",
+    "wgggbb.",
+    ".gg.b..",
+    "....b..",
+    "....b..",
+    "....b..",
+    "....b..",
+    "....b..",
+    "....b..",
+    "....b..",
+    "....b..",
+    "....b..",
+  ],
+  { w: "#e8eef0", g: "#98a5aa", b: "#7a5534" },
+);
 function pine(k) {
   const w = 28 + k * 2,
     h = 40 + k * 3,
@@ -323,6 +396,8 @@ export const homes = [
   { x: 53.5 * T, y: 25 * T, i: 0 },
   { x: 45 * T, y: 27 * T, i: 1 },
 ];
+// Where the old man sits: on the porch of the first house
+export const MAN = { x: homes[0].x - 13, y: homes[0].y + 12 };
 export const trees = [];
 for (let i = 0; i < 2600 && trees.length < 210; i++) {
   const x = sr() * WW,
@@ -399,6 +474,14 @@ export const ground = mk(WW, HH);
     g.fillStyle = i % 2 ? "#a9794b" : "#bb8a58";
     g.fillRect(bx + i, BR - 9, 4, 19);
   }
+  // The porch
+  const [porch] = homes;
+  g.fillStyle = "#4a3120";
+  g.fillRect(porch.x - 31, porch.y - 2, 62, 19);
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = i % 2 ? "#a9794b" : "#bb8a58";
+    g.fillRect(porch.x - 30, porch.y - 1 + i * 4, 60, 3);
+  }
   for (let r = 0; r < 3; r++)
     for (let c = 0; c < 5; c++) {
       const x = 46 * T + c * 11,
@@ -422,9 +505,29 @@ for (let i = 0; i < 4000 && rocks.length < 7; i++) {
   if (rocks.some((k) => Math.hypot(k.x - x, k.y - y) < 105)) continue;
   rocks.push({ x, y, r: 7 });
 }
+// Raspberry bushes, close to the pile
+export const bushes = [];
+for (let i = 0; i < 6000 && bushes.length < 6; i++) {
+  const a = sr() * 6.283,
+    d = 74 + sr() * 100,
+    x = (DEN.x + Math.cos(a) * d) | 0,
+    y = (DEN.y + Math.sin(a) * d * 0.85) | 0;
+  if (Math.abs(y - BR) < 20 && x > DEN.x) continue;
+  if (trees.some((t) => Math.hypot(t.x - x, t.y - y) < 18)) continue;
+  if (trees.some((t) => Math.abs(t.x - x) < 24 && t.y > y && t.y - y < 50)) continue;
+  if ([...rocks, ...bushes].some((k) => Math.hypot(k.x - x, k.y - y) < 44)) continue;
+  bushes.push({ x, y, r: 6 });
+}
 // The town stockpile, where the player manages the villagers
 export const STORE = { x: 742, y: 252 };
-const solids = [...trees, ...rocks, { ...FIRE, r: 6 }, { x: STORE.x, y: STORE.y - 6, r: 13 }];
+const solids = [
+  ...trees,
+  ...rocks,
+  ...bushes,
+  { ...FIRE, r: 6 },
+  { x: MAN.x, y: MAN.y - 3, r: 6 },
+  { x: STORE.x, y: STORE.y - 6, r: 13 },
+];
 
 export const wet = (x, y) => {
   const r = riverX(y);
@@ -456,8 +559,9 @@ const COL = {
 };
 export const ART = {};
 for (const k in COL) ART[k] = wolfSet(...COL[k], k === "pup");
-const PEOPLE = { cook: 0, hunter: 1 };
-export const portrait = (id) => (id in PEOPLE ? FOLK[PEOPLE[id]].d[0] : ART[id].a).toDataURL();
+const PEOPLE = { cook: 0, hunter: 1, man: 2 };
+export const portrait = (id) =>
+  (id === "boy" ? BOY.d[0] : id in PEOPLE ? FOLK[PEOPLE[id]].d[0] : ART[id].a).toDataURL();
 
 // What the sky is doing
 const SUN = [
@@ -483,12 +587,16 @@ const MOON = [
   "...mmmm..",
 ];
 
+const FULL = ["..mmmm..", ".mmcmmm.", "mmmmmmmm", "mcmmmccm", "mmmmmccm", "mmmcmmmm", ".mmmmmm.", "..mmmm.."];
+
 // Little pictures for the top bar
 export const ICONS = {
   light: bake(SUN, { s: "#ffd97a" }).toDataURL(),
   dusk: bake(SETTING, { s: "#ff9466", g: "#5b6f86" }).toDataURL(),
   dawn: bake(SETTING, { s: "#ffd97a", g: "#5b6f86" }).toDataURL(),
   dark: bake(MOON, { m: "#cdd5ff" }).toDataURL(),
+  full: bake(FULL, { m: "#eef0ff", c: "#c3cbf0" }).toDataURL(),
+  berries: BERRIES.toDataURL(),
   meat: MEAT.toDataURL(),
   cooked: COOKED.toDataURL(),
   branch: BRANCH.toDataURL(),

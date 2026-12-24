@@ -32,6 +32,9 @@ export const WORDS = {
   semper: ["always", 100],
   ego: ["I", 100],
   coquo: ["cook", 100],
+  sede: ["sit", 20],
+  solacium: ["comfort", 50],
+  crescet: ["will grow", 80],
 };
 
 // la: what they say, en: what it means, level: the meter at which the whole phrase is understood,
@@ -166,6 +169,34 @@ export const PHRASES = {
     level: 50,
     teaches: ["lupos"],
     show: "He points at his eyes, then past you, and takes a step back.",
+  },
+  waited: {
+    la: "Te exspectavi.",
+    en: "I've been waiting for you.",
+    level: 80,
+    teaches: ["te"],
+    show: "He points at you, then at the sun. He drags his finger all the way across the sky.",
+  },
+  sit: {
+    la: "Sede, puer.",
+    en: "Sit, boy.",
+    level: 20,
+    teaches: ["sede", "puer"],
+    show: "He pats the step again.",
+  },
+  comfort: {
+    la: "Solacium.",
+    en: "Comfort.",
+    level: 50,
+    teaches: ["solacium"],
+    show: "He leans back and closes his eyes.",
+  },
+  grows: {
+    la: "Vicus crescet.",
+    en: "The village will grow.",
+    level: 80,
+    teaches: ["vicus", "crescet"],
+    show: "He points at the houses, then lifts his hand higher and higher. Then he points at you.",
   },
   notComing: {
     la: "Non venio.",
