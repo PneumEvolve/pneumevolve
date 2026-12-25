@@ -197,19 +197,39 @@ function Quests({ main, also }) {
   );
 }
 
-// What he's carrying: one box for each slot
-function Pocket({ pocket, onSlot }) {
+// What he's carrying: one box for each slot, and a double one for a log.
+// Clicking on something opens a little menu right above it.
+function Pocket({ pocket, onSlot, onDo }) {
+  const { open } = pocket,
+    seen = {};
   return (
     <div className="cu-pocket" role="group" aria-label="What you're carrying">
-      {Array.from({ length: pocket.max }, (_, i) => {
-        const [id, name, n] = pocket.slots[i] || [];
+      {pocket.slots.map(([id, name, n, wide]) => {
+        const i = (seen[id] = (seen[id] ?? -1) + 1),
+          on = open?.k === id && open.i === i;
         return (
-          <button key={i} disabled={!id} title={name} onClick={(e) => onSlot(e, id)}>
-            {id && <img src={ICONS[id]} alt={name} />}
-            {id && <b>{n}</b>}
-          </button>
+          <span key={id + i} className={wide > 1 ? "cu-slot cu-wide" : "cu-slot"}>
+            {on && (
+              <span className="cu-pop" role="group" aria-label={name}>
+                {open.acts.map(([what, label]) => (
+                  <button key={what} onClick={(e) => onDo(e, what)}>
+                    {label}
+                  </button>
+                ))}
+              </span>
+            )}
+            <button title={name} aria-expanded={on} onClick={(e) => onSlot(e, id, i)}>
+              <img src={ICONS[id]} alt={name} />
+              <b>{n}</b>
+            </button>
+          </span>
         );
       })}
+      {Array.from({ length: Math.max(0, pocket.max - pocket.filled) }, (_, i) => (
+        <span key={i} className="cu-slot">
+          <button disabled />
+        </span>
+      ))}
     </div>
   );
 }
@@ -966,7 +986,7 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
 }
 
 // What's in storage on this side of the river: one page for each stockpile, with its own things in it
-function Store({ menu, onMove, onKeep, onUnbuild, onOpen, onClose }) {
+function Store({ menu, onMove, onAll, onKeep, onUnbuild, onOpen, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
@@ -1008,6 +1028,16 @@ function Store({ menu, onMove, onKeep, onUnbuild, onOpen, onClose }) {
         ))}
       </div>
       {menu.rows.length === 0 && <p>It's empty, and you aren't carrying anything.</p>}
+      {menu.rows.length > 0 && (
+        <div className="cu-all">
+          <button disabled={!menu.rows.some((x) => x.min < x.mine)} onClick={() => onAll(true)}>
+            Put all
+          </button>
+          <button disabled={!menu.rows.some((x) => x.max > x.mine)} onClick={() => onAll(false)}>
+            Take all
+          </button>
+        </div>
+      )}
       {menu.rows.map((x) => (
         <div className="cu-move" key={x.id}>
           <span className="cu-what">
@@ -1152,10 +1182,12 @@ export default function ChasingUtopia() {
   }, []);
 
   // Buttons give focus back so the keyboard keeps working
-  const press = (action, value) => (e) => {
-    e.currentTarget.blur();
-    game.current?.[action](value);
-  };
+  const press =
+    (action, ...values) =>
+    (e) => {
+      e.currentTarget.blur();
+      game.current?.[action](...values);
+    };
 
   // For the panels that people can be standing behind
   const behind = { onPoke: (e) => game.current?.poke(e), onPeek: (e) => game.current?.peek(e) };
@@ -1166,7 +1198,7 @@ export default function ChasingUtopia() {
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
 
-        {ui && !ui.menu && ui.goals && (ui.goals.main || ui.goals.also.length > 0) && (
+        {ui && (!ui.menu || ui.pocket?.open) && ui.goals && (ui.goals.main || ui.goals.also.length > 0) && (
           <Side
             id="quests"
             title="Quests"
@@ -1178,7 +1210,7 @@ export default function ChasingUtopia() {
             <Quests {...ui.goals} />
           </Side>
         )}
-        {ui?.today && !ui.menu && (
+        {ui?.today && (!ui.menu || ui.pocket?.open) && (
           <Side
             id="today"
             title={ui.view.today ? `Today: ${ui.view.today} half` : "Today"}
@@ -1208,7 +1240,7 @@ export default function ChasingUtopia() {
             </div>
           </div>
         )}
-        {ui && !ui.talk && !ui.menu && !ui.placing && (
+        {ui && !ui.talk && (!ui.menu || ui.pocket?.open) && !ui.placing && (
           <>
             {ui.canLog && (
               <button className="cu-toasts" onClick={press("log")}>
@@ -1228,7 +1260,7 @@ export default function ChasingUtopia() {
                   <div className="cu-do">
                     {ui.gather && (
                       <button className="cu-main cu-gather" onClick={press("gather")}>
-                        {ui.gather} <kbd>G</kbd>
+                        {ui.gather} <kbd>E</kbd>
                       </button>
                     )}
                     {ui.action && (
@@ -1238,22 +1270,18 @@ export default function ChasingUtopia() {
                     )}
                   </div>
                 )}
-                {ui.pocket && <Pocket pocket={ui.pocket} onSlot={(e, id) => press("slot", id)(e)} />}
+                {ui.pocket && (
+                  <Pocket
+                    pocket={ui.pocket}
+                    onSlot={(e, id, i) => press("slot", id, i)(e)}
+                    onDo={(e, what) => press("slotDo", what)(e)}
+                  />
+                )}
               </div>
               <div className={ui.behind === "keys" ? "cu-keys cu-behind" : "cu-keys"}>
-                {ui.canEat && (
-                  <button className={ui.hungry ? "cu-eat cu-now" : "cu-eat"} onClick={press("eat")}>
-                    Eat <kbd>Q</kbd>
-                  </button>
-                )}
                 {ui.canCraft && (
                   <button onClick={press("craft")}>
                     Craft <kbd>C</kbd>
-                  </button>
-                )}
-                {ui.look && (
-                  <button onClick={press("look")}>
-                    {ui.look} <kbd>E</kbd>
                   </button>
                 )}
                 {ui.canMenu && (
@@ -1299,6 +1327,7 @@ export default function ChasingUtopia() {
           <Store
             menu={ui.menu}
             onMove={(id, n) => game.current?.move(id, n)}
+            onAll={(put) => game.current?.moveAll(put)}
             onKeep={(id, group) => game.current?.keep(id, group)}
             onUnbuild={(id) => game.current?.unbuild(id)}
             onOpen={(id) => game.current?.lookIn(id)}

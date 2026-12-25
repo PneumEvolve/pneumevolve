@@ -446,6 +446,26 @@ export const STALL = (() => {
   f("#ffd97a", 28, 17, 3, 3);
   return outline(c);
 })();
+export const BENCH = (() => {
+  const c = mk(26, 15),
+    g = c.getContext("2d"),
+    f = (col, x, y, w, h) => {
+      g.fillStyle = col;
+      g.fillRect(x, y, w, h);
+    };
+  // One log with a flat top, on four legs
+  f("#6f4a2b", 3, 7, 3, 8);
+  f("#6f4a2b", 20, 7, 3, 8);
+  f("#54371f", 8, 7, 2, 6);
+  f("#54371f", 16, 7, 2, 6);
+  f("#b98a5a", 1, 3, 24, 3);
+  f("#8a5f39", 1, 6, 24, 3);
+  f("#d9b98c", 1, 3, 24, 1);
+  // The saw
+  f("#c4cbcc", 15, 1, 7, 2);
+  f("#7a4b2c", 22, 0, 3, 3);
+  return outline(c);
+})();
 export const TENT = bake(
   [
     "............p.............",
