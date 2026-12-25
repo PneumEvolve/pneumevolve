@@ -485,7 +485,7 @@ export const BED = bake(
   ],
   { f: "#a3713f", w: "#e3c79c", d: "#7c5229" },
 );
-const BAG = bake(
+export const BAG = bake(
   ["...bb...", "..b..b..", ".bbbbbb.", ".bllllb.", "bblyylbb", "bllllllb", "bllllllb", ".bbbbbb."],
   { b: "#7a5534", l: "#b98a5a", y: "#ffd97a" },
 );
@@ -543,11 +543,11 @@ const CARROT = bake(
     g: "#5fbf5a",
   },
 );
-const TREAT = bake(["bb.....bb", "bbb...bbb", ".bbbbbbb.", ".ddddddd.", "bbd...bbd", "bd.....bd"], {
+export const TREAT = bake(["bb.....bb", "bbb...bbb", ".bbbbbbb.", ".ddddddd.", "bbd...bbd", "bd.....bd"], {
   b: "#e0b070",
   d: "#a87539",
 });
-const COLLAR = bake(
+export const COLLAR = bake(
   ["..pppp...", ".p....p..", "p......p.", "p......p.", ".pwppwp..", "..pypp...", "...yy....", "...yy...."],
   {
     p: "#e24d8f",
@@ -887,7 +887,6 @@ export const ICONS = {
   pack: PACKMEAT.toDataURL(),
   fur: FUR.toDataURL(),
   bags: BAG.toDataURL(),
-  beds: BED.toDataURL(),
   copper: COPPER.toDataURL(),
   townCarrot: CARROT.toDataURL(),
   treat: TREAT.toDataURL(),

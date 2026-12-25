@@ -529,7 +529,8 @@
 .cu-actions .cu-pocket {
   gap: 4px;
 }
-.cu-actions .cu-pocket button {
+.cu-actions .cu-pocket button,
+.cu-swap .cu-pocket button {
   position: relative;
   width: 48px;
   min-height: 44px;
@@ -539,7 +540,8 @@
   box-shadow: inset 0 0 0 2px var(--cu-line);
   transform: none;
 }
-.cu-actions .cu-pocket button:disabled {
+.cu-actions .cu-pocket button:disabled,
+.cu-swap .cu-pocket button:disabled {
   cursor: default;
 }
 .cu-pocket img {
@@ -1065,6 +1067,43 @@
   height: 18px;
   object-fit: contain;
   image-rendering: pixelated;
+}
+/* A wolf's slots, and yours next to them */
+.cu-swaps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  grid-column: 1 / -1;
+}
+.cu-swap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cu-swap .cu-pocket {
+  gap: 4px;
+}
+.cu-swap .cu-pocket button:not(:disabled):hover {
+  box-shadow: inset 0 0 0 2px var(--cu-warm);
+}
+/* One page for each stockpile */
+.cu-store > .cu-note:last-child {
+  margin-top: 14px;
+}
+.cu-piles {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.cu-piles button {
+  min-height: 44px;
+  padding: 4px 14px;
+  background: #0f211c;
+  border: 3px solid var(--cu-line);
+  color: var(--cu-ink);
+  text-align: left;
+}
+.cu-menu .cu-piles [aria-selected="true"] small {
+  color: var(--cu-night);
 }
 .cu-spot {
   margin-top: 12px;

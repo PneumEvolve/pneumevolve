@@ -402,8 +402,25 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
   );
 }
 
+// A row of slots. Clicking one moves what's in it to the other side.
+function Slots({ label, slots, off, onPick }) {
+  return (
+    <div className="cu-swap">
+      <span>{label}</span>
+      <div className="cu-pocket" role="group" aria-label={label}>
+        {slots.map((s, i) => (
+          <button key={i} disabled={!s || off} title={s?.[1]} onClick={() => onPick(s[0], s[2])}>
+            {s && <img src={ICONS[s[0]]} alt={s[1]} />}
+            {s && <b>{s[2]}</b>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // One wolf or person, from clicking on them
-function Who({ menu, onGesture, onJob, onClose }) {
+function Who({ menu, onGesture, onSwap, onJob, onClose }) {
   const box = useRef(null);
   const [open, setOpen] = useState(false);
   const { who, acts } = menu;
@@ -435,6 +452,20 @@ function Who({ menu, onGesture, onJob, onClose }) {
                 </button>
               ))}
               {menu.hint && <small>{menu.hint}</small>}
+            </div>
+          )}
+          {menu.swap && (
+            <div className="cu-swaps">
+              <Slots
+                label="It has"
+                slots={menu.swap.theirs}
+                off={!menu.swap.near}
+                onPick={(id, n) => onSwap(id, n, true)}
+              />
+              {menu.swap.near && menu.swap.mine.length > 0 && (
+                <Slots label="You have" slots={menu.swap.mine} onPick={(id, n) => onSwap(id, n, false)} />
+              )}
+              {menu.swap.note && <small role="status">{menu.swap.note}</small>}
             </div>
           )}
         </Card>
@@ -859,6 +890,9 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
               ))}
             </p>
             {r.cannot && <p>{r.cannot}</p>}
+            {!r.gives && !r.cannot && r.needs.some((m) => m.have < m.need) && (
+              <p>You can pick a spot now, and bring the rest a little at a time.</p>
+            )}
           </div>
           {r.gives ? (
             <span className="cu-two">
@@ -881,28 +915,56 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
   );
 }
 
-// What's in storage on this side of the river. Each thing has a slider between you and the pile.
-function Store({ menu, onMove, onKeep, onUnbuild, onClose }) {
+// What's in storage on this side of the river: one page for each stockpile, with its own things in it
+function Store({ menu, onMove, onKeep, onUnbuild, onOpen, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
     (find(".cu-slider") || find("button"))?.focus({ preventScroll: true });
   }, []);
-  const there = menu.side === "forest" ? "Forest" : "Village";
+  // Left and right switch pages, like the panel
+  const onKeyDown = (e) => {
+    const at = menu.tabs.findIndex((t) => t.id === menu.open),
+      step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step || e.target.getAttribute("role") !== "tab") return;
+    e.preventDefault();
+    const next = menu.tabs[(at + step + menu.tabs.length) % menu.tabs.length].id;
+    onOpen(next);
+    box.current?.querySelector(`[data-tab="${next}"]`)?.focus();
+  };
   return (
-    <div className="cu-menu cu-craft cu-store" role="dialog" aria-label={menu.title} ref={box}>
+    <div
+      className="cu-menu cu-craft cu-store"
+      role="dialog"
+      aria-label={menu.title}
+      ref={box}
+      onKeyDown={onKeyDown}
+    >
       <MenuTop title={menu.title} hotkey="E" onClose={onClose} />
-      <p className="cu-note">
-        {menu.note} You're using {menu.slots} slots.
-      </p>
-      {menu.rows.length === 0 && <p>There's nothing here, and you aren't carrying anything.</p>}
+      <div className="cu-tabs cu-piles" role="tablist">
+        {menu.tabs.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            data-tab={t.id}
+            aria-selected={menu.open === t.id}
+            onClick={() => onOpen(t.id)}
+          >
+            {t.name}
+            <small>
+              {t.used} of {t.size}
+            </small>
+          </button>
+        ))}
+      </div>
+      {menu.rows.length === 0 && <p>It's empty, and you aren't carrying anything.</p>}
       {menu.rows.map((x) => (
         <div className="cu-move" key={x.id}>
           <span className="cu-what">
             <img src={ICONS[x.id]} alt="" /> {x.name}
           </span>
           <span>
-            {there} <b>{x.theirs}</b>
+            In here <b>{x.theirs}</b>
           </span>
           <Slider
             label={`${x.name} you're carrying`}
@@ -915,28 +977,24 @@ function Store({ menu, onMove, onKeep, onUnbuild, onClose }) {
           </span>
         </div>
       ))}
-      {menu.places.map((q) => (
-        <div className="cu-spot" key={q.id}>
-          <h3>
-            {q.name}{" "}
-            <b>
-              {q.used} of {q.size}
-            </b>
-          </h3>
-          <div className="cu-keeps" role="group" aria-label={`What goes in: ${q.name}`}>
-            {q.keep.map(([id, name, on]) => (
-              <button key={id} aria-pressed={on} onClick={() => onKeep(q.id, id)}>
-                <span aria-hidden="true">{on ? "✓" : ""}</span> {name}
-              </button>
-            ))}
-          </div>
-          {q.built && (
-            <button className="cu-undo" onClick={() => onUnbuild(q.id)}>
-              Take it apart
+      <div className="cu-spot">
+        <h3>What goes in here</h3>
+        <div className="cu-keeps" role="group" aria-label={`What goes in: ${menu.name}`}>
+          {menu.keep.map(([id, name, on]) => (
+            <button key={id} aria-pressed={on} onClick={() => onKeep(menu.open, id)}>
+              <span aria-hidden="true">{on ? "✓" : ""}</span> {name}
             </button>
-          )}
+          ))}
         </div>
-      ))}
+        {menu.built && (
+          <button className="cu-undo" onClick={() => onUnbuild(menu.open)}>
+            Take it apart
+          </button>
+        )}
+      </div>
+      <p className="cu-note">
+        {menu.note} You're using {menu.slots} slots.
+      </p>
     </div>
   );
 }
@@ -999,6 +1057,7 @@ function Shop({ menu, onSell, onBuy, onClose }) {
             <h3>
               <img src={ICONS[x.id]} alt="" /> {x.name}
               {x.own > 0 && ` (you have ${x.own})`}
+              {x.full && ". You need a free slot to carry it"}
             </h3>
             <p>{x.about}</p>
           </div>
@@ -1176,6 +1235,7 @@ export default function ChasingUtopia() {
             onMove={(id, n) => game.current?.move(id, n)}
             onKeep={(id, group) => game.current?.keep(id, group)}
             onUnbuild={(id) => game.current?.unbuild(id)}
+            onOpen={(id) => game.current?.lookIn(id)}
             onClose={() => game.current?.closeMenu()}
           />
         )}
@@ -1183,6 +1243,7 @@ export default function ChasingUtopia() {
           <Who
             menu={ui.menu}
             onGesture={(id) => game.current?.gesture(id)}
+            onSwap={(id, n, take) => game.current?.swap(id, n, take)}
             onJob={(id, job) => game.current?.setJob(id, job)}
             onClose={() => game.current?.closeMenu()}
           />
