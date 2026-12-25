@@ -516,6 +516,51 @@
   background: var(--cu-warm);
   color: #1d0f08;
 }
+/* What he can pick up has its own button, next to everything else */
+.cu-do {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.cu-actions .cu-gather {
+  background: #ffe27a;
+  color: #2a2208;
+}
+.cu-count {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: 6px;
+  margin: 12px 0;
+}
+.cu-count button {
+  min-width: 48px;
+  min-height: 44px;
+  background: #0f211c;
+  color: var(--cu-ink);
+  border: 3px solid var(--cu-line);
+}
+.cu-count button:disabled {
+  opacity: 0.4;
+}
+.cu-count input {
+  width: 92px;
+  border: 2px solid var(--cu-line);
+  background: #0a1613;
+  color: var(--cu-ink);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  text-align: center;
+}
+/* What's on has an outline and a check. Only what you're about to press is filled in. */
+.cu-orders .cu-choices button[aria-pressed="true"] {
+  border-color: var(--cu-leaf);
+}
+.cu-orders .cu-choices button[aria-pressed="true"]::before {
+  content: "✓ ";
+}
 .cu-actions .cu-howl {
   background: #a9b4ff;
 }
@@ -1204,6 +1249,9 @@
   }
   .cu-mid {
     justify-items: end;
+  }
+  .cu-do {
+    justify-content: flex-end;
   }
   .cu-menu {
     padding: 14px;

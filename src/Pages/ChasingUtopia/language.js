@@ -281,15 +281,23 @@ export const PHRASES = {
 };
 
 const knowsWord = (w, S) => S.words.includes(w) || S.lang >= WORDS[w][1];
-export const knows = (id, S) => S.phrases.includes(id) || S.lang >= PHRASES[id].level;
+// He has learned the whole phrase
+const solved = (id, S) => S.phrases.includes(id) || S.lang >= PHRASES[id].level;
+// or he knows every word in it, so he can work it out even if they're in a funny order
+const clear = (id, S) =>
+  PHRASES[id].la
+    .toLowerCase()
+    .match(/[a-z]+/g)
+    .every((w) => WORDS[w] && knowsWord(w, S));
+export const knows = (id, S) => solved(id, S) || clear(id, S);
 
 export function read(id, S) {
   const p = PHRASES[id];
-  if (knows(id, S)) return { id, known: true, parts: [{ text: p.en, known: true }] };
+  if (solved(id, S)) return { id, known: true, parts: [{ text: p.en, known: true }] };
   const parts = p.la.split(/([A-Za-z]+)/).filter(Boolean);
   return {
     id,
-    known: false,
+    known: clear(id, S), // nothing left to ask about
     parts: parts.map((text, i) => {
       const w = text.toLowerCase();
       if (!WORDS[w] || !knowsWord(w, S)) return { text, known: false };

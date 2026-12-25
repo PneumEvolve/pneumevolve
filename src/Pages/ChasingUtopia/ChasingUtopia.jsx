@@ -1,7 +1,7 @@
 // Chasing Utopia: the page. React draws the menus, game.js runs everything on the canvas.
 import { useEffect, useRef, useState } from "react";
 import { createGame } from "./game.js";
-import { ICONS, portrait } from "./art.js";
+import { ICONS, MOONS, portrait } from "./art.js";
 import "./ChasingUtopia.css";
 
 function Bar({ value, max, className = "" }) {
@@ -13,7 +13,9 @@ function Bar({ value, max, className = "" }) {
   );
 }
 
-const SKY = { light: "Light", dusk: "Getting dark", dark: "Dark", dawn: "Getting light", full: "Full moon" };
+const SKY = { light: "Light", dusk: "Getting dark", dark: "Dark", dawn: "Getting light" };
+// One moon for each of the 6 days, and then it starts over
+const MOON = ["Full moon", "Half moon", "Crescent moon", "New moon", "Crescent moon", "Half moon"];
 
 // The boy's comfort, with a half for each side
 function Halves({ wolf, human, most = 10 }) {
@@ -65,10 +67,11 @@ function Header({ ui }) {
     <header className="cu-header">
       <h1>Chasing Utopia</h1>
       <span className="cu-stat">
-        Day <b>{ui.day}</b>
+        Day <b>{ui.day}</b> <img src={MOONS[ui.moon]} alt={MOON[ui.moon]} title={MOON[ui.moon]} />
       </span>
       <span className="cu-stat">
-        <img src={ICONS[ui.sky]} alt="" />
+        {/* the moon is already next to the day */}
+        {ui.sky !== "dark" && <img src={ICONS[ui.sky]} alt="" />}
         {SKY[ui.sky]}
       </span>
       {ui.items.length > 0 && (
@@ -316,6 +319,53 @@ function Dialogue({ talk, onChoose, onAsk }) {
             {label.replace("{n}", n)}
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// What the cook should do with the raw meat in storage: any number, forever, or nothing
+function Orders({ menu, onOrder, onClose }) {
+  const box = useRef(null);
+  useEffect(() => {
+    box.current?.querySelector(".cu-close")?.focus({ preventScroll: true });
+  }, []);
+  const { n } = menu,
+    from = Math.max(0, n);
+  return (
+    <div className="cu-talk cu-orders" role="dialog" aria-label="Orders for the cook" ref={box}>
+      <h2>Orders for the cook</h2>
+      <p aria-live="polite">{menu.text}</p>
+      <div className="cu-count">
+        {[-10, -1].map((d) => (
+          <button key={d} disabled={n < 1} onClick={() => onOrder(from + d < 0 ? 0 : from + d)}>
+            {d}
+          </button>
+        ))}
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label="How many more to cook"
+          value={n < 0 ? "∞" : n}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => onOrder(+e.target.value.replace(/\D/g, ""))}
+        />
+        {[1, 10].map((d) => (
+          <button key={d} onClick={() => onOrder(from + d)}>
+            +{d}
+          </button>
+        ))}
+      </div>
+      <div className="cu-choices">
+        <button aria-pressed={n < 0} onClick={() => onOrder(-1)}>
+          Keep cooking forever
+        </button>
+        <button aria-pressed={n === 0} onClick={() => onOrder(0)}>
+          Stop cooking
+        </button>
+        <button className="cu-close" onClick={onClose}>
+          Done
+        </button>
       </div>
     </div>
   );
@@ -1174,10 +1224,19 @@ export default function ChasingUtopia() {
             {/* What he's doing and carrying in the middle, everything else in the corner */}
             <div className="cu-actions">
               <div className={ui.behind === "mid" ? "cu-mid cu-behind" : "cu-mid"}>
-                {ui.action && (
-                  <button className="cu-main" onClick={press("act")}>
-                    {ui.action} <kbd>Space</kbd>
-                  </button>
+                {(ui.action || ui.gather) && (
+                  <div className="cu-do">
+                    {ui.gather && (
+                      <button className="cu-main cu-gather" onClick={press("gather")}>
+                        {ui.gather} <kbd>G</kbd>
+                      </button>
+                    )}
+                    {ui.action && (
+                      <button className="cu-main" onClick={press("act")}>
+                        {ui.action} <kbd>Space</kbd>
+                      </button>
+                    )}
+                  </div>
                 )}
                 {ui.pocket && <Pocket pocket={ui.pocket} onSlot={(e, id) => press("slot", id)(e)} />}
               </div>
@@ -1218,6 +1277,13 @@ export default function ChasingUtopia() {
             menu={ui.menu}
             onMake={(id, all) => game.current?.make(id, all)}
             onTakeApart={() => game.current?.takeApart()}
+            onClose={() => game.current?.closeMenu()}
+          />
+        )}
+        {ui?.menu?.kind === "orders" && (
+          <Orders
+            menu={ui.menu}
+            onOrder={(n) => game.current?.order(n)}
             onClose={() => game.current?.closeMenu()}
           />
         )}

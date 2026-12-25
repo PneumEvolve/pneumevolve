@@ -720,6 +720,14 @@ for (let i = 0; i < 6000 && bushes.length < 6; i++) {
   if ([...rocks, ...bushes].some((k) => Math.hypot(k.x - x, k.y - y) < 44)) continue;
   bushes.push({ x, y, r: 6 });
 }
+// The village has its own, on its side of the river
+for (const [x, y] of [
+  [706, 316],
+  [908, 240],
+  [906, 278],
+  [902, 318],
+])
+  bushes.push({ x, y, r: 6, town: true });
 // The town stockpile, where the player manages the villagers
 export const STORE = { x: 742, y: 252 };
 // The carrot patch: 15 plots, in 3 rows of 5
@@ -860,6 +868,25 @@ const MOON = [
 ];
 
 const FULL = ["..mmmm..", ".mmcmmm.", "mmmmmmmm", "mcmmmccm", "mmmmmccm", "mmmcmmmm", ".mmmmmm.", "..mmmm.."];
+// The moon on each of the 6 days: full, shrinking, new, growing. lit says how much of each row is bright.
+const phase = (from, to) =>
+  bake(
+    FULL.map((row, y) => {
+      const w = Math.sqrt(Math.max(0, 16 - (y - 3.5) ** 2)); // half as wide as the moon is here
+      return [...row]
+        .map((c, x) => (c === "." || (x + 0.5 - 4 >= from * w && x + 0.5 - 4 <= to * w) ? c : "d"))
+        .join("");
+    }),
+    { m: "#eef0ff", c: "#c3cbf0", d: "#3a4a66" },
+  );
+export const MOONS = [
+  phase(-2, 2),
+  phase(-2, 0),
+  phase(-2, -0.45),
+  phase(3, 3),
+  phase(0.45, 2),
+  phase(0, 2),
+].map((c) => c.toDataURL());
 
 // Little pictures for the top bar
 // Raw meat that's still in somebody's mouth
