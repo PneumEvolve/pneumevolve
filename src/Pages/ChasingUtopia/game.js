@@ -147,6 +147,56 @@ const BELL = paint(30, 28, [
   ["#22302d", 18, 18, 9, 4],
   ["#d9b98c", 19, 19, 7, 2],
 ]);
+// Everything made of cotton
+const COTTON = paint(14, 14, [
+    ["#22302d", 1, 1, 12, 9],
+    ["#ffffff", 2, 2, 5, 5],
+    ["#f1f0ea", 7, 2, 5, 5],
+    ["#ffffff", 4, 4, 6, 5],
+    ["#d8d6cb", 4, 8, 6, 1],
+    ["#22302d", 5, 9, 4, 5],
+    ["#5fbf5a", 6, 10, 2, 3],
+  ]),
+  CLOTH = paint(16, 13, [
+    ["#22302d", 0, 1, 16, 12],
+    ["#f1ead9", 1, 2, 14, 4],
+    ["#d5ccb6", 1, 6, 14, 1],
+    ["#f1ead9", 1, 7, 14, 4],
+    ["#d5ccb6", 1, 11, 14, 1],
+  ]),
+  COTTONSEEDS = paint(10, 11, [
+    ["#22302d", 0, 2, 10, 9],
+    ["#22302d", 2, 0, 6, 3],
+    ["#d9b98c", 1, 3, 8, 7],
+    ["#d9b98c", 3, 1, 4, 2],
+    ["#ffffff", 3, 5, 4, 3],
+  ]),
+  SHIRT = paint(16, 15, [
+    ["#22302d", 0, 1, 16, 7],
+    ["#22302d", 3, 0, 10, 15],
+    ["#f1ead9", 1, 2, 14, 5],
+    ["#f1ead9", 4, 1, 8, 13],
+    ["#d5ccb6", 4, 12, 8, 2],
+    ["#22302d", 6, 1, 4, 2],
+    ["#4a86d8", 7, 5, 2, 1],
+    ["#4a86d8", 7, 8, 2, 1],
+  ]),
+  VEST = paint(16, 12, [
+    ["#22302d", 1, 0, 14, 8],
+    ["#f1ead9", 2, 1, 12, 6],
+    ["#d8455f", 2, 3, 12, 1],
+    ["#22302d", 1, 7, 4, 5],
+    ["#22302d", 11, 7, 4, 5],
+    ["#f1ead9", 2, 7, 2, 4],
+    ["#f1ead9", 12, 7, 2, 4],
+  ]);
+Object.assign(ICONS, {
+  cotton: COTTON.toDataURL(),
+  cloth: CLOTH.toDataURL(),
+  cseeds: COTTONSEEDS.toDataURL(),
+  shirt: SHIRT.toDataURL(),
+  vest: VEST.toDataURL(),
+});
 // The weaving shop in the city
 const SHOP = {
   w: 188,
@@ -565,6 +615,7 @@ export const CFG = {
     pet: 1,
     treat: 3,
     collar: 2,
+    vest: 3, // little clothes
     bed: 1,
     den: 4,
     job: 3, // a day of a village job
@@ -613,12 +664,24 @@ export const CFG = {
       wildroom: 1,
       tameroom: -1,
     },
-    wolf: { howl: 1, hunt: 1, fire: -1, bed: -1, pet: -1, treat: -1, collar: -1, job: -1, bell: -1 },
+    wolf: {
+      howl: 1,
+      hunt: 1,
+      fire: -1,
+      bed: -1,
+      pet: -1,
+      treat: -1,
+      collar: -1,
+      vest: -1,
+      job: -1,
+      bell: -1,
+    },
     person: {
       howl: 1,
       forest: 1,
       guard: 1,
       pelt: 1,
+      shirt: -1,
       heap: 1,
       wildroom: 1,
       store: -1,
@@ -724,6 +787,7 @@ export const CFG = {
     dinner: 2,
     bell: 2,
     pelt: 3,
+    shirt: 3, // human clothes, the opposite of fur clothes
     heap: 2,
   }, // each night, for each person. forest is a day in the forest, guard is a wolf looking after the carrots, pelt is fur clothes, and heap is sleeping in the village pile
   chop: 2.5, // seconds to chop down a tree
@@ -759,7 +823,21 @@ export const CFG = {
   // The trader. He only has so much copper a day, and he falls asleep unless somebody pays him.
   purse: 60,
   wake: 2,
-  sell: { meat: 1, cooked: 3, berries: 1, branch: 1, stone: 1, flint: 3, board: 2, carrot: 2, bags: 10 },
+  sell: {
+    meat: 1,
+    cooked: 3,
+    berries: 1,
+    branch: 1,
+    stone: 1,
+    flint: 3,
+    board: 2,
+    carrot: 2,
+    bags: 10,
+    cotton: 2,
+    cloth: 6,
+  },
+  // From far away, through the mailbox. It gets there the next morning.
+  exotic: { cseeds: 30 },
   buy: { seeds: 20, treat: 6, collar: 40, lantern: 60 },
 
   // Language and the village
@@ -782,6 +860,10 @@ export const CFG = {
     work: 3, // comfort for his human half
     pay: { thread: 2, towel: 6, blanket: 12, shirt: 20 },
     learn: { thread: 0.035, towel: 0.08, blanket: 0.1, shirt: 0.12 },
+    // At home: how much weaving each thing takes, and what he learns from making one. Weaving at home gets him just
+    // as far as the shop does.
+    level: { cloth: 1, shirt: 2, vest: 3 },
+    home: { cloth: 0.12, shirt: 0.2, vest: 0.2 },
     call: 14, // seconds before a weaver gets up and gets the thread herself
     busy: 4, // how long a thread lasts her
     order: 7, // seconds between orders
@@ -793,7 +875,7 @@ export const CFG = {
     open: 2, // copper for each cooked meat. There's always room for more
     more: 1.5, // contracts pay this much more than the trader
     offers: 3, // how many contracts there are at once
-    sizes: { board: 30, branch: 40, stone: 40, flint: 15, carrot: 30, bags: 6 },
+    sizes: { board: 30, branch: 40, stone: 40, flint: 15, carrot: 30, bags: 6, cloth: 10 },
   },
   farmGain: 0.05, // what the boy learns from each carrot he picks or plants
   farmer: 3, // what the farmer already knows
@@ -938,6 +1020,32 @@ RECIPES.pelt = {
   needs: { fur: 4 },
   gives: { pelt: 1 },
 };
+RECIPES.cotton = {
+  name: "Cotton patch",
+  about: `${CFG.patch} plants, on either side of the river. They take two nights, and grow back after you pick them. Deer don't like them.`,
+  needs: { cseeds: 1 },
+  work: 3,
+  where: "any",
+  big: 5,
+};
+RECIPES.cloth = {
+  name: "Cloth",
+  about: "Over, under, over, under.",
+  needs: { cotton: 2 },
+  gives: { cloth: 1 },
+};
+RECIPES.shirt = {
+  name: "Human clothes",
+  about: `For somebody in the village. +${CFG.villageComfort.shirt} comfort every day, and ${CFG.villageComfort.shirt} tamer. They can't wear fur clothes at the same time.`,
+  needs: { cloth: 3 },
+  gives: { shirt: 1 },
+};
+RECIPES.vest = {
+  name: "Little wolf clothes",
+  about: `For a wolf. +${CFG.wolfComfort.vest} comfort every night, and ${CFG.wolfComfort.vest} tamer. It can wear a collar too.`,
+  needs: { cloth: 2 },
+  gives: { vest: 1 },
+};
 RECIPES.bell = {
   name: "Dinner bell",
   about:
@@ -989,6 +1097,11 @@ const TOWN = {
   treat: "townTreat",
   collar: "townCollar",
   pelt: "townPelt",
+  cotton: "townCotton",
+  cloth: "townCloth",
+  cseeds: "townCseeds",
+  shirt: "townShirt",
+  vest: "townVest",
   lantern: "townLantern",
   seeds: "townSeeds",
 };
@@ -1012,6 +1125,11 @@ const KINDS = [
   "lantern",
   "seeds",
   "pelt",
+  "cotton",
+  "cloth",
+  "cseeds",
+  "shirt",
+  "vest",
 ];
 const GROUPS = {
   meat: ["Meat", ["meat", "cooked"]],
@@ -1019,7 +1137,10 @@ const GROUPS = {
   wood: ["Wood", ["branch", "log", "board"]],
   stone: ["Stones and flint", ["stone", "flint"]],
   fur: ["Furs", ["fur"]],
-  gear: ["Everything else", ["bags", "treat", "collar", "lantern", "seeds", "pelt"]],
+  gear: [
+    "Everything else",
+    ["bags", "treat", "collar", "lantern", "seeds", "pelt", "cotton", "cloth", "cseeds", "shirt", "vest"],
+  ],
 };
 const groupOf = (k) => Object.keys(GROUPS).find((id) => GROUPS[id][1].includes(k));
 const ALL = { meat: true, food: true, wood: true, stone: true, fur: true, gear: true };
@@ -1054,6 +1175,16 @@ const THINGS = {
   treat: "Dog treats",
   collar: "Sparkly collars",
   pelt: "Fur clothes",
+  cotton: "Cotton",
+  townCotton: "Cotton",
+  cloth: "Cloth",
+  townCloth: "Cloth",
+  cseeds: "Cotton seeds",
+  townCseeds: "Cotton seeds",
+  shirt: "Human clothes",
+  townShirt: "Human clothes",
+  vest: "Little wolf clothes",
+  townVest: "Little wolf clothes",
   bags: "Bags",
   lantern: "Lanterns",
 };
@@ -1255,6 +1386,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     dog: false,
     collar: false,
     pelt: false, // people: wearing fur clothes
+    shirt: false, // or human clothes
+    vest: false, // wolves: wearing little clothes
     treated: false, // had a treat today
     tent: null, // people: which tent they sleep in
     petted: false,
@@ -1317,6 +1450,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
     townCollar: 0,
     pelt: 0,
     townPelt: 0,
+    cotton: 0,
+    townCotton: 0,
+    cloth: 0,
+    townCloth: 0,
+    cseeds: 0,
+    townCseeds: 0,
+    shirt: 0,
+    townShirt: 0,
+    vest: 0,
+    townVest: 0,
+    coming: {}, // what he bought from the city today
+    clothKnown: false, // he learned to weave
+    vestKnown: false, // the pup tried on a shirt
     peltKnown: false, // somebody in the village tried on a fur
     dinnerKnown: false, // howling after sunset means it's time to eat
     rung: false, // he rang the bell tonight, instead of howling
@@ -1981,7 +2127,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const humanBest = () => sum(CFG.humanHalf) - (S.fireKnown ? 0 : CFG.humanHalf.fire),
     villageBest = () => {
       const { howl, carrot, ...always } = CFG.villageComfort;
-      for (const k of ["forest", "guard", "dinner", "bell", "pelt", "heap"]) delete always[k]; // these are extra
+      for (const k of ["forest", "guard", "dinner", "bell", "pelt", "shirt", "heap"]) delete always[k]; // these are extra
       return (
         (S.goalsTold ? humanBest() : 0) +
         S.people.length * (sum(always) + (S.townHowl ? howl : 0) + (S.farming ? carrot : 0))
@@ -2251,7 +2397,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     S.kin.push(p);
     dressWild(p);
     if (p.pelt) S.pelt++; // he doesn't need them anymore
-    p.pelt = false;
+    if (p.shirt) S.shirt++;
+    p.pelt = p.shirt = false;
     if (asleep) kinHome(p);
     note(`${p.name} lives in the forest with ${low(w.name)} now.`);
     if (S.wentWild) return;
@@ -2849,11 +2996,23 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ],
     );
   }
-  function dressUp(p, on) {
-    if (on) unpocket("pelt", 1);
-    else if (!pocketIn("pelt", 1)) return void (fullHands(), closeMenu());
-    p.pelt = on;
-    pop(p.x, p.y - 30, on ? "grr" : "brr", "#ffe27a");
+  // Fur clothes and human clothes go on the same body, so the old ones come off first
+  function dressUp(p, k, on) {
+    const was = p.pelt ? "pelt" : p.shirt ? "shirt" : null;
+    if (on) unpocket(k, 1);
+    if (was && !pocketIn(was, 1)) {
+      if (on) pocketIn(k, 1);
+      return void (fullHands(), closeMenu());
+    }
+    p.pelt = on && k === "pelt";
+    p.shirt = on && k === "shirt";
+    pop(p.x, p.y - 30, !on ? "brr" : k === "pelt" ? "grr" : "ooh", "#ffe27a");
+  }
+  function dressWolfUp(w, on) {
+    if (on) unpocket("vest", 1);
+    else if (!pocketIn("vest", 1)) return void (fullHands(), closeMenu());
+    w.vest = on;
+    pop(w.x, w.y - 22, on ? "♥" : "brr", on ? "#ff9db0" : "#ffe27a");
   }
   // ---------- The village pile ----------
   const HEAPSPOTS = [
@@ -3433,8 +3592,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
         : [];
     if (b.human && b.id !== "man" && !S.kin.includes(b)) {
       if (pocket("pelt") && !b.pelt)
-        bag.push(["pelt", `Put on fur clothes (${pocket("pelt")})`, () => dressUp(b, true)]);
-      if (b.pelt) bag.push(["unpelt", "Take off the fur clothes", () => dressUp(b, false)]);
+        bag.push(["pelt", `Put on fur clothes (${pocket("pelt")})`, () => dressUp(b, "pelt", true)]);
+      if (pocket("shirt") && !b.shirt)
+        bag.push(["shirt", `Put on human clothes (${pocket("shirt")})`, () => dressUp(b, "shirt", true)]);
+      if (b.pelt) bag.push(["unpelt", "Take off the fur clothes", () => dressUp(b, "pelt", false)]);
+      if (b.shirt) bag.push(["unshirt", "Take off the human clothes", () => dressUp(b, "shirt", false)]);
     }
     if (!beside(b)) return [];
     if (S.kin.includes(b))
@@ -3463,6 +3625,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ? [["collar", `Put on a sparkly collar (${pocket("collar")})`, () => collar(b, true)]]
         : []),
       ...(b.collar ? [["bare", "Take off the collar", () => collar(b, false)]] : []),
+      ...(pocket("vest") && !b.vest
+        ? [["vest", `Put on little clothes (${pocket("vest")})`, () => dressWolfUp(b, true)]]
+        : []),
+      ...(b.vest ? [["unvest", "Take off the little clothes", () => dressWolfUp(b, false)]] : []),
       ...(pocket("bags") && !b.bag
         ? [["bag", `Put on a little bag (${pocket("bags")})`, () => packUp(b, true)]]
         : []),
@@ -4770,6 +4936,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ...(S.bedKnown ? ["bed"] : []),
     ...(S.den ? ["bunk"] : []),
     ...(S.peltKnown ? ["pelt"] : []),
+    ...(S.clothKnown ? ["cloth", ...(boy().weave >= CFG.city.level.shirt ? ["shirt"] : [])] : []),
+    ...(S.vestKnown ? ["vest"] : []),
+    ...(S.farming && have("cseeds") ? ["cotton"] : []),
     ...(S.bellKnown ? ["bell"] : []),
     ...(S.mailKnown ? ["mailbox"] : []),
     ...(S.heapKnown ? ["heap"] : []),
@@ -4909,6 +5078,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       do {
         for (const [m, n] of Object.entries(RECIPES[k].needs)) use(m, n);
         for (const [m, n] of Object.entries(gives)) stash(here(), m, n - pocketIn(m, n));
+        if (CFG.city.home[k]) wove(k);
       } while (all && !cannot(k));
       return emit();
     }
@@ -5062,6 +5232,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       note("You built a guard post.");
       if (![...wolves(), ...workers()].some((b) => b.guard >= 1))
         toast("Have somebody follow you, and guard here together for one night.");
+    } else if (site.k === "cotton") {
+      S.patches.push({ x: site.x, y: site.y, plots: Array(CFG.patch).fill(1), eaten: 0, plant: "cotton" });
+      note("You planted cotton. It takes two nights.");
+      farmed(CFG.patch);
     } else if (site.k === "patch") {
       S.patches.push({ x: site.x, y: site.y, plots: Array(CFG.patch).fill(1), eaten: 0 });
       note("You planted your own carrots. They take two nights.");
@@ -5278,6 +5452,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         flint: boy().scav >= CFG.flintLevel,
         carrot: S.farming,
         bags: S.bag,
+        cloth: S.clothKnown,
       };
     while (S.offers.length < m.offers) {
       const kinds = Object.keys(m.sizes).filter((k) => can[k] && !S.offers.some((o) => o.k === k)),
@@ -5324,6 +5499,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   const mailMenu = () => ({
     kind: "mail",
+    copper: S.copper,
+    goods: Object.entries(CFG.exotic).map(([id, price]) => ({
+      id,
+      name: THINGS[id],
+      price,
+      can: S.copper >= price,
+      coming: S.coming[id] || 0,
+      about: S.clothKnown
+        ? S.farming
+          ? "It grows into the white stuff that thread is made of. Plant it in the village or the forest."
+          : "It grows into the white stuff that thread is made of. You don't know how to plant anything yet, but a farmer would."
+        : "There's something white and fluffy stuck to the bag. You have no idea what it's for.",
+    })),
     job: {
       taken: !!S.shift,
       name: "The weaving shop",
@@ -5450,8 +5638,58 @@ export function createGame(canvas, onUi, saveNo = 1) {
     talk(
       "Dusk",
       `${own ? `You finished ${made} ${made === 1 ? "order" : "orders"}.` : `You brought them ${made} ${made === 1 ? "thread" : "threads"}.`} One of the weavers counts ${earned} copper into your hand, and you walk home before it gets dark.${!own && me.weave >= 1 ? "\n\nShe points at an empty loom, and then at you. Next time, that one's yours." : ""}`,
-      [["Go home", save]],
+      [["Go home", () => (me.weave >= 1 && !S.clothKnown ? clothTalk() : save())]],
     );
+  }
+  // Making something at home. The next thing to make comes with the next level.
+  function wove(k) {
+    const was = boy().weave;
+    improve("weave", CFG.city.home[k]);
+    news(was);
+  }
+  function news(was) {
+    const { shirt, vest } = CFG.city.level,
+      now = boy().weave;
+    if (!S.clothKnown) return;
+    if (was < shirt && now >= shirt)
+      note(`Weaving ${shirt}. You can make human clothes now, out of ${RECIPES.shirt.needs.cloth} cloth.`);
+    if (was < vest && now >= vest && !S.vestKnown)
+      note(`Weaving ${vest}. You could make clothes for anybody now.`);
+  }
+  function clothTalk() {
+    S.clothKnown = true;
+    talk(
+      "You learned to weave",
+      `Your hands keep doing it the whole way home. Over, under, over, under.\n\nYou can weave at home now, too. ${RECIPES.cloth.needs.cotton} cotton makes one cloth, and you get better with every one. At ${CFG.city.level.shirt} you can make human clothes.\n\nCotton comes from a plant, and the city sells the seeds. They're in the mailbox.`,
+      [["Over, under", save]],
+    );
+  }
+  // He's carrying a shirt, and the pup finds it
+  function vestTalk() {
+    S.vestKnown = true;
+    talk(
+      "The pup",
+      "He smells the shirt. He puts his nose in it. Then he puts the rest of himself in it.\n\nHis head comes out of a sleeve. He looks very serious.",
+      [
+        [
+          "Don't laugh",
+          () =>
+            talk(
+              "You learned to make little wolf clothes",
+              `It's a shirt with four sleeves. They take ${RECIPES.vest.needs.cloth} cloth.\n\nClick on a wolf next to you to put them on. It's +${CFG.wolfComfort.vest} comfort every night, and it makes a wolf ${CFG.wolfComfort.vest} tamer. A wolf can wear a collar too, so be careful, or you'll end up with a dog.`,
+              [["Laugh a little", save]],
+            ),
+        ],
+      ],
+    );
+  }
+  function forestIdeas() {
+    if (S.vestKnown || boy().weave < CFG.city.level.vest || !pocket("shirt") || S.stage !== "play")
+      return false;
+    if (down || hutIn || shop || deaf() || !inForest(boy()) || sky() === "dark") return false;
+    const pup = by("pup");
+    if (!pup || pup.dog || pup.flee || dist(pup, boy()) > 70) return false;
+    return (vestTalk(), true);
   }
   function newOrder() {
     const kinds = Object.keys(GOODS),
@@ -5469,7 +5707,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     shop.orders.push({ id: Math.random(), k, steps, other, left: of, of });
   }
   // Learning in the city: the number goes up over his head there
-  const learnWeave = (g) => improve("weave", g);
+  const learnWeave = (g) => {
+    const was = boy().weave;
+    improve("weave", g);
+    news(was);
+  };
   function workShift(vx, vy, dt) {
     const me = boy(),
       c = CFG.city;
@@ -5588,6 +5830,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
         shop.hand = null;
       },
     };
+  }
+  // Something from far away
+  function mailBuy(id) {
+    const price = CFG.exotic[id];
+    if (menu !== "mail" || !price || S.copper < price) return;
+    S.copper -= price;
+    S.coming[id] = (S.coming[id] || 0) + 1;
+    emit();
   }
   // The job in the mailbox
   function takeJob() {
@@ -6539,6 +6789,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     treat: "dog treat",
     collar: "sparkly collar",
     pelt: "fur outfit",
+    cotton: "cotton",
+    cloth: "cloth",
+    cseeds: "bag of cotton seeds",
+    shirt: "human outfit",
+    vest: "little wolf outfit",
     branch: "branch",
     stone: "stone",
     flint: "flint",
@@ -6558,6 +6813,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     treat: "dog treats",
     collar: "sparkly collars",
     pelt: "fur outfits",
+    cseeds: "bags of cotton seeds",
+    shirt: "human outfits",
+    vest: "little wolf outfits",
     lantern: "lanterns",
     branch: "branches",
     stone: "stones",
@@ -6931,6 +7189,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       q.plots.map((_, i) => ({ ...inPatch(q, i), list: q.plots, i, at: q, id: `${n}-${i}` })),
     ),
   ];
+  // Carrots, unless it's a patch of something else
+  const cropOf = (c) => c.at.plant || "carrot",
+    carrots = () => S.patches.filter((q) => !q.plant);
   const sameCrop = (a, b) => a && b && a.list === b.list && a.i === b.i;
   // The carrots he can reach: the closest ones first, and as many at once as a patch has
   const byHand = () =>
@@ -6939,6 +7200,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         (c) => (c.list[c.i] === 3 || !c.list[c.i]) && dist(c, boy()) < 34 && (c.at !== S.farm || S.farming),
       )
       .sort((a, b) => dist(a, boy()) - dist(b, boy()))
+      .filter((c, _, all) => cropOf(c) === cropOf(all[0])) // one kind at a time
       .slice(0, CFG.patch);
   // Pick whatever's ripe, and plant whatever got eaten
   function tend(list0) {
@@ -6946,14 +7208,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
       again = 0;
     for (const c of list0) {
       if (!c.list[c.i]) again++;
-      else if (c.list[c.i] < 3 || !pocketIn("carrot", 1)) continue;
+      else if (c.list[c.i] < 3 || !pocketIn(cropOf(c), 1)) continue;
       else got++;
       c.list[c.i] = 1;
     }
     if (!got && !again) return fullHands();
     const [c] = list0;
     spend(CFG.cost.pick);
-    pop(c.x, c.y - 14, got ? `+${list({ carrot: got })}` : "planted", "#ffb36b");
+    pop(c.x, c.y - 14, got ? `+${list({ [cropOf(c)]: got })}` : "planted", "#ffb36b");
     farmed(got + again);
     if (list0.some((o) => o.list[o.i] === 3)) fullHands();
   }
@@ -6969,11 +7231,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     fields = (b) => crops().filter((c) => (c.at === S.farm ? "village" : sideOf(c.at)) === farmSide(b));
   // The next one for somebody with the Farm job. People look after the village's side, and wolves the forest's.
   function nextCrop(b) {
-    const ripe = hasPicked(b) < canPick(b) && room(farmSide(b), "carrot") > 0,
+    const ripe = (c) => hasPicked(b) < canPick(b) && room(farmSide(b), cropOf(c)) > 0,
       taken = [...wolves(), ...workers()].filter((o) => o !== b && o.job === "farm").map((o) => o.crop);
     return (
       fields(b)
-        .filter((c) => (!c.list[c.i] || (ripe && c.list[c.i] === 3)) && !taken.includes(c.id))
+        .filter((c) => (!c.list[c.i] || (c.list[c.i] === 3 && ripe(c))) && !taken.includes(c.id))
         .sort((p, q) => (q.id === b.crop) - (p.id === b.crop) || dist(p, b) - dist(q, b))[0] || null
     );
   }
@@ -6985,10 +7247,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     b.crop = null;
     if (c.list[c.i] === 3) {
       b.reaped = [S.day, hasPicked(b) + 1];
-      gain(key(farmSide(b), "carrot"), 1);
-      const mine = (S.brought[b.id] ||= {});
-      mine.carrot = (mine.carrot || 0) + 1;
-      pop(c.x, c.y - 10, "+1 carrot", "#ffb36b");
+      const k = cropOf(c),
+        mine = (S.brought[b.id] ||= {});
+      gain(key(farmSide(b), k), 1);
+      mine[k] = (mine[k] || 0) + 1;
+      pop(c.x, c.y - 10, `+1 ${ONE[k]}`, "#ffb36b");
     }
     c.list[c.i] = 1;
     practice(b, "farm", CFG.works.farm);
@@ -6996,20 +7259,20 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // What they're up to, or why they stopped
   function farmNote(b) {
     const all = fields(b);
-    if (!all.length) return "No carrots over here to look after";
-    if (b.crop) return `Farming. ${hasPicked(b)} of ${canPick(b)} carrots today`;
+    if (!all.length) return "Nothing growing over here";
+    if (b.crop) return `Farming. Picked ${hasPicked(b)} of ${canPick(b)} today`;
     if (hasPicked(b) >= canPick(b))
-      return `Done for today. Level ${fmt(lv(b, "farm"))} picks ${canPick(b)} carrots`;
-    if (all.some((c) => c.list[c.i] === 3) && !room(farmSide(b), "carrot"))
-      return "There's no room for carrots in storage";
-    return `Waiting for the carrots to grow. Picked ${hasPicked(b)} today`;
+      return `Done for today. Level ${fmt(lv(b, "farm"))} picks ${canPick(b)} a day`;
+    if (all.some((c) => c.list[c.i] === 3 && !room(farmSide(b), cropOf(c))))
+      return "There's no room for it in storage";
+    return `Waiting for things to grow. Picked ${hasPicked(b)} today`;
   }
 
   // ---------- Guarding them ----------
   const covers = (q, o) => dist(q, o) < CFG.guard.reach;
   // What a post is close to
   const watches = (q) => {
-    const his = S.patches.filter((o) => covers(q, o)).length;
+    const his = carrots().filter((o) => covers(q, o)).length;
     return [
       ...(S.farm && covers(q, FIELD) ? ["the farmer's carrots"] : []),
       ...(his ? [his > 1 ? `${his} of your patches` : "your carrots"] : []),
@@ -7146,8 +7409,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (raidDay !== S.day && S.t > CFG.nightfall + 1) {
       raidDay = F.came = S.day;
       const n =
-          CFG.deer + Math.floor(S.patches.length / CFG.deerMore) - (F.down?.[0] === S.day ? F.down[1] : 0),
-        fields = [F, ...S.patches];
+          CFG.deer + Math.floor(carrots().length / CFG.deerMore) - (F.down?.[0] === S.day ? F.down[1] : 0),
+        fields = [F, ...carrots()];
       const spots = [
         [500, 100],
         [470, 440],
@@ -7898,7 +8161,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ripe = near.filter((c) => c.list[c.i] === 3).length;
     if (near.length)
       return hold(
-        ripe ? `Pick ${list({ carrot: ripe })}` : "Plant them again",
+        ripe ? `Pick ${list({ [cropOf(near[0])]: ripe })}` : "Plant them again",
         near[0],
         () => {
           const now = byHand();
@@ -8421,6 +8684,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         pet: yes(w.petted, c.pet),
         treat: yes(w.treated, c.treat),
         collar: yes(w.collar, c.collar),
+        vest: yes(w.vest, c.vest),
         bed: yes(S.beds[i] && !out[i], c.bed),
         den: yes(S.den && !out[i] && !wildHome(w), c.den),
         job: yes(w.paid === S.day || w.hen === S.day, c.job),
@@ -8475,6 +8739,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         dinner: yes(p.dined, vc.dinner),
         bell: yes(S.rung, vc.bell),
         pelt: yes(p.pelt, vc.pelt),
+        shirt: yes(p.shirt, vc.shirt),
         heap: yes(heaped[p.id], vc.heap),
         ...(heaped[p.id] ? {} : roomFor(bedroom(p))),
       };
@@ -8511,6 +8776,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
       S.news.push(`The city paid you ${S.owed} copper.`);
     }
     S.owed = S.fedCity = 0;
+    for (const [k, n] of Object.entries(S.coming)) {
+      stash("village", k, n, true);
+      S.news.push(
+        `${list({ [k]: n })} came in the mail. You'll find ${n > 1 ? "them" : "it"} in the village's storage.`,
+      );
+    }
+    S.coming = {};
     // How the carrots did
     const F = S.farm,
       kept = F && F.eaten <= CFG.guard.safe && F.came === S.day && pack.some((w) => w.hen === S.day);
@@ -8827,6 +9099,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     pet: "petted",
     treat: "treat",
     collar: "collar",
+    vest: "little clothes",
     bed: "its own bed",
     job: "village job",
     dinner: "dinner",
@@ -8856,6 +9129,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     dinner: "dinner",
     bell: "bell",
     pelt: "fur clothes",
+    shirt: "human clothes",
     heap: "village pile",
     wildroom: "forest things at home",
     tameroom: "village things at home",
@@ -8913,7 +9187,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (talking || menu || fading || placing) return;
     if (S.denAsk) return clawTalk();
     if (S.floorAsk) return outsideTalk();
-    if (villageIdeas()) return;
+    if (villageIdeas() || forestIdeas()) return;
     if (comfortStory()) return;
     const me = boy();
     // Once everyone's at the pile, tell them the news. Nobody waits forever for one slow wolf.
@@ -9599,7 +9873,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (calmer && favorite(calmer))
       side(
         `${calmer.name} is turning into a dog`,
-        `It's ${Math.round(calmer.wild)} wild. At 0, it moves in with its favorite person, ${low1(favorite(calmer))}, and it won't work on its own anymore. ${calmer.collar ? "Take off its collar" : "No more treats"} if you want it to stay a wolf.`,
+        `It's ${Math.round(calmer.wild)} wild. At 0, it moves in with its favorite person, ${low1(favorite(calmer))}, and it won't work on its own anymore. ${calmer.collar && calmer.vest ? "Take off its collar and its clothes" : calmer.vest ? "Take off its clothes" : calmer.collar ? "Take off its collar" : "No more treats"} if you want it to stay a wolf.`,
       );
     if (waits && favorite(waits) && !housed(favorite(waits)))
       side(
@@ -9629,7 +9903,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         crowdW ? "The forest is full" : "A sign in the forest",
         `There's one here too, on the far left side of the map. It has ${S.signMeat} of ${landPrice("w")} raw meat.`,
       );
-    if (S.farming && !S.patches.length && S.site?.k !== "patch")
+    if (S.farming && !carrots().length && S.site?.k !== "patch")
       side(
         "Grow your own carrots",
         have("seeds")
@@ -9645,6 +9919,53 @@ export function createGame(canvas, onUi, saveNo = 1) {
       );
     else if (S.mailSeen && !S.shifts && !S.shift)
       side("Get a job in the city", "There's one in the mailbox. They only take you if you show up early.");
+    // From a seed to somebody's back
+    if (S.clothKnown) {
+      const grows = S.patches.some((q) => q.plant === "cotton"),
+        cotton = have("cotton"),
+        cloth = have("cloth");
+      if (!grows && !have("cseeds") && !S.coming.cseeds && S.site?.k !== "cotton")
+        side("Grow some cotton", `The mailbox sells cotton seeds for ${CFG.exotic.cseeds} copper.`);
+      else if (!grows && have("cseeds") && S.site?.k !== "cotton")
+        side(
+          "Plant the cotton",
+          S.farming
+            ? "Press C, and find a spot in the village or the forest."
+            : "You need a farmer to show you how to plant things first.",
+        );
+      const { level } = CFG.city,
+        skill = boy().weave,
+        dressed = S.people.some((p) => p.shirt);
+      if (skill < level.shirt && (cotton || cloth))
+        side(
+          "Weave at home",
+          `Press C to make cloth, and you'll get better at it. You're at ${fmt(skill)} weaving, and at ${level.shirt} you can make human clothes. The shop works too. You have ${cotton} cotton.`,
+        );
+      else if (skill >= level.shirt && !dressed && !have("shirt"))
+        side(
+          "Make human clothes",
+          `Turn cotton into cloth, and cloth into clothes. You have ${cotton} cotton, and cloth ${Math.min(cloth, RECIPES.shirt.needs.cloth)} of ${RECIPES.shirt.needs.cloth}.`,
+        );
+      else if (skill >= level.shirt && !dressed && !S.vestKnown)
+        side(
+          "Dress somebody for the city",
+          "Click on somebody in the village who's next to you, and put human clothes on them.",
+        );
+      if (!S.vestKnown && skill >= level.vest)
+        side(
+          "Show the wolves a shirt",
+          have("shirt")
+            ? "Carry human clothes home to the pup, and see what he thinks."
+            : "Make human clothes, and carry them home to the pup.",
+        );
+      if (S.vestKnown && !wolves().some((w) => w.vest))
+        side(
+          "Dress a wolf up",
+          pocket("vest")
+            ? "Click on a wolf who's next to you, and put the little clothes on it."
+            : `Press C to make little wolf clothes. You have ${needs("vest")}.`,
+        );
+    }
     if (S.mails.length && !S.mailSeen) side("Check the mailbox", "See what the city wants to buy.");
     const carver = [...wolves(), ...workers()].sort((a, b) => b.wood - a.wood)[0];
     if (S.axe && S.benches.length && carver && carver.wood < 1)
@@ -9660,7 +9981,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "Teach somebody to farm",
         `Have them follow you while you pick or plant carrots, in the farmer's field or your own patch. People farm in the village, and wolves in the forest.${farmhand.farm ? ` ${farmhand.name} is at ${fmt(farmhand.farm)} of 1.` : ""}`,
       );
-    const hungry = S.guardKnown && S.patches.filter((q) => !S.posts.some((o) => covers(o, q))).length;
+    const hungry = S.guardKnown && carrots().filter((q) => !S.posts.some((o) => covers(o, q))).length;
     if (hungry)
       side(
         "Protect your carrots",
@@ -9680,6 +10001,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ...NAMES,
       ...(S.axe ? WOOD : {}),
       ...(S.farming ? { seeds: "Carrot seeds" } : {}),
+      ...(S.clothKnown ? { cotton: "Cotton", cloth: "Cloth" } : {}),
     }).map(([id, name]) => ({ id, name, n: have(id) })),
     site: S.site && RECIPES[S.site.k].name,
     recipes: known().map((id) => ({
@@ -9987,8 +10309,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
                 ]
               : []),
             ["Home", hutOf(b) ? "A hut you built" : b.tent !== null ? "A tent" : "A house"],
-            ...(S.peltKnown && b.id !== "man"
-              ? [["Wearing", b.pelt ? "Fur clothes" : "Village clothes"]]
+            ...((S.peltKnown || S.clothKnown) && b.id !== "man"
+              ? [["Wearing", b.pelt ? "Fur clothes" : b.shirt ? "Human clothes" : "What they always wear"]]
               : []),
           ]
         : [
@@ -10029,6 +10351,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                 ...(forestLit() ? { fire: "Fire" } : {}),
                 ...(b.last.treat ? { treat: "Had a treat" } : {}),
                 ...(b.last.collar ? { collar: "Wore a sparkly collar" } : {}),
+                ...(b.last.vest ? { vest: "Wore little clothes" } : {}),
                 ...(b.last.bed ? { bed: "Slept in its own bed" } : {}),
                 ...(b.last.job ? { job: "Did a village job" } : {}),
                 ...(S.dinnerKnown ? { dinner: "Had dinner" } : {}),
@@ -10054,6 +10377,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   ...(S.dinnerKnown ? { dinner: "Had dinner" } : {}),
                   ...(b.last.bell ? { bell: "Heard the bell" } : {}),
                   ...(b.last.pelt ? { pelt: "Wore fur clothes" } : {}),
+                  ...(b.last.shirt ? { shirt: "Wore human clothes" } : {}),
                   ...(b.last.heap ? { heap: "Slept in the village pile" } : {}),
                   ...(b.last.wildroom ? { wildroom: "Forest things at home" } : {}),
                   ...(b.last.tameroom ? { tameroom: "Village things at home" } : {}),
@@ -10106,12 +10430,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
         farm: `Whoever follows you while you pick or plant learns it. Somebody with the Farm job picks ${CFG.farmEach} carrots a day for every level.`,
         weave:
           me.weave < 1
-            ? "At 1, you get your own loom at the weaving shop."
+            ? "At 1, you get your own loom at the weaving shop, and you can make cloth at home."
             : me.weave < 2
-              ? "You can weave towels. At 2, you get orders for striped blankets."
+              ? "You can make cloth at home, and you learn from it. At 2, you can make human clothes, and the shop gives you orders for striped blankets."
               : me.weave < 3
-                ? "You can weave towels and striped blankets. At 3, you get orders for shirts."
-                : "You can weave towels, striped blankets and shirts.",
+                ? "You can make human clothes. At 3, you can make clothes for anybody, and the shop gives you orders for shirts."
+                : "You can make anything they've taught you so far, at home or at the shop.",
         wood: `One log makes ${boards(me)} boards. You chop, saw and build faster with every level, and whoever follows you learns it.`,
         haul: "Whoever follows you can learn it. Haulers walk faster with every level.",
         teach:
@@ -10267,11 +10591,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       },
       side("forest", "Forest", [
         "What changes the wolves",
-        `Every night. Wilder: howling ${c.howl}, and the pack catching something ${c.hunt}. Tamer: ${S.bellKnown ? `the bell ${c.bell}, ` : ""}a fire ${c.fire}, a village job ${c.job}, a treat ${c.treat}, a collar ${c.collar}, its own bed ${c.bed}, and being petted ${c.pet}. Eating and sleeping with the pack are just home. At ${CFG.feral} or less, a wolf gets along with people. At 0, it turns into a dog.`,
+        `Every night. Wilder: howling ${c.howl}, and the pack catching something ${c.hunt}. Tamer: ${S.bellKnown ? `the bell ${c.bell}, ` : ""}a fire ${c.fire}, a village job ${c.job}, a treat ${c.treat}, a collar ${c.collar}, ${S.vestKnown ? `little clothes ${c.vest}, ` : ""}its own bed ${c.bed}, and being petted ${c.pet}. Eating and sleeping with the pack are just home. At ${CFG.feral} or less, a wolf gets along with people. At 0, it turns into a dog.`,
       ]),
       side("village", "Village", [
         "What changes the people",
-        `Every night. Wilder: a day in the forest ${v.forest}, howling back ${v.howl}, ${S.peltKnown ? `fur clothes ${v.pelt}, ` : ""}${S.heapKnown ? `the village pile ${v.heap}, ` : ""}and a wolf guarding the carrots ${v.guard}. Tamer: ${S.bellKnown ? `the bell ${v.bell}, ` : ""}${CFG.storeNight} meat in the storehouse ${v.store}, and a carrot with dinner ${v.carrot}. Forest or village things in somebody's hut count too. Eating and having a home don't change anybody. At ${CFG.deaf} or more, a person gets along with wolves. At 100, they want to live in the forest.`,
+        `Every night. Wilder: a day in the forest ${v.forest}, howling back ${v.howl}, ${S.peltKnown ? `fur clothes ${v.pelt}, ` : ""}${S.heapKnown ? `the village pile ${v.heap}, ` : ""}and a wolf guarding the carrots ${v.guard}. Tamer: ${S.bellKnown ? `the bell ${v.bell}, ` : ""}${S.clothKnown ? `human clothes ${v.shirt}, ` : ""}${CFG.storeNight} meat in the storehouse ${v.store}, and a carrot with dinner ${v.carrot}. Forest or village things in somebody's hut count too. Eating and having a home don't change anybody. At ${CFG.deaf} or more, a person gets along with wolves. At 100, they want to live in the forest.`,
       ]),
     ];
   }
@@ -10508,6 +10832,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     treat: TREAT,
     collar: COLLAR,
     pelt: PELT,
+    cotton: COTTON,
+    cloth: CLOTH,
+    cseeds: COTTONSEEDS,
+    shirt: SHIRT,
+    vest: VEST,
     lantern: LAMP,
     carrot: CARROT,
     seeds: SEEDS,
@@ -10620,6 +10949,23 @@ export function createGame(canvas, onUi, saveNo = 1) {
     g.fillStyle = "#f28c3a";
     g.fillRect(x - 1, y - 4, 3, 3);
   }
+  function drawCotton(q, n) {
+    const x = Math.round(q.x - cam.x),
+      y = Math.round(q.y - cam.y);
+    g.fillStyle = "#6f4a2b";
+    g.fillRect(x - 4, y - 4, 9, 5);
+    if (!n) return;
+    g.fillStyle = "#4f8f4a";
+    g.fillRect(x, y - 3 - n * 2, 1, n * 2);
+    if (n > 1) g.fillRect(x - 2, y - 5, 5, 2);
+    if (n < 3) return;
+    g.fillStyle = "#d8d6cb";
+    g.fillRect(x - 3, y - 11, 7, 5);
+    g.fillStyle = "#ffffff";
+    g.fillRect(x - 3, y - 12, 3, 4);
+    g.fillRect(x + 1, y - 12, 3, 4);
+    g.fillRect(x - 1, y - 10, 3, 3);
+  }
   // His own, on a smaller bit of dirt
   function drawPatch(q, list = q.plots) {
     const x = Math.round(q.x - cam.x),
@@ -10628,7 +10974,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     g.fillRect(x - 20, y - 9, 41, 25);
     g.fillStyle = "#8a6239";
     g.fillRect(x - 19, y - 8, 39, 23);
-    list.forEach((n, i) => drawCarrot(inPatch(q, i), n));
+    list.forEach((n, i) => (q.plant === "cotton" ? drawCotton : drawCarrot)(inPatch(q, i), n));
   }
   // How far a guard post reaches
   function drawReach(q, col = "#ffe27a") {
@@ -10755,9 +11101,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       g.globalAlpha = 1;
       return drawBar(wx, wy, 26, done);
     }
-    if (kind === "patch") {
+    if (kind === "patch" || kind === "cotton") {
       drawPatch(
-        { x: wx, y: wy },
+        { x: wx, y: wy, plant: kind },
         Array.from({ length: CFG.patch }, (_, i) => (done * CFG.patch > i ? 1 : 0)),
       );
       return drawBar(wx, wy, 18, done);
@@ -10836,7 +11182,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
         tree: TREE,
         table: TABLE,
       }[placing.k],
-      wide = { stock: 27, hut: 30, stall: 27, lamp: 9, bed: 17, patch: 24, post: 11 }[placing.k] || 15;
+      wide =
+        { stock: 27, hut: 30, stall: 27, lamp: 9, bed: 17, patch: 24, cotton: 24, post: 11 }[placing.k] || 15;
     g.ellipse(x, y + (placing.k === "patch" ? 4 : wide > 20 ? -6 : 0), wide, wide * 0.65, 0, 0, 6.3);
     g.fill();
     g.globalAlpha = 0.75;
@@ -10844,6 +11191,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     else if (placing.k === "stock") drawStore(placing.x, placing.y, 0.99);
     else if (placing.k === "heap") drawHeap(placing.x, placing.y);
     else if (placing.k === "patch") drawPatch(placing, Array(CFG.patch).fill(1));
+    else if (placing.k === "cotton") drawPatch({ ...placing, plant: "cotton" }, Array(CFG.patch).fill(1));
     else drawFire(placing.x, placing.y, 0, false);
     g.globalAlpha = 1;
   }
@@ -10904,6 +11252,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const x = (b.x - cam.x) | 0,
       y = (b.y - cam.y - a.a.height - 4) | 0;
     drawCarry(b, b.f * (a.a.width / 2), -a.a.height * 0.5);
+    if (b.vest) drawVest(b, a.a, up);
     if (b.collar || b.dog) drawCollar(b, a.a);
     if (b.bag) {
       const bx = Math.round(b.x - cam.x - b.f * 2),
@@ -10939,6 +11288,39 @@ export function createGame(canvas, onUi, saveNo = 1) {
     g.fillRect(x - 5, y, 10, 2);
     g.fillStyle = "#7c5229";
     for (let i = -5; i < 5; i += 3) g.fillRect(x + i, y + h - 2, 2, 2);
+  }
+  function drawShirt(p, im) {
+    const x = Math.round(p.x - cam.x),
+      y = Math.round(p.y - cam.y) - im.height + 2 + Math.round(im.height * 0.46),
+      h = Math.round(im.height * 0.3);
+    g.fillStyle = "#22302d";
+    g.fillRect(x - 6, y, 12, h + 1);
+    g.fillStyle = "#f1ead9";
+    g.fillRect(x - 5, y, 10, h);
+    g.fillStyle = "#d5ccb6";
+    g.fillRect(x - 5, y + h - 1, 10, 1);
+    g.fillStyle = "#4a86d8";
+    g.fillRect(x - 1, y + 2, 1, 1);
+    g.fillRect(x - 1, y + 5, 1, 1);
+  }
+  // Around the middle of a wolf, with two little sleeves
+  function drawVest(b, im, up) {
+    const w = Math.round(im.width * 0.4),
+      h = Math.round(im.height * 0.42),
+      x = Math.round(b.x - cam.x - w / 2 - b.f),
+      y = Math.round(b.y - cam.y - up - im.height * (b.lie ? 0.48 : 0.72));
+    g.fillStyle = "#22302d";
+    g.fillRect(x - 1, y - 1, w + 2, h + 2);
+    g.fillStyle = "#f1ead9";
+    g.fillRect(x, y, w, h);
+    g.fillStyle = "#d8455f";
+    for (let i = 2; i < w; i += 4) g.fillRect(x + i, y, 1, h);
+    if (b.lie) return;
+    const leg = b.f > 0 ? x + w - 3 : x;
+    g.fillStyle = "#22302d";
+    g.fillRect(leg - 1, y + h, 5, 4);
+    g.fillStyle = "#f1ead9";
+    g.fillRect(leg, y + h, 3, 3);
   }
   // Curled up, whether that's in the pile or in bed
   function drawAsleep(p) {
@@ -11180,6 +11562,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   o = at(R.home);
                 spr(im, o.x, o.y, hutIn.x < R.home.x ? -1 : 1);
                 if (p.pelt) drawPelt({ ...p, ...o }, im);
+                if (p.shirt) drawShirt({ ...p, ...o }, im);
               },
             ],
       );
@@ -11529,6 +11912,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
             }
             spr(im, p.x, p.y, p.f);
             if (p.pelt) drawPelt(p, im);
+            if (p.shirt) drawShirt(p, im);
             if (p.id === "trader" && S.stall && !p.mv && sky() === "light" && S.awake !== S.day)
               drawSnore(p.x, p.y);
             drawCarry(p, p.f * 7, -9);
@@ -12203,6 +12587,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     seeTrees();
     clearSigns();
     for (const q of S.planted) bushes.push({ ...q, r: 6 });
+    // Before there was anything to do with it at home
+    if (boy().weave >= 1) S.clothKnown = true;
     // Before woodworking was a skill
     if (S.axe) boy().wood = Math.max(1, boy().wood);
     // Before farming was a skill. The farmer already knows how.
@@ -12492,6 +12878,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     buy,
     send,
     takeJob,
+    mailBuy,
     takeApart,
     place: () => place(true),
     cancel: () => place(false),

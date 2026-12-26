@@ -1282,7 +1282,7 @@ function Letter({ thing, text, children, onSend }) {
 }
 
 // Contracts from the city
-function Mail({ menu, onSend, onJob, onClose }) {
+function Mail({ menu, onSend, onJob, onBuy, onClose }) {
   const { open, job } = menu;
   return (
     <div className="cu-menu cu-craft cu-shop" role="dialog" aria-label="The mailbox">
@@ -1309,6 +1309,23 @@ function Mail({ menu, onSend, onJob, onClose }) {
       <Letter thing={open} text={`${menu.price} copper each`} onSend={onSend}>
         {open.name}, as much as you want{open.sent > 0 && `. ${open.sent} sent today`}
       </Letter>
+      <h3>From far away</h3>
+      {menu.goods.map((x) => (
+        <div className="cu-recipe" key={x.id}>
+          <div>
+            <h3>
+              <img src={ICONS[x.id]} alt="" /> {x.name}
+              {x.coming > 0 && ` (${x.coming} coming tomorrow)`}
+            </h3>
+            <p>
+              {x.about} You have {menu.copper} copper.
+            </p>
+          </div>
+          <button disabled={!x.can} onClick={() => onBuy(x.id)}>
+            Buy for {x.price}
+          </button>
+        </div>
+      ))}
       <h3>A job in the city</h3>
       <div className="cu-recipe">
         <div>
@@ -1567,6 +1584,7 @@ export default function ChasingUtopia() {
             menu={ui.menu}
             onSend={(id, n) => game.current?.send(id, n)}
             onJob={() => game.current?.takeJob()}
+            onBuy={(id) => game.current?.mailBuy(id)}
             onClose={() => game.current?.closeMenu()}
           />
         )}
