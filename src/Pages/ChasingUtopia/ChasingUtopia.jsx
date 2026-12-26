@@ -180,7 +180,7 @@ function Side({ id, title, hotkey, open, sign = open ? "−" : "+", onToggle, on
 }
 
 // The next step of the story, and a small list of everything else. Click one of those to read it.
-function Quests({ main, also }) {
+function Quests({ main, also, bars = [] }) {
   const [open, setOpen] = useState(null);
   return (
     <>
@@ -190,6 +190,12 @@ function Quests({ main, also }) {
           {main[1]}
         </div>
       )}
+      {/* How wild each side is, once he knows about it */}
+      {bars.map((g) => (
+        <div key={g.id} className="cu-goal" style={{ width: "100%", boxSizing: "border-box" }}>
+          <WildBar {...g} />
+        </div>
+      ))}
       {also.length > 0 && (
         <ul className="cu-also">
           {also.map(([title, text]) => (
@@ -232,6 +238,14 @@ function Middle({ all }) {
   );
 }
 
+const WildBar = ({ name, all, n }) => (
+  <div className="cu-row">
+    <strong style={{ fontSize: 17, color: "var(--cu-leaf)" }}>{name}</strong>
+    <Middle all={all} />
+    <strong style={{ minWidth: 26, textAlign: "right" }}>{n}</strong>
+  </div>
+);
+
 // The three goals: you, the forest and the village. Each has a bar and one next step, and the rest is folded up.
 function Goals({ three, first }) {
   const [open, setOpen] = useState({}); // what he clicked on: true to show it, false to hide it
@@ -253,11 +267,7 @@ function Goals({ three, first }) {
     return (
       <div key={id} style={{ width: "100%" }}>
         <div className="cu-goal">
-          <div className="cu-row">
-            <strong style={{ fontSize: 17, color: "var(--cu-leaf)" }}>{name}</strong>
-            <Middle all={marks} />
-            <strong style={{ minWidth: 26, textAlign: "right" }}>{n}</strong>
-          </div>
+          <WildBar name={name} all={marks} n={n} />
           {note && <span style={{ display: "block", fontSize: 14, color: "var(--cu-soft)" }}>{note}</span>}
           {state && !small && <span style={{ fontSize: 14, color: "#ffc9ad" }}>{state}</span>}
         </div>
@@ -337,10 +347,11 @@ function Today({ today, page }) {
   );
   return (
     <>
-      {list(
-        page === "human" ? "You: makes you tamer" : "You: makes you wilder",
-        today.mine.filter((x) => !!x.human === (page === "human")),
-      )}
+      {today.mine.length > 0 &&
+        list(
+          page === "human" ? "You: makes you tamer" : "You: makes you wilder",
+          today.mine.filter((x) => !!x.human === (page === "human")),
+        )}
       {page === "wolf" && today.pack.length > 0 && list("The pack", today.pack)}
       {page === "human" && today.town.length > 0 && list("The village", today.town)}
     </>
@@ -833,7 +844,8 @@ function Panel({ menu, onTab, onJob, onClose }) {
           {menu.forest && (
             <p className="cu-note">
               The forest was at <b>{menu.forest.have}</b> of {menu.forest.best} last night. That's every wolf
-              added up, plus your wolf half ({menu.forest.mine}). <Good side={menu.forest} />
+              added up{menu.forest.mine ? `, plus your wolf half (${menu.forest.mine})` : ""}.{" "}
+              <Good side={menu.forest} />
             </p>
           )}
           {menu.forest && <Supplies title="The forest has" things={menu.forest.things} />}
@@ -846,7 +858,8 @@ function Panel({ menu, onTab, onJob, onClose }) {
           {menu.stock?.comfort && (
             <p className="cu-note">
               The village was at <b>{menu.stock.comfort.have}</b> of {menu.stock.comfort.best} last night.
-              That's every person added up, plus your human half ({menu.stock.comfort.mine}).{" "}
+              That's every person added up
+              {menu.stock.comfort.mine ? `, plus your human half (${menu.stock.comfort.mine})` : ""}.{" "}
               <Good side={menu.stock.comfort} />
             </p>
           )}
@@ -1376,10 +1389,10 @@ export default function ChasingUtopia() {
         {ui?.today && (!ui.menu || ui.pocket?.open) && (
           <Side
             id="today"
-            title={ui.view.today ? `Today: ${ui.view.today} half` : "Today"}
+            title={ui.view.today && !ui.view.one ? `Today: ${ui.view.today} half` : "Today"}
             hotkey="T"
             open={!!ui.view.today}
-            sign={{ wolf: "›", human: "−" }[ui.view.today] || "+"}
+            sign={ui.view.one ? undefined : { wolf: "›", human: "−" }[ui.view.today] || "+"}
             onToggle={press("toggle", "today")}
             {...behind}
           >
