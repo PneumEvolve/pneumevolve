@@ -324,8 +324,20 @@ export const CFG = {
   roam: 360, // how far a wolf goes from home to follow tracks
 
   // Comfort is counted every morning, one wolf at a time. The forest's comfort is everyone's added up.
-  wolfComfort: { meal: 3, pile: 3, howl: 2, hunt: 2, fire: 3, pet: 1, treat: 3, collar: 2, bed: 1, den: 4 },
-  // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats, collars, beds and the den are extra.
+  wolfComfort: {
+    meal: 3,
+    pile: 3,
+    howl: 2,
+    hunt: 2,
+    fire: 3,
+    pet: 1,
+    treat: 3,
+    collar: 2,
+    bed: 1,
+    den: 4,
+    mid: 2,
+  },
+  // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats, collars, beds, the den and being in the middle are extra.
   goodNight: 0.8, // how much of that makes a good night
   goodRow: 3, // good nights in a row that bring somebody new
   maxPack: 7, // including the boy. Every new piece of forest makes room for 2 more
@@ -403,17 +415,28 @@ export const CFG = {
   // How wild everyone is, from 0 (tame) to 100 (wild). Wolves and the boy start at 100, people near 0.
   wild: {
     // A hut in the forest is right in the middle, so it doesn't change him. A chat counts once a day for each person
-    boy: { den: 8, pile: 5, hut: 0, town: -10, howl: 3, hunt: 2, phrase: -2, chat: -1 },
-    wolf: { hunt: 2, howl: 1, treat: -8, collar: -6, guard: -3 },
-    person: { forest: 2, village: -1, howl: 2 },
+    boy: { den: 5, pile: 3, hut: 0, town: -5, howl: 2, hunt: 1, phrase: -2, chat: -1 },
+    most: 8, // the farthest he can move in one day, either way. From the middle, that's 3 days to an edge
+    treat: -8, // for a wolf, right away
+    lesson: 4, // how much somebody changes the moment they learn something from the other side
+    // Everybody else slowly settles wherever the way they live puts them, this much a day
+    step: 3,
+    collar: 6, // a collar works faster, and goes all the way down to 0
+    // Wolves start from 100. These are things from the village.
+    wolf: { fire: 10, den: 10, bed: 5, pet: 5, job: 35 },
+    // People start from 0. These are things from the forest.
+    person: { howl: 15, guard: 10, trust: 15, hunt: 20, forest: 50 },
   },
   // Dogs and wild people: they live with a friend from the other side, and that friend is this many levels better at
   // whatever they're doing
   bond: 2,
   almost: { wolf: 25, person: 75 }, // how wild they are when it starts to show
   sentBack: { wolf: 40, person: 50 }, // how wild they are after you send them back
-  copperPerWild: 5, // every 5 copper that goes through the boy's hands costs him 1
-  fading: 50, // the wolves start to sound far away
+  copperPerWild: 10, // every 10 copper that goes through the boy's hands costs him 1
+  // He's safe in the middle. Past one edge the wolves can't understand him, and past the other the village can't.
+  fading: 40, // the wolves start to sound far away
+  blurry: 60, // and so do the people
+  feral: 70, // above this the village doesn't understand him anymore
   deaf: 30, // below this they don't understand him anymore
 
   // Growing the village
@@ -428,7 +451,7 @@ export const CFG = {
   landPeople: 4,
   landWolves: 2,
   silver: 100, // copper in one silver
-  villageComfort: { meal: 4, home: 4, store: 2, howl: 2, carrot: 2 }, // each night, for each person
+  villageComfort: { meal: 4, home: 4, store: 2, howl: 2, carrot: 2, mid: 2 }, // each night, for each person
   chop: 2.5, // seconds to chop down a tree
   // The farm. The farmer moves in once somebody in the village trusts wolves this much.
   farmTrust: 20,
@@ -977,6 +1000,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     den: null, // { floors: [{ fire: the same as your own, bunk: whether he has a bed there }] }
     floorKnown: false, // and the idea to dig deeper
     floorAsk: null, // who had to sleep outside
+    goalsTold: false, // he's stood on the bridge and thought about it
+    tamed: false, // he's been out of the wild end before. Until then, nobody expects him to make sense
+    strange: false, // the village has stopped understanding him before
+    moved: 0, // how far his wildness moved today
     slept: null, // where he slept last: "den", "pile", "hut" (in the forest) or "town"
     bedKnown: false, // the old wolf asked for something softer
     noRoom: 0, // the last day a hauler said there was no room for meat
@@ -1218,6 +1245,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (w.fire < 1) return;
     improve("teach", CFG.teachFire);
     note(`${w.name} isn't scared of fire anymore.`);
+    changed([w]);
     if (S.firstTrust) return;
     S.firstTrust = true;
     talk("A warm wolf", `${w.name} flops down so close to the fire that you can smell the fur.`, [
@@ -1585,6 +1613,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const humanBest = () => sum(CFG.humanHalf) - (S.fireKnown ? 0 : CFG.humanHalf.fire),
     villageBest = () => {
       const { howl, carrot, ...always } = CFG.villageComfort;
+      delete always.mid; // extra
       return (
         humanBest() + S.people.length * (sum(always) + (S.townHowl ? howl : 0) + (S.farming ? carrot : 0))
       );
@@ -1719,9 +1748,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
     branchMax = () => CFG.branches + 5 * owned("w");
 
   // Move somebody toward wild (up) or tame (down)
-  const deaf = () => boy().wild < CFG.deaf;
+  const deaf = () => boy().wild < CFG.deaf,
+    feral = () => S.tamed && boy().wild > CFG.feral;
   function shift(b, n) {
-    const was = b.wild,
+    // He can only change so much in one day
+    if (b.id === "boy") {
+      const to = Math.max(-CFG.wild.most, Math.min(CFG.wild.most, S.moved + n));
+      n = to - S.moved;
+      S.moved = to;
+    }
+    const wasFeral = feral(),
+      was = b.wild,
       now = Math.max(0, Math.min(100, was + n));
     b.wild = now;
     if (b.id === "boy") {
@@ -1730,6 +1767,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (was < CFG.deaf && now >= CFG.deaf)
         note("You can understand the wolves again. They'll listen to you.");
       if (was >= CFG.deaf && now < CFG.deaf) forget();
+      if (now <= CFG.feral) S.tamed = true;
+      if (S.tamed && was <= CFG.blurry && now > CFG.blurry)
+        note("The people sound a little farther away than they used to.");
+      if (wasFeral && !feral()) note("You can understand the village again.");
+      if (!wasFeral && feral()) lose();
       return;
     }
     // Somebody who lives with a friend from the other side stays the way they are, and so does that friend
@@ -1912,6 +1954,73 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (there && !b.mv) k.f = b.f;
     k.lie = there && !b.mv && !k.human;
   }
+  // ---------- Keeping it all in the middle ----------
+  // Each side is as wild as everybody who lives there, on average. Dogs live in the village, and wildlings in the forest.
+  const average = (list) => (list.length ? list.reduce((a, b) => a + b.wild, 0) / list.length : 0),
+    forestWild = () => average([...wolves(), ...S.kin.filter((k) => k.human)]),
+    villageWild = () => average([...S.people, ...S.kin.filter((k) => !k.human)]),
+    middle = (n) => n >= CFG.deaf && n <= CFG.feral,
+    // The goals show up once he knows what comfort is, on both sides
+    goalsOn = () => S.comfort && S.home,
+    // Somebody from the village knows how to do this, not a wolf. It counts while the wolf has the job.
+    townJob = (w) => ["cook", "haul", "scav", "farm", "guard"].includes(w.job);
+  // Where the way they live puts them, in the end
+  function settlesAt(b, night) {
+    const c = CFG.wild;
+    if (!b.human) {
+      if (b.collar) return 0;
+      return (
+        100 -
+        (night.warm ? c.wolf.fire : 0) -
+        (night.den ? c.wolf.den : 0) -
+        (night.bed ? c.wolf.bed : 0) -
+        (b.petted ? c.wolf.pet : 0) -
+        (townJob(b) ? c.wolf.job : 0)
+      );
+    }
+    return Math.min(
+      100,
+      (S.howled && S.townHowl ? c.person.howl : 0) +
+        (night.guarded ? c.person.guard : 0) +
+        (b.trust >= CFG.together ? c.person.trust : 0) +
+        (b.job === "hunt" && b.kill >= 1 ? c.person.hunt : 0) +
+        (b.worked ? c.person.forest : 0),
+    );
+  }
+  function settleDown(b, night) {
+    const to = settlesAt(b, night),
+      most = b.collar ? CFG.wild.collar : CFG.wild.step;
+    shift(b, Math.max(-most, Math.min(most, to - b.wild)));
+  }
+  // Learning something from the other side changes them a little, right away
+  function changed(list) {
+    for (const b of list) {
+      const n = b.human ? CFG.wild.lesson : -CFG.wild.lesson,
+        was = b.wild,
+        at = b.id === "man" ? MAN : b;
+      shift(b, n);
+      if (b.wild !== was) pop(at.x, at.y - (b.human ? 44 : 34), `${n > 0 ? "+" : ""}${n} wild`, "#a9b4ff");
+    }
+  }
+  // The first time he crosses the bridge after both sides know about comfort
+  function bridgeTalk() {
+    S.goalsTold = true;
+    talk(
+      "The middle of the bridge",
+      "From here you can see the smoke from the village and the top of the pile at the same time.\n\nNobody else ever stops here.",
+      [
+        [
+          "Look both ways",
+          () =>
+            talk(
+              "Three things to look after",
+              `You, the forest and the village. Each one has a number, from 0 (tame) to 100 (wild), and you want all three between ${CFG.deaf} and ${CFG.feral}.\n\nThe wolves get calmer when they learn things from the village, and the people get braver when they learn things from the forest. If you leave them alone, they drift apart again.\n\nEverybody on a side that's in the middle gets +${CFG.wolfComfort.mid} comfort every night.`,
+              [["Keep walking", save]],
+            ),
+        ],
+      ],
+    );
+  }
   // Too much talking and trading: the wolves can't understand him, and go back to what they do best
   function forget() {
     for (const w of wolves()) goWild(w);
@@ -1925,12 +2034,62 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "You forgot how to talk to wolves",
-              `To him, it's just noise.\n\nThey've all gone back to what they do best. Sleep in the pile, howl and hunt until you're ${CFG.deaf} wild again.`,
+              `To him, it's just noise.\n\nThey've all gone back to what they do best. Sleep ${S.den ? "in the den" : "in the pile"}, howl and hunt until you're ${CFG.deaf} wild again.`,
               [["Okay", save]],
             ),
         ],
       ]);
   }
+  // The same thing the other way: too much howling and hunting, and the village can't understand him
+  function lose() {
+    for (const p of workers()) {
+      if (p.id === "hunter" && !S.taught) continue; // he's still learning
+      setDown(p);
+      Object.assign(p, { job: ownJob(p) || "rest", post: null, tr: null, goal: null, sn: 0 });
+    }
+    note("The village doesn't understand you anymore.");
+    if (S.strange) return;
+    S.strange = true;
+    scene = () =>
+      talk("Your own voice", "You try out a word, just to hear it.\n\nIt comes out as a growl.", [
+        [
+          "Try another one",
+          () =>
+            talk(
+              "You forgot how to talk to people",
+              `The village won't understand a thing you say. They've all gone back to their own jobs, and the trader won't trade with you.\n\nSit with people anyway, stay out of the ${S.den ? "den" : "pile"} and don't howl, until you're ${CFG.feral} wild again.`,
+              [["Okay", save]],
+            ),
+        ],
+      ]);
+  }
+  // Anybody he talks to while he's that wild. Sitting with them still helps, once a day for each person.
+  const noise = (p) => {
+    const first = S.chats[p.id] !== S.day;
+    talk(
+      nameOf(p),
+      first
+        ? "It's all noise. Some of it sounds like a question.\n\nYou growl, as nicely as you can."
+        : "It's still all noise. You already sat together today.",
+      [
+        ...(first
+          ? [
+              [
+                "Sit together anyway",
+                () => {
+                  S.chats[p.id] = S.day;
+                  shift(boy(), CFG.wild.boy.chat);
+                  pop(boy().x, boy().y - 30, `${CFG.wild.boy.chat} wild`, "#a9b4ff");
+                  save();
+                },
+              ],
+            ]
+          : []),
+        ["Leave", null],
+      ],
+    );
+  };
+  const hear = (p, f) => () => (feral() ? noise(p) : f());
   function goWild(w) {
     setDown(w);
     Object.assign(w, { job: "hunt", tr: null, goal: null, sn: 0 });
@@ -2527,7 +2686,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         farmer: farmerTalk,
         hauler: haulerTalk,
       }[b.id];
-      return [["talk", "Talk", say || (() => neighbourTalk(b))], ...bag];
+      return [["talk", "Talk", hear(b, say || (() => neighbourTalk(b)))], ...bag];
     }
     return [
       ...(S.home && !b.petted ? [["pet", "Pet", () => pet(b)]] : []),
@@ -2591,11 +2750,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function whoMenu() {
     const b = who(),
       lost = !b.human && deaf() && !b.dog,
+      noisy = b.human && feral() && !S.kin.includes(b),
       near = beside(b);
     return {
       kind: "who",
       who: { ...card(b), name: nameOf(b) },
-      text: lost ? "Grrf. Rrrrf. Awoo? You used to know what that meant." : "",
+      text: lost
+        ? "Grrf. Rrrrf. Awoo? You used to know what that meant."
+        : noisy
+          ? "It's all noise. You used to know what that meant."
+          : "",
       acts: gestures(b).map(([id, label]) => [id, label]),
       // What a wolf is carrying, and what he could give it
       swap:
@@ -2625,8 +2789,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     unpocket("treat", 1);
     b.treated = true;
     pop(b.x, b.y - 18, "+3 comfort tonight", "#ffcf8a");
-    pop(b.x, b.y - 32, `${CFG.wild.wolf.treat} wild`, "#a9b4ff");
-    shift(b, CFG.wild.wolf.treat);
+    pop(b.x, b.y - 32, `${CFG.wild.treat} wild`, "#a9b4ff");
+    shift(b, CFG.wild.treat);
   }
   function collar(b, on) {
     if (on) unpocket("collar", 1);
@@ -3801,6 +3965,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Bringing the idea home
   function homeTalk() {
     S.home = true;
+    changed(wolves());
     S.nap = { x: boy().x + 9, y: boy().y + 2, up: 0, day: S.day, until: clock + 9 };
     talk(
       "Home",
@@ -4138,6 +4303,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     S.fur += extra * CFG.furs;
     S.den = { floors: [{ fire: null, bunk: false }] };
     note("You built the den.");
+    changed(wolves());
     clearDoor();
     talk(
       "The den",
@@ -4812,6 +4978,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Somebody got good enough at something to do it by themselves
   function learned(b, k, was) {
     if (was >= 1 || b[k] < 1) return;
+    // Jobs come from the village. Tracking, hunting and guarding come from the wolves.
+    if (b.id !== "boy" && (b.human ? ["track", "kill", "guard"] : ["cook", "haul", "farm"]).includes(k))
+      changed([b]);
     if (k === "scav" || k === "cook" || k === "haul" || k === "guard" || k === "farm") {
       note(
         `${b.name} can ${{ scav: "scavenge" }[k] || k} now.` +
@@ -4876,6 +5045,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   function jobsTalk() {
     S.payKnown = true;
+    changed(wolves());
     talk(
       "Home",
       "You tell the pack about jobs. One wolf, one thing, every day, because you said so.\n\nNobody moves. Then the middle wolf starts to growl, and it spreads.",
@@ -5583,7 +5753,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Pick who guards here
   function postTalk(q) {
     const now = guardAt(q),
-      everyone = [...(deaf() || !S.payKnown ? [] : wolves()), ...(inVillage(q) ? workers() : [])],
+      everyone = [...(deaf() || !S.payKnown ? [] : wolves()), ...(inVillage(q) && !feral() ? workers() : [])],
       able = everyone
         .filter((b) => b !== now && b.guard >= 1 && (b.human || likesFire(b)))
         .sort((a, b) => !!a.human - !!b.human || lv(b, "guard") - lv(a, "guard")),
@@ -6225,12 +6395,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
         {
           d: free(person("cook")),
           l: "Talk to " + low(nameOf(person("cook"))),
-          f: cookTalk,
+          f: hear(person("cook"), cookTalk),
         },
         {
           d: gift(hunter()) ? dist(me, hunter()) : free(hunter()),
           l: gift(hunter()) ? "Give the hunter a bag" : "Talk to " + low(nameOf(hunter())),
-          f: () => (gift(hunter()) ? packUp(hunter(), true) : hunterTalk()),
+          f: () => (gift(hunter()) ? packUp(hunter(), true) : hear(hunter(), hunterTalk)()),
         },
         {
           d:
@@ -6238,7 +6408,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
               ? dist(me, person("hauler")) - 14 // he comes before the storehouse behind him
               : free(person("hauler")),
           l: gift(person("hauler")) ? "Give the hauler a bag" : "Talk to " + low(nameOf(person("hauler"))),
-          f: () => (gift(person("hauler")) ? packUp(person("hauler"), true) : haulerTalk()),
+          f: () =>
+            gift(person("hauler")) ? packUp(person("hauler"), true) : hear(person("hauler"), haulerTalk)(),
         },
         ...S.people
           .filter((p) => p.look)
@@ -6246,10 +6417,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
             // You talk to the trader over the counter
             d: p.id === "trader" && S.stall && dist(p, S.stall) < 14 ? free(p) - 8 : free(p),
             l: "Talk to " + low1(p),
-            f: { trader: traderTalk, farmer: farmerTalk }[p.id] || (() => neighbourTalk(p)),
+            f: hear(p, { trader: traderTalk, farmer: farmerTalk }[p.id] || (() => neighbourTalk(p))),
           })),
         ...(showing()
-          ? [{ d: dist(me, STORE) - 6, l: "Talk to the cook", f: saveTalk }]
+          ? [{ d: dist(me, STORE) - 6, l: "Talk to the cook", f: hear(person("cook"), saveTalk) }]
           : S.stockKnown
             ? [{ d: dist(me, STORE) - 6, l: "Open the storehouse", f: () => openStore("house") }]
             : []),
@@ -6257,7 +6428,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         {
           d: dist(me, MAN),
           l: "Talk to the " + (S.tasted ? "old man" : "man in the rocking chair"),
-          f: manTalk,
+          f: hear(person("man"), manTalk),
         },
         ...(S.townFire
           ? [
@@ -6533,6 +6704,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function setJob(id, job) {
     const b = by(id) || S.people.find((p) => p.id === id);
     if (b && !b.human && !b.dog && deaf()) return toast("The wolves don't understand you.");
+    if (b?.human && !S.kin.includes(b) && feral()) return toast("The village doesn't understand you.");
     if (b && !b.human && !S.payKnown) return; // they've never heard of jobs
     if (b && id !== "boy") {
       if (b.load || (b.carry && job !== "scav")) setDown(b);
@@ -6565,6 +6737,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (S.townHowl || first) S.people.forEach((p) => pop(p.x, p.y - 28, "awoo", "#ffe0b8"));
     if (first) {
       S.townHowl = true;
+      changed(S.people);
       return talk(
         "The village",
         "Everybody stops what they're doing. Across the river, the pack answers you.\n\nThen the old man howls from his chair. It's the worst one you've ever heard.",
@@ -6842,6 +7015,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       yes = (ok, worth) => (ok ? worth : 0);
     // Work out who sleeps where before anybody moves
     const out = pack.map((w, i) => scared(w, i + 1));
+    const forestOk = goalsOn() && middle(forestWild()),
+      villageOk = goalsOn() && middle(villageWild());
     // First, what the day that just ended was worth. Breakfast comes after, and counts for the new day.
     pack.forEach((w, i) => {
       w.last = {
@@ -6855,6 +7030,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         collar: yes(w.collar, c.collar),
         bed: yes(S.beds[i] && !out[i], c.bed),
         den: yes(S.den && !out[i] && !wildHome(w), c.den),
+        mid: yes(forestOk, c.mid),
       };
     });
     S.mine = {
@@ -6891,6 +7067,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         store: yes(stored() >= CFG.storeNight, vc.store),
         howl: yes(S.howled && S.townHowl, vc.howl),
         carrot: yes(dinner[i], vc.carrot),
+        mid: yes(villageOk, vc.mid),
       };
     });
     // Breakfast. A wolf eats what it's carrying first. If it has nothing, it gets some from whoever has the most,
@@ -6919,19 +7096,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       boy(),
       (S.slept ? w3.boy[S.slept] : 0) + yes(S.howled, w3.boy.howl) + yes(boy().worked, w3.boy.hunt),
     );
-    for (const w of pack)
-      shift(
-        w,
-        yes(w.worked && !w.dog, w3.wolf.hunt) +
-          yes(S.howled, w3.wolf.howl) +
-          yes(w.collar, w3.wolf.collar) +
-          yes(w.hen === S.day, w3.wolf.guard),
-      );
-    for (const p of S.people)
-      shift(
-        p,
-        (p.worked ? w3.person.forest : w3.person.village) + yes(S.howled && S.townHowl, w3.person.howl),
-      );
+    S.moved = 0;
+    const guarded = pack.some((w) => w.job === "guard" && w.hen === S.day);
+    pack.forEach((w, i) =>
+      settleDown(w, { warm: !!w.last.fire, den: !!w.last.den, bed: !!S.beds[i] && !out[i] }),
+    );
+    for (const p of S.people) settleDown(p, { guarded });
     // How the carrots did
     const F = S.farm,
       kept = F && F.eaten <= CFG.guard.safe && F.came === S.day && pack.some((w) => w.hen === S.day);
@@ -6974,6 +7144,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
           `${p.name} came home safe. ${He(p)} trusts wolves ${p.trust} of 100, and the wolves know ${his(p)} smell a little better.`,
         );
       }
+    if (goalsOn())
+      S.news.push(
+        `The forest is ${Math.round(forestWild())} wild, and the village is ${Math.round(villageWild())}. ${
+          middle(forestWild()) && middle(villageWild())
+            ? "Both are in the middle."
+            : `You want both between ${CFG.deaf} and ${CFG.feral}.`
+        }`,
+      );
     // Three good nights in a row bring somebody new
     const marks = {};
     for (const [side, had, best, on] of [
@@ -7242,6 +7420,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     treat: "treat",
     collar: "collar",
     bed: "its own bed",
+    mid: "in the middle",
   };
   const HUMAN_WHY = {
     cooked: "cooked meal",
@@ -7257,6 +7436,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     store: `${CFG.storeNight} meat put away`,
     howl: "howled",
     carrot: "carrot",
+    mid: "in the middle",
   };
   const why = (parts, names) =>
     Object.keys(names)
@@ -7304,6 +7484,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (talking || menu || fading || placing) return;
     if (S.denAsk) return clawTalk();
     if (S.floorAsk) return outsideTalk();
+    if (!S.goalsTold && S.stage === "play" && goalsOn() && Math.abs(boy().x - riverX(boy().y) - RW / 2) < 12)
+      return bridgeTalk();
     const me = boy();
     // Once everyone's at the pile, tell them the news. Nobody waits forever for one slow wolf.
     if (meeting() && dist(me, DEN) < 48) {
@@ -7594,7 +7776,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (deaf())
       add(
         "The wolves can't understand you",
-        `Sleep in the pile, howl and hunt until you're ${CFG.deaf} wild. You're at ${me.wild}.`,
+        `Sleep ${S.den ? "in the den" : "in the pile"}, howl and hunt until you're ${CFG.deaf} wild. You're at ${me.wild}.`,
+      );
+    if (feral())
+      add(
+        "The village can't understand you",
+        `Get down to ${CFG.feral} wild. You're at ${me.wild}. Sit with people, even if it's all noise. Don't howl or hunt, and sleep in a hut. One in the village works the fastest.`,
       );
     const turn = whose();
     if (!S.townFire)
@@ -7900,7 +8087,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (calmer && favorite(calmer))
       side(
         `${calmer.name} is turning into a dog`,
-        `It's ${Math.round(calmer.wild)} wild. At 0, it moves in with its favorite person, ${low1(favorite(calmer))}, and it won't work on its own anymore. ${calmer.collar ? "Take off its collar" : "Let it hunt and howl"} if you want it to stay a wolf.`,
+        `It's ${Math.round(calmer.wild)} wild. At 0, it moves in with its favorite person, ${low1(favorite(calmer))}, and it won't work on its own anymore. ${calmer.collar ? "Take off its collar" : "No more treats"} if you want it to stay a wolf.`,
       );
     if (waits && favorite(waits) && !housed(favorite(waits)))
       side(
@@ -8009,12 +8196,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       [
         "treat",
         "Dog treat",
-        `+${CFG.wolfComfort.treat} comfort for one wolf tonight. Makes it ${-CFG.wild.wolf.treat} less wild.`,
+        `+${CFG.wolfComfort.treat} comfort for one wolf tonight. Makes it ${-CFG.wild.treat} less wild.`,
       ],
       [
         "collar",
         "Sparkly collar",
-        `+${CFG.wolfComfort.collar} comfort every night for the wolf who wears it. Makes it ${-CFG.wild.wolf.collar} less wild every day. People aren't scared of a wolf who wears one.`,
+        `+${CFG.wolfComfort.collar} comfort every night for the wolf who wears it. Makes it ${CFG.wild.collar} less wild every day, all the way down to 0. People aren't scared of a wolf who wears one.`,
       ],
       ["lantern", "Lantern", "A fire that nobody is scared of. Hang it near the pile."],
     ].map(([id, name, about]) => ({
@@ -8208,7 +8395,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       b.id === "man" ||
       b.id === "trader" ||
       (!b.human && (!S.payKnown || (!b.dog && deaf()))) ||
-      (b.human && (!S.helping || (b.id === "cook" && !S.taught)))
+      (b.human && (feral() || !S.helping || (b.id === "cook" && !S.taught)))
         ? []
         : canDo(b).map((j) => [
             j,
@@ -8299,6 +8486,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
               ...(b.last.treat ? { treat: "Had a treat" } : {}),
               ...(b.last.collar ? { collar: "Wore a sparkly collar" } : {}),
               ...(b.last.bed ? { bed: "Slept in its own bed" } : {}),
+              ...(b.last.mid ? { mid: "The forest is in the middle" } : {}),
             }),
           }
         : b.human && S.comfort && b.last
@@ -8310,6 +8498,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                 store: "Storehouse half full",
                 ...(S.townHowl ? { howl: "Howled" } : {}),
                 ...(S.farming ? { carrot: "Had a carrot" } : {}),
+                ...(b.last.mid ? { mid: "The village is in the middle" } : {}),
               }),
             }
           : null,
@@ -8372,9 +8561,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
               n: me.wild,
               text: deaf()
                 ? "The wolves can't understand you."
-                : me.wild < CFG.fading
-                  ? "The wolves sound far away."
-                  : "The wolves understand every word.",
+                : feral()
+                  ? "The village can't understand you."
+                  : me.wild < CFG.fading
+                    ? "The wolves sound far away."
+                    : S.tamed && me.wild > CFG.blurry
+                      ? "The people sound far away."
+                      : S.tamed
+                        ? "Right in the middle. Everybody understands you."
+                        : "The wolves understand every word.",
             }
           : null,
         energy: `${Math.ceil(S.energy)} of ${CFG.energy}`,
@@ -8436,10 +8631,88 @@ export function createGame(canvas, onUi, saveNo = 1) {
           text,
         )
       : text;
+  // Which goal something on the list is for
+  const whoseGoal = (title) =>
+    /live in the forest|turning into a wildling/.test(title)
+      ? "village"
+      : /can't understand you|Make a bag|Try out your hut|Make yourself at home|Grow your own|You did it all|Finish your (bag|bed|rocking)/.test(
+            title,
+          )
+        ? "you"
+        : /\b(wolf|wolves|pup|pack|forest|lantern)\b|stockpile home|Fill the stockpile|Bring it home|your fire|fire is too far|home for everybody|sleeping outside|turning into a dog|wants to move in/i.test(
+              title,
+            ) ||
+            (/^Finish your/.test(title) && S.site && inForest(S.site))
+          ? "forest"
+          : "village";
+  // The three goals: how wild each one is, what that means, and how to change it
+  function sides() {
+    const me = Math.round(boy().wild),
+      f = Math.round(forestWild()),
+      v = Math.round(villageWild()),
+      [low, high] = [CFG.deaf, CFG.feral],
+      w = CFG.wild.wolf,
+      p = CFG.wild.person,
+      b = CFG.wild.boy;
+    return [
+      {
+        id: "you",
+        name: "You",
+        n: me,
+        state: deaf()
+          ? "The wolves can't understand you."
+          : feral()
+            ? "The village can't understand you."
+            : me > high
+              ? "Too wild"
+              : me < CFG.fading
+                ? "The wolves sound far away."
+                : me > CFG.blurry
+                  ? "The people sound far away."
+                  : "",
+        how: [
+          "What changes you",
+          `Wilder: sleeping in the ${S.den ? `den (+${b.den})` : `pile (+${b.pile})`}, howling (+${b.howl}) and hunting (+${b.hunt}). Tamer: sleeping in a village hut (${b.town}), talking to somebody (${b.chat} each), a new phrase (${b.phrase}), and every ${CFG.copperPerWild} copper (-1). You can't move more than ${CFG.wild.most} in one day.`,
+        ],
+      },
+      {
+        id: "forest",
+        name: "Forest",
+        n: f,
+        state: f > high ? "Too wild. Teach them village things." : f < low ? "Too tame. Let them hunt." : "",
+        how: [
+          "What changes the wolves",
+          `Wolves go back to 100 when nobody does anything. A village job, like cooking, hauling or guarding, keeps one ${w.job} lower. Sleeping by a fire is ${w.fire} lower, the den ${w.den}, its own bed ${w.bed}, and being petted ${w.pet}. Treats and collars bring one all the way down, and then it turns into a dog. They move up to ${CFG.wild.step} a day, and every new lesson is ${CFG.wild.lesson} right away.`,
+        ],
+      },
+      {
+        id: "village",
+        name: "Village",
+        n: v,
+        state:
+          v < low
+            ? "Too tame. Teach them forest things."
+            : v > high
+              ? "Too wild. Keep them closer to home."
+              : "",
+        how: [
+          "What changes the people",
+          `People go back to 0 when nobody does anything. Working in the forest keeps somebody ${p.forest} higher, and hunting ${p.hunt}. Howling back at night is ${p.howl} higher for everybody, trusting wolves ${CFG.together} or more is ${p.trust}, and a wolf guarding the carrots is ${p.guard}. They move up to ${CFG.wild.step} a day, and every new lesson is ${CFG.wild.lesson} right away.`,
+        ],
+      },
+    ];
+  }
   const quests = () => {
     const { main, also } = goals(),
       tell = ([title, text]) => [title, say(text)];
-    return { main: main && tell(main), also: also.map(tell) };
+    if (!goalsOn()) return { main: main && tell(main), also: also.map(tell) };
+    // Once he knows what comfort is, everything on the list belongs to one of the three goals
+    const all = [main, ...also].filter(Boolean),
+      three = sides().map((g) => {
+        const [step, ...more] = all.filter((q) => whoseGoal(q[0]) === g.id);
+        return { ...g, step: step ? tell(step) : null, more: [...more, g.how].map(tell) };
+      });
+    return { main: null, also: [], three, first: main?.[0] || null };
   };
   // Whether he's standing behind the buttons at the bottom, and which ones
   const behind = () => {
@@ -9893,6 +10166,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
               ["scav", p.scav],
             ].sort((a, b) => b[1] - a[1])[0][0]
         : { cook: "cook", hunter: "hunt" }[p.id] || null;
+    // Before being too wild cost him anything
+    if (saved.tamed === undefined) S.tamed = S.comfort && boy().wild <= CFG.feral;
     boy().teach ||= 1; // saves from before teaching was a skill
     // Before pockets: everything he had is in the forest now, and there was one stockpile with no size
     if (!saved.pocket) {
@@ -10069,6 +10344,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return cooking;
     },
     settle,
+    sides,
+    quests,
+    whoseGoal,
+    settlesAt,
+    forestWild,
+    villageWild,
     sendBack,
     kinOf,
     favorite,

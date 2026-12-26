@@ -206,8 +206,75 @@ function Quests({ main, also }) {
   );
 }
 
+// A bar that shows where the middle is
+function Middle({ n }) {
+  const ok = n >= 30 && n <= 70;
+  return (
+    <span
+      aria-hidden="true"
+      style={{ position: "relative", flex: 1, height: 12, background: "var(--cu-black)" }}
+    >
+      <i style={{ position: "absolute", inset: "2px 30%", background: "var(--cu-line)" }} />
+      <i
+        style={{
+          position: "absolute",
+          top: -2,
+          bottom: -2,
+          left: `calc(${Math.max(0, Math.min(100, n))}% - 3px)`,
+          width: 6,
+          background: ok ? "var(--cu-leaf)" : "var(--cu-warm)",
+        }}
+      />
+    </span>
+  );
+}
+
+// The three goals: you, the forest and the village. Each has one number and one next step, and the rest is folded up.
+function Goals({ three, first }) {
+  const [open, setOpen] = useState({}); // what he clicked on: true to show it, false to hide it
+  const small = window.innerWidth <= 640;
+  const flip = (id, now) => () => setOpen({ ...open, [id]: !now });
+  const item = ([title, text], start = false) => {
+    const on = open[title] ?? start;
+    return (
+      <li key={title}>
+        <button aria-expanded={on} onClick={flip(title, on)}>
+          {title}
+        </button>
+        {on && <p>{text}</p>}
+      </li>
+    );
+  };
+  return three.map(({ id, name, n, state, step, more }) => {
+    const all = !!open[id];
+    return (
+      <div key={id} style={{ width: "100%" }}>
+        <div className="cu-goal">
+          <div className="cu-row">
+            <strong style={{ fontSize: 17, color: "var(--cu-leaf)" }}>{name}</strong>
+            <Middle n={n} />
+            <strong style={{ minWidth: 26, textAlign: "right" }}>{n}</strong>
+          </div>
+          {state && !small && <span style={{ fontSize: 14, color: "#ffc9ad" }}>{state}</span>}
+        </div>
+        <ul className="cu-also">
+          {/* The story starts out open, unless the screen is small */}
+          {step && item(step, step[0] === first && !small)}
+          {all && more.map((q) => item(q))}
+          <li>
+            <button aria-expanded={all} onClick={flip(id, all)}>
+              {all ? "Show less" : `${more.length} more`}
+            </button>
+          </li>
+        </ul>
+      </div>
+    );
+  });
+}
+
 // What he's carrying: one box for each slot, and a double one for a log.
 // Clicking on something opens a little menu right above it.
+const PLAIN = { margin: 0, padding: 0, border: 0 }; // the save button's styles have the same class name
 function Pocket({ pocket, onSlot, onDo }) {
   const { open } = pocket,
     seen = {};
@@ -217,7 +284,7 @@ function Pocket({ pocket, onSlot, onDo }) {
         const i = (seen[id] = (seen[id] ?? -1) + 1),
           on = open?.k === id && open.i === i;
         return (
-          <span key={id + i} className={wide > 1 ? "cu-slot cu-wide" : "cu-slot"}>
+          <span key={id + i} className={wide > 1 ? "cu-slot cu-wide" : "cu-slot"} style={PLAIN}>
             {on && (
               <span className="cu-pop" role="group" aria-label={name}>
                 {open.acts.map(([what, label]) => (
@@ -235,7 +302,7 @@ function Pocket({ pocket, onSlot, onDo }) {
         );
       })}
       {Array.from({ length: Math.max(0, pocket.max - pocket.filled) }, (_, i) => (
-        <span key={i} className="cu-slot">
+        <span key={i} className="cu-slot" style={PLAIN}>
           <button disabled />
         </span>
       ))}
@@ -711,8 +778,8 @@ function Panel({ menu, onTab, onJob, onClose }) {
               </p>
               <p>{you.wild.text}</p>
               <p>
-                Sleeping in the pile, howling and hunting make you wilder. Talking, trading and sleeping
-                indoors make you tamer.
+                Sleeping in the pile, howling and hunting make you wilder. Talking, trading and sleeping in a
+                village hut make you tamer.
               </p>
             </section>
           )}
@@ -1290,18 +1357,21 @@ export default function ChasingUtopia() {
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
 
-        {ui && (!ui.menu || ui.pocket?.open) && ui.goals && (ui.goals.main || ui.goals.also.length > 0) && (
-          <Side
-            id="quests"
-            title="Quests"
-            hotkey="J"
-            open={ui.view.quests}
-            onToggle={press("toggle", "quests")}
-            {...behind}
-          >
-            <Quests {...ui.goals} />
-          </Side>
-        )}
+        {ui &&
+          (!ui.menu || ui.pocket?.open) &&
+          ui.goals &&
+          (ui.goals.three || ui.goals.main || ui.goals.also.length > 0) && (
+            <Side
+              id="quests"
+              title={ui.goals.three ? "Goals" : "Quests"}
+              hotkey="J"
+              open={ui.view.quests}
+              onToggle={press("toggle", "quests")}
+              {...behind}
+            >
+              {ui.goals.three ? <Goals {...ui.goals} /> : <Quests {...ui.goals} />}
+            </Side>
+          )}
         {ui?.today && (!ui.menu || ui.pocket?.open) && (
           <Side
             id="today"
