@@ -206,30 +206,33 @@ function Quests({ main, also }) {
   );
 }
 
-// A bar that shows where the middle is
-function Middle({ n }) {
-  const ok = n >= 30 && n <= 70;
+// A bar from tame to wild, with the middle filled in and one mark for everybody on it
+function Middle({ all }) {
   return (
     <span
       aria-hidden="true"
       style={{ position: "relative", flex: 1, height: 12, background: "var(--cu-black)" }}
     >
       <i style={{ position: "absolute", inset: "2px 30%", background: "var(--cu-line)" }} />
-      <i
-        style={{
-          position: "absolute",
-          top: -2,
-          bottom: -2,
-          left: `calc(${Math.max(0, Math.min(100, n))}% - 3px)`,
-          width: 6,
-          background: ok ? "var(--cu-leaf)" : "var(--cu-warm)",
-        }}
-      />
+      {all.map((n, i) => (
+        <i
+          key={i}
+          style={{
+            position: "absolute",
+            top: -2,
+            bottom: -2,
+            left: `calc(${Math.max(0, Math.min(100, n))}% - 2px)`,
+            width: 5,
+            border: "1px solid var(--cu-black)",
+            background: n >= 30 && n <= 70 ? "var(--cu-leaf)" : "var(--cu-warm)",
+          }}
+        />
+      ))}
     </span>
   );
 }
 
-// The three goals: you, the forest and the village. Each has one number and one next step, and the rest is folded up.
+// The three goals: you, the forest and the village. Each has a bar and one next step, and the rest is folded up.
 function Goals({ three, first }) {
   const [open, setOpen] = useState({}); // what he clicked on: true to show it, false to hide it
   const small = window.innerWidth <= 640;
@@ -245,16 +248,17 @@ function Goals({ three, first }) {
       </li>
     );
   };
-  return three.map(({ id, name, n, state, step, more }) => {
+  return three.map(({ id, name, all: marks, n, state, note, step, more }) => {
     const all = !!open[id];
     return (
       <div key={id} style={{ width: "100%" }}>
         <div className="cu-goal">
           <div className="cu-row">
             <strong style={{ fontSize: 17, color: "var(--cu-leaf)" }}>{name}</strong>
-            <Middle n={n} />
+            <Middle all={marks} />
             <strong style={{ minWidth: 26, textAlign: "right" }}>{n}</strong>
           </div>
+          {note && <span style={{ display: "block", fontSize: 14, color: "var(--cu-soft)" }}>{note}</span>}
           {state && !small && <span style={{ fontSize: 14, color: "#ffc9ad" }}>{state}</span>}
         </div>
         <ul className="cu-also">
@@ -334,7 +338,7 @@ function Today({ today, page }) {
   return (
     <>
       {list(
-        "You",
+        page === "human" ? "You: makes you tamer" : "You: makes you wilder",
         today.mine.filter((x) => !!x.human === (page === "human")),
       )}
       {page === "wolf" && today.pack.length > 0 && list("The pack", today.pack)}
@@ -778,8 +782,8 @@ function Panel({ menu, onTab, onJob, onClose }) {
               </p>
               <p>{you.wild.text}</p>
               <p>
-                Sleeping in the pile, howling and hunting make you wilder. Talking, trading and sleeping in a
-                village hut make you tamer.
+                Every comfort changes you a little. Your wolf half makes you wilder, and your human half makes
+                you tamer.
               </p>
             </section>
           )}
@@ -1261,9 +1265,6 @@ function Shop({ menu, onSell, onBuy, onClose }) {
         </span>
         <span>
           He has <b>{menu.purse}</b> left today
-        </span>
-        <span>
-          You're <b>{menu.wild}</b> wild
         </span>
       </p>
       <h3>He buys</h3>
