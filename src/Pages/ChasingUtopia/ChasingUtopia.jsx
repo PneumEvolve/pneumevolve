@@ -1,6 +1,6 @@
 // Chasing Utopia: the page. React draws the menus, game.js runs everything on the canvas.
 import { useEffect, useRef, useState } from "react";
-import { createGame } from "./game.js";
+import { createGame, lastSlot, listSaves, setSlot, wipeSave } from "./game.js";
 import { ICONS, MOONS, portrait } from "./art.js";
 import "./ChasingUtopia.css";
 
@@ -62,10 +62,13 @@ function Slider({ label, value, min = 0, max, onChange }) {
   );
 }
 
-function Header({ ui }) {
+function Header({ ui, slot, onSaves }) {
   return (
     <header className="cu-header">
       <h1>Chasing Utopia</h1>
+      <button className="cu-slot" onClick={onSaves} aria-label={`Save ${slot}. Open your saves`}>
+        Save {slot}
+      </button>
       <span className="cu-stat">
         Day <b>{ui.day}</b> <img src={MOONS[ui.moon]} alt={MOON[ui.moon]} title={MOON[ui.moon]} />
       </span>
@@ -85,6 +88,12 @@ function Header({ ui }) {
               <b>{n}</b>
             </span>
           ))}
+        </span>
+      )}
+      {ui.silver > 0 && (
+        <span className="cu-stat" title="Silver">
+          <img src={ICONS.silver} alt="Silver" />
+          <b>{ui.silver}</b>
         </span>
       )}
       {ui.copper !== null && (
@@ -392,6 +401,64 @@ function Orders({ menu, onOrder, onClose }) {
 }
 
 // The top of every full-screen menu
+// Three games, side by side
+function Saves({ slot, onPlay, onWipe, onClose }) {
+  const box = useRef(null);
+  const [sure, setSure] = useState(null); // the save he's about to start over
+  const [saves, setSaves] = useState(listSaves);
+  useEffect(() => box.current?.querySelector("button")?.focus({ preventScroll: true }), []);
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  return (
+    <div
+      className="cu-menu cu-craft cu-saves"
+      role="dialog"
+      aria-label="Your saves"
+      ref={box}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+    >
+      <MenuTop title="Your saves" hotkey="Esc" onClose={onClose} />
+      <ul>
+        {saves.map(({ n, day, wolves, people }) => (
+          <li key={n}>
+            <div>
+              <h3>Save {n}</h3>
+              <p>
+                {sure === n
+                  ? `Day ${day} will be gone for good.`
+                  : day === null
+                    ? "Empty"
+                    : `Day ${day}, ${count(wolves, "wolf", "wolves")}${people ? `, ${count(people, "person", "people")}` : ""}`}
+              </p>
+            </div>
+            {sure === n ? (
+              <>
+                <button onClick={() => setSure(null)}>Never mind</button>
+                <button
+                  className="cu-main"
+                  onClick={() => {
+                    setSure(null);
+                    onWipe(n);
+                    setSaves(listSaves());
+                  }}
+                >
+                  Start over
+                </button>
+              </>
+            ) : (
+              <>
+                {day !== null && <button onClick={() => setSure(n)}>Start over</button>}
+                <button className="cu-main" onClick={() => (n === slot ? onClose() : onPlay(n))}>
+                  {n === slot ? "Keep going" : day === null ? "New game" : "Play"}
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function MenuTop({ title, hotkey, onClose }) {
   return (
     <div className="cu-menu-top">
@@ -1117,7 +1184,13 @@ function Shop({ menu, onSell, onBuy, onClose }) {
       <MenuTop title="The trader's shop" hotkey="E" onClose={onClose} />
       <p className="cu-carry">
         <span>
-          <img src={ICONS.copper} alt="" /> You have <b>{menu.copper}</b> copper
+          <img src={ICONS.copper} alt="" /> You have{" "}
+          {menu.silver > 0 && (
+            <>
+              <b>{menu.silver}</b> silver and{" "}
+            </>
+          )}
+          <b>{menu.copper}</b> copper
         </span>
         <span>
           He has <b>{menu.purse}</b> left today
@@ -1131,6 +1204,7 @@ function Shop({ menu, onSell, onBuy, onClose }) {
       {menu.sell.map((x) => (
         <Sell key={x.id} thing={x} onSell={onSell} />
       ))}
+      {menu.furs && <p>He doesn't know what to do with a fur. He'd buy a bag, though.</p>}
       <h3>He sells</h3>
       {menu.buy.map((x) => (
         <div className="cu-recipe" key={x.id}>
@@ -1156,16 +1230,33 @@ export default function ChasingUtopia() {
   const canvas = useRef(null);
   const game = useRef(null);
   const [ui, setUi] = useState(null);
+  // Which save he's playing. A new run starts the game again from whatever is in it.
+  const [run, setRun] = useState(() => ({ slot: lastSlot(), n: 0 }));
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const g = createGame(canvas.current, setUi);
+    const g = createGame(canvas.current, setUi, run.slot);
     game.current = g;
     if (import.meta.env.DEV) window.__chasingUtopia = g; // handy in the browser console
     return () => {
       g.destroy();
       game.current = null;
     };
-  }, []);
+  }, [run]);
+  const showSaves = (on) => {
+    game.current?.hold(on);
+    setSaving(on);
+  };
+  const playSave = (slot) => {
+    setSlot(slot);
+    setSaving(false);
+    setRun({ slot, n: run.n + 1 });
+  };
+  const wipe = (slot) => {
+    if (slot === run.slot) game.current?.forget();
+    wipeSave(slot);
+    if (slot === run.slot) playSave(slot);
+  };
 
   // Scrolling anywhere on the game never moves the page. Lists in the game still scroll until they reach the end.
   useEffect(() => {
@@ -1195,7 +1286,7 @@ export default function ChasingUtopia() {
 
   return (
     <div className={ui?.touch ? "cu-root cu-touch" : "cu-root"} ref={root}>
-      {ui && <Header ui={ui} />}
+      {ui && <Header ui={ui} slot={run.slot} onSaves={() => showSaves(!saving)} />}
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
 
@@ -1300,6 +1391,7 @@ export default function ChasingUtopia() {
           </>
         )}
 
+        {saving && <Saves slot={run.slot} onPlay={playSave} onWipe={wipe} onClose={() => showSaves(false)} />}
         <div className="cu-fade" style={{ opacity: ui?.fading ? 1 : 0 }} />
         {ui?.menu?.kind === "craft" && (
           <CraftMenu

@@ -1350,3 +1350,55 @@
     transition: none !important;
   }
 }
+
+/* ---------- Saves ---------- */
+.cu-header h1 {
+  margin-right: 0;
+}
+.cu-slot {
+  margin-right: auto;
+  padding: 3px 10px;
+  font-size: 14px;
+  background: none;
+  border: 2px solid var(--cu-line);
+}
+.cu-slot:hover {
+  background: var(--cu-panel);
+}
+.cu-saves {
+  z-index: 30;
+}
+.cu-saves ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cu-saves li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+.cu-saves li > div {
+  flex: 1 1 170px;
+}
+.cu-saves h3,
+.cu-saves p {
+  margin: 0;
+}
+.cu-saves li button {
+  padding: 8px 14px;
+  background: none;
+  border: 2px solid var(--cu-line);
+}
+.cu-saves li .cu-main {
+  background: var(--cu-leaf);
+  border-color: var(--cu-leaf);
+  color: var(--cu-black);
+}
+@media (max-width: 520px) {
+  .cu-saves li > div {
+    flex-basis: 100%;
+  }
+}

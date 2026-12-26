@@ -3,8 +3,12 @@
 // To change a sprite, edit its rows: each letter is one pixel, and the palette says what colour it is.
 
 export const T = 16; // tile size in pixels
-export const WW = 58 * T,
-  HH = 36 * T; // world width and height
+const WW = 58 * T; // how wide the map is at first
+export const HH = 36 * T; // and how tall
+export const STRIP = 12 * T; // how wide one new piece of land is
+// The left and right edge of the map right now. New land moves them apart.
+export let X0 = 0,
+  X1 = WW;
 export const DEN = { x: 13 * T, y: 18 * T }; // the wolf pile
 export const BR = 18 * T; // the y position of the path and bridge
 export const FIRE = { x: 49 * T, y: 18 * T }; // the village fire
@@ -509,6 +513,34 @@ export const BAG = bake(
   ["...bb...", "..b..b..", ".bbbbbb.", ".bllllb.", "bblyylbb", "bllllllb", "bllllllb", ".bbbbbb."],
   { b: "#7a5534", l: "#b98a5a", y: "#ffd97a" },
 );
+// The signs at the edge of the map: a coin on the village's, and a piece of meat on the forest's
+const signpost = (mark, col) => {
+  const c = mk(20, 21),
+    g = c.getContext("2d"),
+    f = (k, x, y, w, h) => {
+      g.fillStyle = k;
+      g.fillRect(x, y, w, h);
+    };
+  f("#6f4a2b", 9, 11, 3, 10);
+  f("#8a5f39", 0, 0, 20, 12);
+  f("#b98a5a", 1, 1, 18, 10);
+  f("#d9b98c", 1, 1, 18, 1);
+  mark.forEach((row, y) => [...row].forEach((k, x) => k !== "." && f(col[k], 6 + x, 3 + y, 1, 1)));
+  return outline(c);
+};
+export const SIGNS = {
+  e: signpost(["..ccc...", ".clccd..", ".cccdd..", ".ccddd..", "..ddd..."], {
+    c: "#b9c3cc",
+    l: "#ffffff",
+    d: "#7b8894",
+  }),
+  w: signpost(["..rrr...", ".rprrr..", ".rrrrrw.", "..rrrdww", "...dd.w."], {
+    r: "#c8413c",
+    p: "#f09a8e",
+    d: "#8f2a2c",
+    w: "#f3ead8",
+  }),
+};
 export const STUMP = bake(
   ["..llllll..", ".lwwwwwwl.", ".lwllllwl.", ".dlwwwwld.", ".dddddddd.", "dd.dddd.dd"],
   {
@@ -545,6 +577,14 @@ export const BOARD = bake(
     l: "#e8c48e",
     b: "#cfa066",
     d: "#8a5f39",
+  },
+);
+export const SILVER = bake(
+  ["..cccc..", ".clllcd.", "clcccccd", "clccdccd", "clccdccd", "cccccccd", ".cccccd.", "..dddd.."],
+  {
+    c: "#b9c3cc",
+    l: "#f4f8fb",
+    d: "#6f7c88",
   },
 );
 const COPPER = bake(
@@ -767,15 +807,98 @@ export const tents = [
   { x: 884, y: 250 },
   { x: 838, y: 350 },
 ];
-const solids = [
-  ...trees,
-  ...rocks,
-  ...bushes,
+// ---------- New land ----------
+// Every piece is as tall as the map. The same list of pieces always makes the same land, so a save only has to
+// remember which side each one was on: "e" for the village, "w" for the forest.
+const first = { trees: trees.length, rocks: rocks.length, bushes: bushes.length };
+export let strips = []; // { x, c }: the ground for each one
+function stripGround(random) {
+  const c = mk(STRIP, HH),
+    g = c.getContext("2d");
+  g.fillStyle = "#5fa653";
+  g.fillRect(0, 0, STRIP, HH);
+  for (let i = 0; i < 190; i++) {
+    g.fillStyle = random() < 0.5 ? "#68b05a" : "#569b4d";
+    const x = (random() * STRIP) | 0,
+      y = (random() * HH) | 0,
+      w = (6 + random() * 26) | 0;
+    g.fillRect(x, y, w, (3 + random() * 5) | 0);
+    g.fillRect(x + 3, y - 2, w - 5, 9);
+  }
+  for (let i = 0; i < 310; i++) {
+    const x = (random() * STRIP) | 0,
+      y = (random() * HH) | 0;
+    g.fillStyle = "#437f42";
+    g.fillRect(x, y, 1, 3);
+    g.fillRect(x + 2, y + 1, 1, 2);
+    if (i % 13 === 0) {
+      g.fillStyle = ["#ffe27a", "#f6f3ff", "#5b63d6"][i % 3];
+      g.fillRect(x + 1, y - 1, 2, 2);
+    }
+  }
+  return c;
+}
+function addStrip(side, n) {
+  let s = (side === "w" ? 4001 : 9001) + n * 733;
+  const random = () => (s = (s * 16807) % 2147483647) / 2147483647,
+    west = side === "w",
+    from = west ? X0 - STRIP : X1,
+    edge = west ? X0 : X1;
+  random();
+  // The thick row of trees that used to be the edge thins out
+  const kept = [];
+  for (const t of trees)
+    if (Math.abs(t.x - edge) < 36 && t.y > 34 && t.y < HH - 34) {
+      if (kept.some((o) => Math.hypot(o.x - t.x, o.y - t.y) < 46)) t.thin = true;
+      else kept.push(t);
+    }
+  if (west) X0 -= STRIP;
+  else X1 += STRIP;
+  strips.push({ x: from, c: stripGround(random) });
+  const near = (list, x, y, d) => list.some((t) => !t.thin && Math.hypot(t.x - x, t.y - y) < d);
+  // Fewer trees on the village's side, so there's room for huts
+  for (let i = 0, got = 0; i < 900 && got < (west ? 46 : 34); i++) {
+    const x = from + random() * STRIP,
+      y = 20 + random() * (HH - 24),
+      wall = Math.min(west ? x - X0 : X1 - x, y, HH - y) < 34;
+    if (near(trees, x, y, wall ? 15 : west ? 32 : 52)) continue;
+    if (near(bushes, x, y, 18)) continue;
+    trees.push({ x: x | 0, y: y | 0, k: (random() * 3) | 0, r: 5 });
+    got++;
+  }
+  const spot = (list, d) => {
+    for (let i = 0; i < 500; i++) {
+      const x = (from + 40 + random() * (STRIP - 80)) | 0,
+        y = (50 + random() * (HH - 100)) | 0;
+      if (near(trees, x, y, 22) || near([...rocks, ...bushes], x, y, d)) continue;
+      if (trees.some((t) => !t.thin && Math.abs(t.x - x) < 24 && t.y > y && t.y - y < 50)) continue;
+      return list({ x, y });
+    }
+  };
+  spot((p) => rocks.push({ ...p, r: 7 }), 60);
+  for (let i = 0; i < 2; i++) spot((p) => bushes.push({ ...p, r: 6, ...(west ? {} : { town: true }) }), 60);
+}
+let solids = [];
+export function setLand(list) {
+  trees.length = first.trees;
+  rocks.length = first.rocks;
+  bushes.length = first.bushes;
+  for (const t of trees) t.thin = false;
+  strips = [];
+  X0 = 0;
+  X1 = WW;
+  const count = { e: 0, w: 0 };
+  for (const side of list) addStrip(side, count[side]++);
+  solids = [...trees, ...rocks, ...bushes, ...FIXED];
+}
+const FIXED = [
   { ...FIRE, r: 6 },
   { x: MAN.x, y: MAN.y - 3, r: 6 },
   { x: CHAIR.x, y: CHAIR.y - 3, r: 6 },
   { x: STORE.x, y: STORE.y - 6, r: 13 },
 ];
+
+setLand([]);
 
 export const wet = (x, y) => {
   const r = riverX(y);
@@ -786,14 +909,15 @@ export function push(o, extra = []) {
   for (const t of [...solids, ...extra]) {
     if (t.gone) continue; // a tree that was cleared for good
     const dx = o.x - t.x,
-      dy = o.y - t.y,
-      d = Math.hypot(dx, dy);
+      dy = o.y - t.y;
+    if (dx > 24 || dx < -24 || dy > 24 || dy < -24) continue;
+    const d = Math.hypot(dx, dy);
     if (d < t.r + 5 && d > 0) {
       o.x = t.x + (dx / d) * (t.r + 5);
       o.y = t.y + (dy / d) * (t.r + 5);
     }
   }
-  o.x = Math.max(12, Math.min(WW - 12, o.x));
+  o.x = Math.max(X0 + 12, Math.min(X1 - 12, o.x));
   o.y = Math.max(20, Math.min(HH - 8, o.y));
 }
 
@@ -808,6 +932,7 @@ const COL = {
 };
 export const ART = {};
 for (const k in COL) ART[k] = wolfSet(...COL[k], k === "pup");
+export const dressWolf = (id, look) => (ART[id] = wolfSet(...look));
 // Somebody with a bag on their back. The hauler's is huge, and it has another one on top.
 const wearing = (who, huge) => {
   const pack = (im, k) => {
@@ -857,6 +982,13 @@ const LOOKS = { boy: BOY, cook: FOLK[0], hunter: FOLK[1], man: FOLK[2], hauler: 
 const BAGGED = {}; // the same people, once somebody has given them a bag
 export const dress = (id, look) => {
   LOOKS[id] = human(...look);
+  delete BAGGED[id];
+};
+// Wild people wear furs. Taking them off again brings back whatever they used to wear.
+const TOWN_LOOKS = { ...LOOKS };
+export const undress = (id, look) => {
+  if (look) return dress(id, look);
+  LOOKS[id] = TOWN_LOOKS[id];
   delete BAGGED[id];
 };
 export const sprites = (id, bag) =>
@@ -935,6 +1067,7 @@ export const ICONS = {
   fur: FUR.toDataURL(),
   bags: BAG.toDataURL(),
   copper: COPPER.toDataURL(),
+  silver: SILVER.toDataURL(),
   townCarrot: CARROT.toDataURL(),
   treat: TREAT.toDataURL(),
   collar: COLLAR.toDataURL(),
