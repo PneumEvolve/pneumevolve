@@ -1257,6 +1257,62 @@ function Sell({ thing, onSell }) {
   );
 }
 
+// One thing the city wants. He can put it in a little at a time.
+function Letter({ thing, text, children, onSend }) {
+  const [want, setWant] = useState(Math.max(1, thing.mine));
+  const n = Math.max(1, Math.min(want, thing.most));
+  return (
+    <div className="cu-recipe">
+      <p className="cu-carry">
+        <span>
+          <img src={ICONS[thing.icon]} alt="" /> {children}
+        </span>
+        <small>{text}</small>
+      </p>
+      {thing.most < 1 ? (
+        <small>You don't have any</small>
+      ) : (
+        <span className="cu-two">
+          <Slider label={`${thing.name} to send`} min={1} max={thing.most} value={n} onChange={setWant} />
+          <button onClick={() => onSend(thing.id, n)}>Put in {n}</button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Contracts from the city
+function Mail({ menu, onSend, onClose }) {
+  const { open } = menu;
+  return (
+    <div className="cu-menu cu-craft cu-shop" role="dialog" aria-label="The mailbox">
+      <MenuTop title="The mailbox" hotkey="E" onClose={onClose} />
+      <p className="cu-carry">
+        <span>
+          <img src={ICONS.copper} alt="" /> <b>{menu.owed}</b> copper coming in the morning
+        </span>
+      </p>
+      <p>
+        You can send what you're carrying and what's in the village's storage. The village eats from there
+        too.
+      </p>
+      <h3>Contracts</h3>
+      {menu.offers.map((o) => (
+        <Letter key={o.id} thing={o} text={`${o.pay} copper when it's full`} onSend={onSend}>
+          {o.name}{" "}
+          <b>
+            {o.has} of {o.n}
+          </b>
+        </Letter>
+      ))}
+      <h3>Always open</h3>
+      <Letter thing={open} text={`${menu.price} copper each`} onSend={onSend}>
+        {open.name}, as much as you want{open.sent > 0 && `. ${open.sent} sent today`}
+      </Letter>
+    </div>
+  );
+}
+
 // Selling to the trader, and buying things for the forest
 function Shop({ menu, onSell, onBuy, onClose }) {
   const box = useRef(null);
@@ -1489,6 +1545,13 @@ export default function ChasingUtopia() {
           <Orders
             menu={ui.menu}
             onOrder={(n) => game.current?.order(n)}
+            onClose={() => game.current?.closeMenu()}
+          />
+        )}
+        {ui?.menu?.kind === "mail" && (
+          <Mail
+            menu={ui.menu}
+            onSend={(id, n) => game.current?.send(id, n)}
             onClose={() => game.current?.closeMenu()}
           />
         )}
