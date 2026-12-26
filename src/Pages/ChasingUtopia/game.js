@@ -118,6 +118,180 @@ const SEEDS = paint(10, 11, [
 ICONS.seeds = SEEDS.toDataURL();
 ICONS.carrot = ICONS.townCarrot;
 
+// ---------- The den ----------
+// Its door is right below the middle of the pile. Everybody inside is really standing there, as far as the map knows.
+const DOOR = { x: DEN.x, y: DEN.y + 16 };
+// One floor: nine places for wolves, one for a fire, and one for his bed
+const ROOM = {
+  w: 224,
+  h: 152,
+  spots: [
+    [74, 58],
+    [150, 58],
+    [112, 74],
+    [40, 78],
+    [184, 78],
+    [36, 106],
+    [188, 106],
+    [66, 130],
+    [158, 130],
+  ].map(([x, y]) => ({ x, y })),
+  fire: { x: 112, y: 104 },
+  bunk: { x: 112, y: 50 },
+  door: { x: 112, y: 144 },
+  down: { x: 200, y: 48 },
+  up: { x: 24, y: 48 },
+};
+// What it looks like from the outside: a hill with a door in it
+const MOUND = (() => {
+  const w = 104,
+    h = 62,
+    c = paint(w, h, []),
+    g = c.getContext("2d"),
+    f = (col, ...box) => {
+      g.fillStyle = col;
+      g.fillRect(...box);
+    },
+    half = (y) => Math.round(50 * Math.sqrt(Math.max(0, 1 - ((h - 6 - y) / (h - 8)) ** 2)));
+  for (let y = 3; y < h - 1; y++) {
+    const a = half(Math.min(y, h - 6));
+    f("#22302d", 52 - a - 1, y - 2, a * 2 + 2, 3);
+  }
+  for (let y = 3; y < h - 2; y++) {
+    const a = half(Math.min(y, h - 6));
+    f("#7a5534", 52 - a, y, a * 2, 1);
+    // Grass on top, hanging down over the dirt
+    const grass = half(Math.min(y + 1, h - 6));
+    if (y < 36) f(y < 7 ? "#5f9a55" : y < 14 ? "#4a8850" : "#3f7a4b", 52 - grass, y, grass * 2, 1);
+  }
+  for (let x = 4; x < 100; x++) {
+    const hang = 36 + ((x * 7) % 5) + ((x * 3) % 4);
+    if (Math.abs(x - 52) < half(hang) - 1) f("#3f7a4b", x, 34, 1, hang - 34);
+  }
+  for (let i = 0; i < 46; i++) {
+    const y = 8 + ((i * 17) % 28),
+      a = half(y) - 5,
+      x = 52 - a + ((i * 31) % Math.max(1, a * 2));
+    f(i % 3 ? "#5f9a55" : "#2f6140", x, y, i % 4 ? 2 : 3, 1);
+  }
+  for (let i = 0; i < 18; i++) f("#64452a", 8 + ((i * 29) % 88), 45 + ((i * 7) % 13), 3, 1);
+  // Stones along the bottom
+  for (const x of [6, 14, 23, 73, 82, 91]) {
+    f("#22302d", x - 1, h - 8, 9, 7);
+    f("#98a2a3", x, h - 7, 7, 5);
+    f("#c4cbcc", x, h - 7, 5, 2);
+  }
+  // The door
+  f("#22302d", 34, 28, 36, 33);
+  f("#8a5f39", 35, 32, 5, 28);
+  f("#6f4a2b", 64, 32, 5, 28);
+  f("#b98a5a", 33, 28, 38, 6);
+  f("#d9b98c", 33, 28, 38, 1);
+  f("#7f5b38", 33, 33, 38, 1);
+  f("#120d0a", 41, 35, 22, 26);
+  f("#2b1d12", 41, 56, 22, 4);
+  // A paw above it
+  f("#3b2a1a", 50, 30, 4, 2);
+  for (const x of [48, 51, 54]) f("#3b2a1a", x, 28, 1, 1);
+  return c;
+})();
+const BUNK = paint(30, 34, [
+  ["#22302d", 0, 0, 30, 34],
+  ["#8a5f39", 1, 1, 28, 6],
+  ["#b98a5a", 1, 1, 28, 2],
+  ["#6f4a2b", 1, 7, 28, 24],
+  ["#e3c79c", 4, 7, 22, 9],
+  ["#fff3d6", 6, 8, 18, 6],
+  ["#a3713f", 3, 15, 24, 15],
+  ["#c98a4f", 4, 16, 22, 12],
+  ["#e3c79c", 4, 16, 22, 2],
+  ["#7c5229", 9, 21, 3, 1],
+  ["#7c5229", 18, 24, 3, 1],
+  ["#8a5f39", 1, 30, 28, 3],
+]);
+// The room, without anybody in it
+const drawRoom = (first) => {
+  const { w, h } = ROOM,
+    c = paint(w, h, [["#0b1110", 0, 0, w, h]]),
+    g = c.getContext("2d"),
+    f = (col, ...box) => {
+      g.fillStyle = col;
+      g.fillRect(...box);
+    },
+    // The same spots every time
+    dots = (n, seed, x, y, wide, tall, fn) => {
+      let q = seed;
+      for (let i = 0; i < n; i++) {
+        q = (q * 16807) % 2147483647;
+        const a = x + (q % wide);
+        q = (q * 16807) % 2147483647;
+        fn(a, y + (q % tall), i);
+      }
+    };
+  // The back wall is dirt, held up with wood
+  f("#4a3222", 6, 4, w - 12, 34);
+  dots(70, 7, 8, 6, w - 18, 28, (x, y, i) => f(i % 3 ? "#5b3f2b" : "#3a271b", x, y, 3, 1));
+  dots(9, 31, 14, 8, w - 34, 18, (x, y) => {
+    f("#2b1d14", x - 1, y - 1, 6, 5);
+    f("#7d8788", x, y, 4, 3);
+    f("#a3acac", x, y, 3, 1);
+  });
+  // The floor, worn down in the middle
+  f("#8a6540", 6, 36, w - 12, h - 42);
+  g.fillStyle = "#99734a";
+  g.beginPath();
+  g.ellipse(w / 2, 98, 92, 46, 0, 0, 6.3);
+  g.fill();
+  g.fillStyle = "#a57f54";
+  g.beginPath();
+  g.ellipse(w / 2, 100, 62, 30, 0, 0, 6.3);
+  g.fill();
+  dots(120, 99, 10, 42, w - 22, h - 52, (x, y, i) => f(i % 2 ? "#7b5836" : "#b08a5e", x, y, 2, 1));
+  f("#5a3f28", 6, 36, w - 12, 3);
+  // Wood all the way around
+  for (const x of [6, 74, 146, w - 12]) {
+    f("#22302d", x - 1, 3, 8, 36);
+    f("#8a5f39", x, 4, 6, 34);
+    f("#b98a5a", x, 4, 2, 34);
+  }
+  f("#22302d", 2, 1, w - 4, 7);
+  f("#a9794b", 3, 2, w - 6, 4);
+  f("#d9b98c", 3, 2, w - 6, 1);
+  for (const x of [2, w - 7]) {
+    f("#22302d", x, 7, 5, h - 9);
+    f("#6f4a2b", x + 1, 7, 3, h - 10);
+  }
+  f("#22302d", 2, h - 7, w - 4, 6);
+  f("#6f4a2b", 3, h - 6, w - 6, 4);
+  f("#8a5f39", 3, h - 6, w - 6, 1);
+  if (first) {
+    // The way out
+    f("#22302d", 96, h - 8, 32, 8);
+    f("#a5854f", 98, h - 8, 28, 8);
+    f("#cdb27a", 102, h - 6, 20, 6);
+  }
+  return c;
+};
+const ROOMS = [drawRoom(true), drawRoom(false)];
+// A ladder going up through the ceiling, and a hole with one going down
+const LADDER = paint(20, 42, [
+  ["#22302d", 1, 0, 18, 42],
+  ["#120d0a", 5, 0, 10, 41],
+  ["#a9794b", 2, 0, 3, 41],
+  ["#8a5f39", 15, 0, 3, 41],
+  ...[4, 11, 18, 25, 32].map((y) => ["#d9b98c", 5, y, 10, 2]),
+]);
+const HOLE = paint(28, 18, [
+  ["#22302d", 1, 0, 26, 18],
+  ["#22302d", 0, 2, 28, 14],
+  ["#7f5b38", 1, 2, 26, 14],
+  ["#0d0907", 3, 4, 22, 10],
+  ["#a9794b", 8, 1, 2, 12],
+  ["#a9794b", 18, 1, 2, 12],
+  ["#d9b98c", 10, 5, 8, 1],
+  ["#b98a5a", 10, 9, 8, 1],
+]);
+
 // ---------- The numbers. Change these to tune the game. ----------
 export const CFG = {
   // Time, in seconds
@@ -150,14 +324,17 @@ export const CFG = {
   roam: 360, // how far a wolf goes from home to follow tracks
 
   // Comfort is counted every morning, one wolf at a time. The forest's comfort is everyone's added up.
-  wolfComfort: { meal: 3, pile: 3, howl: 2, hunt: 2, fire: 3, pet: 1, treat: 3, collar: 2, bed: 1 },
-  // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats, collars and beds are extra.
+  wolfComfort: { meal: 3, pile: 3, howl: 2, hunt: 2, fire: 3, pet: 1, treat: 3, collar: 2, bed: 1, den: 4 },
+  // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats, collars, beds and the den are extra.
   goodNight: 0.8, // how much of that makes a good night
   goodRow: 3, // good nights in a row that bring somebody new
   maxPack: 7, // including the boy. Every new piece of forest makes room for 2 more
   // The boy's comfort has two halves, worth 10 each. The wolf half counts for the forest, the human half for the village.
   wolfHalf: { meal: 3, pile: 3, howl: 2, hunt: 2 },
   humanHalf: { cooked: 4, fire: 4, chair: 2 },
+  // Sleeping in the den, on top of what the pile gives him. The human part is small, and adds up.
+  denHalf: { den: 3, room: 1, hearth: 1, bunk: 1 }, // the pack all around him, a roof, a fire on that floor, his own bed
+  hutPile: 1, // sleeping in a hut in the forest, with the pack right outside
   berryMeal: 3, // berries that count as a meal
 
   // Energy. Everything the boy does costs a little.
@@ -184,7 +361,6 @@ export const CFG = {
   rots: 2, // mornings an animal can lie out there before it's gone
   // Storing. Each side of the river only uses its own.
   house: 50, // how much the storehouse holds, or a stockpile
-  stockMax: 3, // stockpiles on each side
 
   // Scavenging
   grab: 3, // seconds it takes him to pick something up or look at some tracks. Level 1 is twice as fast, level 2 three times
@@ -200,7 +376,6 @@ export const CFG = {
 
   // Cooking and fire
   four: 4, // cooked meat the cook asks for: one for everybody in the village
-  fireRange: [62, 260], // how far from the pile a fire can be built
   nearPile: 135, // a fire this close lights up the pile: it keeps you warm, and the wolves see it all night
   cookTime: 4, // seconds for each meat at cooking 1, one at a time, with somebody standing there. It takes twice as long before that
   sewTime: 3, // seconds to make a bag, the same as putting a little bed together
@@ -227,7 +402,8 @@ export const CFG = {
 
   // How wild everyone is, from 0 (tame) to 100 (wild). Wolves and the boy start at 100, people near 0.
   wild: {
-    boy: { pile: 5, howl: 3, hunt: 2, inside: -4, phrase: -2, chat: -1 }, // a chat counts once a day for each person
+    // A hut in the forest is right in the middle, so it doesn't change him. A chat counts once a day for each person
+    boy: { den: 8, pile: 5, hut: 0, town: -10, howl: 3, hunt: 2, phrase: -2, chat: -1 },
     wolf: { hunt: 2, howl: 1, treat: -8, collar: -6, guard: -3 },
     person: { forest: 2, village: -1, howl: 2 },
   },
@@ -261,7 +437,6 @@ export const CFG = {
   tend: 1.1, // seconds for the farmer to pick or plant one plot
   // His own carrots
   patch: 6, // carrots in one patch
-  patchMax: 4, // patches on each side
   // Four deer come out every night, and come back until morning unless somebody keeps them away. They split up between
   // every place with carrots, and every two patches of his own bring one more.
   deer: 4,
@@ -344,10 +519,10 @@ Object.assign(RECIPES, {
   },
   chair: {
     name: "Rocking chair",
-    about: `Your own one, for the forest. Sit in it once a day for +${CFG.humanHalf.chair} comfort, instead of the one next to the old man.`,
+    about: `Your own one. Sit in it once a day for +${CFG.humanHalf.chair} comfort, instead of the one next to the old man.`,
     needs: { board: 4 },
     work: 5,
-    where: "forest",
+    where: "any",
     big: -3,
   },
   hut: {
@@ -371,7 +546,7 @@ Object.assign(RECIPES, {
     about: "A fire that nobody is scared of. Hang it close to the pile and every wolf gets the comfort.",
     needs: { lantern: 1 },
     work: 1,
-    where: "pile",
+    where: "any",
     big: -5,
   },
 });
@@ -413,6 +588,27 @@ RECIPES.bed = {
   needs: { fur: CFG.furs },
   work: 3,
   where: "in",
+};
+RECIPES.den = {
+  name: "Den",
+  about: "A home for all of you. It gets dug right into the pile, and you can go inside.",
+  needs: { board: 16, stone: 10, branch: 10 },
+  work: 20,
+  where: "den",
+};
+RECIPES.floor = {
+  name: "New floor",
+  about: "Dig deeper. It has room for nine more little beds, and its own fire and a bed for you.",
+  needs: { board: 10, stone: 10 },
+  work: 16,
+  where: "den",
+};
+RECIPES.bunk = {
+  name: "Bed for you",
+  about: `One on each floor of the den. +${CFG.denHalf.bunk} comfort for you when you sleep on that floor.`,
+  needs: { board: 4, fur: 3 },
+  work: 5,
+  where: "den",
 };
 const WOOD = { log: "Logs", board: "Boards" };
 // Where people put what they find
@@ -773,6 +969,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
     front: null, // the wolf who leads the chase
     benches: [], // workbenches: { x, y, n: logs on it, left: seconds for this one, of, ready: boards }
     chair: null, // his own rocking chair
+    fires: [], // any other ones he built. The cook and the haulers use the first one in the forest
+    chairs: [], // and any other chairs
+    goneBush: [], // bushes that got built over
+    denKnown: false, // he had the idea for a den
+    denAsk: false, // he slept in a hut, and somebody's at the door
+    den: null, // { floors: [{ fire: the same as your own, bunk: whether he has a bed there }] }
+    floorKnown: false, // and the idea to dig deeper
+    floorAsk: null, // who had to sleep outside
+    slept: null, // where he slept last: "den", "pile", "hut" (in the forest) or "town"
     bedKnown: false, // the old wolf asked for something softer
     noRoom: 0, // the last day a hauler said there was no room for meat
     // what's been caught and is still lying there: { id, k, x, y, whole, n: meat, f: furs, man: people caught it, day }
@@ -942,7 +1147,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     afterReport = null,
     scene = null, // something to say as soon as nothing else is open
     chop = null, // the tree being chopped: { i, t }
-    inside = null, // the hut the boy is asleep in
+    inside = null, // the hut the boy is asleep in, or DOOR if it's the den
+    down = null, // where he is inside the den: { f: which floor, x, y }
+    lessonAt = null, // the fire he's teaching at
     // something that happens once it closes
     placing = null, // what you're choosing a spot for: { k, x, y }
     working = false, // building something
@@ -966,12 +1173,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // You're only comforted by what you're used to
   const likesFire = (b) => (b.id === "boy" ? S.fireWarm : b.fire >= 1);
-  const nearFire = () => S.fire && dist(S.fire, DEN) < CFG.nearPile;
+  // Every fire he built outside, and every chair
+  const ownFires = () => [...(S.fire ? [S.fire] : []), ...S.fires],
+    ownChairs = () => [...(S.chair ? [S.chair] : []), ...S.chairs],
+    denFires = () => (S.den ? S.den.floors.map((o) => o.fire).filter(Boolean) : []),
+    forestLit = () => ownFires().some(inForest) || denFires().length > 0 || S.lamps.length > 0;
+  const nearFire = () => ownFires().find((f) => dist(f, DEN) < CFG.nearPile);
   const nearLamp = () => S.lamps.some((l) => dist(l, DEN) < CFG.nearPile);
   const inForest = (o) => o.x < riverX(o.y);
   // Things wolves keep away from, how far, and how used to each one a wolf is (1 is completely)
   const scares = () => [
-    ...(S.fire ? [{ x: S.fire.x, y: S.fire.y, far: CFG.fireFar, used: (w) => w.fire }] : []),
+    ...ownFires().map((f) => ({ x: f.x, y: f.y, far: CFG.fireFar, used: (w) => w.fire, f })),
     ...workers()
       .filter((p) => (p.with || p.out) && inForest(p))
       .map((p) => ({
@@ -994,7 +1206,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
     return p;
   };
-  const scared = (w, i) => safe(w, slot(i)).x !== slot(i).x; // too scared to sleep in the pile
+  // Too scared to sleep in the pile, or there's no room for it in the den
+  const scared = (w, i) =>
+    S.den && !wildHome(w) ? !denSpot(w) || safe(w, DOOR).x !== DOOR.x : safe(w, slot(i)).x !== slot(i).x;
   // Wolves who aren't out working, and still think the fire will bite
   const students = () =>
     deaf() ? [] : wolves().filter((w) => !likesFire(w) && (["follow", "rest"].includes(w.job) || !task(w)));
@@ -1329,7 +1543,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Whoever has been in a tent the longest moves into an empty hut in the village
   function moveIn() {
     for (const hut of S.huts) {
-      if (hut.who || !inVillage(hut)) continue;
+      if (hut.who || hut.mine || !inVillage(hut)) continue; // he keeps the ones he sleeps in
       const p = S.people.find((o) => o.tent !== null);
       if (!p) return;
       hut.who = p.id;
@@ -1377,10 +1591,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     },
     forestBest = () => {
       const { meal, pile, howl, hunt, fire } = CFG.wolfComfort;
-      return (
-        sum(CFG.wolfHalf) +
-        wolves().length * (meal + pile + howl + hunt + (S.fire || S.lamps.length ? fire : 0))
-      );
+      return sum(CFG.wolfHalf) + wolves().length * (meal + pile + howl + hunt + (forestLit() ? fire : 0));
     },
     // What makes a good night
     goodAt = (best) => Math.ceil(best * CFG.goodNight),
@@ -1398,7 +1609,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
         c = n % CFG.silver;
       return [s ? `${s} silver` : "", c || !s ? `${c} copper` : ""].filter(Boolean).join(" and ");
     };
-  const seeTrees = () => trees.forEach((t, i) => (t.gone = !!t.thin || S.gone.includes(i)));
+  const seeTrees = () => {
+    trees.forEach((t, i) => (t.gone = !!t.thin || S.gone.includes(i)));
+    // The ones he planted remember it themselves
+    bushes.forEach((q, i) => q.day === undefined && (q.gone = S.goneBush.includes(i)));
+  };
   // The sign stands at the edge of the map, wherever nothing is in the way
   function putSign(side) {
     const x = side === "e" ? X1 - 24 : X0 + 24,
@@ -1859,19 +2074,212 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ].map(([x, y]) => ({ x: DEN.x + x, y: DEN.y + y })),
     onBed = (p, wide = 22, tall = 10) =>
       S.beds.some((q) => Math.abs(q.x - p.x) < wide && Math.abs(q.y - p.y) < tall),
-    slot = (i) => {
+    // Around the den, once there is one
+    LAWN = Array.from({ length: 27 }, (_, i) => {
+      const a = [0.12, 0.88, 0.3, 0.7, 0.42, 0.58, -0.02, 1.02, 0.5][i % 9] * Math.PI,
+        far = 1 + ((i / 9) | 0) * 0.32 + (i % 9 === 8 ? 0.35 : 0);
+      return { x: DEN.x + Math.cos(a) * 66 * far, y: DEN.y + 6 + Math.sin(a) * 34 * far };
+    }),
+    // awake: where it goes while it's up. Otherwise it goes to bed once it's getting dark
+    slot = (i, awake) => {
       // A wolf with a wild friend sleeps at their hut
       const k = i > 0 && wolves()[i - 1] && kinOf(wolves()[i - 1]);
       if (k && hutOf(k)) return { x: hutOf(k).x - 12, y: hutOf(k).y + 17 };
+      if (S.den) {
+        if (!i) return { x: DOOR.x, y: DOOR.y + 4 };
+        const w = wolves()[i - 1];
+        return !awake && S.t >= CFG.evening && w && !scared(w, i) ? DOOR : LAWN[(i - 1) % LAWN.length];
+      }
       const bed = i > 0 && S.beds[i - 1];
       if (bed) return { x: bed.x, y: bed.y };
       const free = SPOTS.filter((p) => !onBed(p));
       return free[i && i - Math.min(S.beds.length, i - 1)] || SPOTS[i % SPOTS.length];
     };
-  const home = () =>
-    S.beings.forEach((b, i) =>
-      Object.assign(b, i ? safe(b, slot(i)) : slot(i), { mv: false, lie: i > 0, flee: false }),
+  // ---------- The den ----------
+  const wildHome = (w) => {
+      const k = kinOf(w);
+      return k && hutOf(k);
+    },
+    // Who gets which spot: wolves with their own bed first, and then everybody else, wherever there's room. A wolf
+    // who's scared of fire stays off any floor that has one.
+    denSpots = () => {
+      const all = {},
+        full = new Set(),
+        ok = (w, f) => !S.den.floors[f].fire || likesFire(w),
+        take = (w, f, s) => {
+          all[w.id] = { f, s };
+          full.add(f * 9 + s);
+        };
+      wolves().forEach((w, i) => {
+        const q = S.beds[i];
+        if (q && !wildHome(w) && ok(w, q.f)) take(w, q.f, q.s);
+      });
+      for (const w of wolves()) {
+        if (all[w.id] || wildHome(w)) continue;
+        // Somebody else's bed is only for when there's nothing left
+        for (const free of [(f, s) => !S.beds.some((q) => q.f === f && q.s === s), () => true])
+          for (let n = 0; n < S.den.floors.length * 9 && !all[w.id]; n++) {
+            const f = (n / 9) | 0,
+              s = n % 9;
+            if (!full.has(n) && ok(w, f) && free(f, s)) take(w, f, s);
+          }
+      }
+      return all;
+    },
+    denSpot = (w) => (S.den ? denSpots()[w.id] : null),
+    sleepers = () => wolves().filter((w) => !wildHome(w)).length,
+    denFull = () => !!S.den && sleepers() > S.den.floors.length * 9,
+    // It's lying right inside the door, as far as the map knows
+    denned = (b) =>
+      !!S.den && b.id !== "boy" && !b.human && b.lie && Math.hypot(b.x - DOOR.x, b.y - DOOR.y) < 5,
+    // Somewhere in the room, as a place on the map. The boy himself is always at the door.
+    denAt = (p) => ({ x: DOOR.x + p.x - down.x, y: DOOR.y + p.y - down.y }),
+    seenAt = (b) => {
+      const q = down && denned(b) && denSpot(b);
+      return q ? denAt(ROOM.spots[q.s]) : b;
+    },
+    roomies = () => {
+      const all = denSpots();
+      return wolves().filter((w) => denned(w) && all[w.id]?.f === down.f);
+    },
+    floor = () => S.den.floors[down.f],
+    near = (p, d) => Math.hypot(p.x - down.x, p.y - down.y) < d,
+    // Warm at night, one way or the other
+    warm = (w) => likesFire(w) && !!(nearFire() || S.den?.floors[denSpot(w)?.f]?.fire);
+  function enterDen() {
+    Object.assign(boy(), DOOR, { mv: false });
+    down = { f: 0, x: ROOM.door.x, y: ROOM.door.y - 8 };
+    faceY = "u";
+    if (S.denSeen) return;
+    S.denSeen = true;
+    talk(
+      "Your den",
+      "It smells like dirt and wet wolf.\n\nThe pup runs all the way around the room. Then he runs around it the other way, to make sure.",
+      [
+        [
+          "Look around",
+          () =>
+            talk(
+              "Your den",
+              `There's room for nine wolves. Sleeping in here is +${CFG.wolfComfort.den} comfort for every one of them, on top of what the pile gave them.\n\nPress C in here to make little beds, a fire, and a bed of your own.`,
+              [["Keep going", save]],
+            ),
+        ],
+      ],
     );
+  }
+  function leaveDen() {
+    down = null;
+    Object.assign(boy(), { x: DOOR.x, y: DOOR.y + 5, mv: false });
+    faceY = "d";
+  }
+  function climb(by) {
+    down.f += by;
+    Object.assign(down, { x: (by > 0 ? ROOM.up : ROOM.down).x + (by > 0 ? 8 : -8), y: 62 });
+    faceY = "d";
+  }
+  // Walking around in there. The world outside keeps going.
+  function walkDen(vx, vy, dt) {
+    const d = Math.hypot(vx, vy),
+      s = CFG.speed.boy * strength() * dt,
+      hole = down.f < S.den.floors.length - 1;
+    down.x = Math.max(14, Math.min(ROOM.w - 14, down.x + (vx / d) * s));
+    down.y = Math.max(44, Math.min(ROOM.h - 8, down.y + (vy / d) * s));
+    // The fire, and the hole in the floor
+    for (const o of [floor().fire && { ...ROOM.fire, r: 13 }, hole && { ...ROOM.down, r: 13 }]) {
+      const far = o && Math.hypot(down.x - o.x, down.y - o.y);
+      if (!o || far >= o.r || !far) continue;
+      down.x = o.x + ((down.x - o.x) / far) * o.r;
+      down.y = Math.max(44, o.y + ((down.y - o.y) / far) * o.r);
+    }
+    if (Math.abs(vx) > 0.01) boy().f = Math.sign(vx);
+    faceY = Math.abs(vx) >= Math.abs(vy) * 0.9 ? "s" : vy < 0 ? "u" : "d";
+  }
+  // What the action button does in there
+  function denOption() {
+    if (working) return { l: "Take a break", f: () => (working = false) };
+    const site = S.site,
+      at = site?.at,
+      fire = floor().fire;
+    if (site?.k === "floor" && near(ROOM.down, 30)) return siteOption();
+    if (at && at.f === down.f && near(sitePlace(at), 24)) return siteOption();
+    if (down.f < S.den.floors.length - 1 && near(ROOM.down, 24))
+      return { l: "Climb down", f: () => climb(1) };
+    if (down.f && near(ROOM.up, 22)) return { l: "Climb up", f: () => climb(-1) };
+    if (!down.f && near(ROOM.door, 16)) return { l: "Go outside", f: leaveDen };
+    if (fire && near(ROOM.fire, 24)) return fireButton(fire, "Use the fire");
+    const bed = { l: floor().bunk ? "Sleep in your bed" : "Sleep", f: () => sleepTalk(DOOR) };
+    if (near(ROOM.bunk, 22) && floor().bunk) return bed;
+    const all = denSpots(),
+      w = roomies().find((b) => S.home && !b.petted && near(ROOM.spots[all[b.id].s], 17));
+    if (w) return { l: "Pet " + low(w.name), f: () => pet(w) };
+    return boy().mv ? null : bed;
+  }
+  const sitePlace = (at) => (typeof at.s === "number" ? ROOM.spots[at.s] : ROOM[at.s]);
+  // The idea. He slept somewhere else for one night, and somebody noticed.
+  function clawTalk() {
+    S.denAsk = false;
+    const who = wolves().find((w) => w.id === "pup") || wolves()[0];
+    if (!who || S.denKnown) return;
+    talk(
+      "Something's at the door",
+      `Scratch. Scratch, scratch.\n\n${who.name} is on the other side of it. There are marks all the way down the wood, so this has been going on for a while.`,
+      [
+        [
+          "Open the door",
+          () =>
+            talk(
+              who.name,
+              "He walks right past you and sniffs the whole hut. Then he lies down on your feet.\n\nThe rest of the pack is standing outside, looking in. There isn't any room for them.",
+              [
+                [
+                  "Think about it",
+                  () => {
+                    S.denKnown = true;
+                    note("You had an idea: a den, for you and the wolves.");
+                    talk(
+                      "You had an idea",
+                      "They need a hut. You need a pile.\n\nWhat if it was the same thing, and big enough for everybody?\n\nPress C to start the den. It goes right where the pile is.",
+                      [["Keep going", save]],
+                    );
+                  },
+                ],
+              ],
+            ),
+        ],
+      ],
+    );
+  }
+  // The first night somebody doesn't fit
+  function outsideTalk() {
+    const w = by(S.floorAsk);
+    S.floorAsk = null;
+    if (!w || S.floorKnown || !S.den) return;
+    talk(
+      "No room",
+      `${w.name} slept outside last night. All the spots in the den are taken.\n\nIt's lying right in front of the door, so everybody has to step over it.`,
+      [
+        [
+          "Look at the floor",
+          () => {
+            S.floorKnown = true;
+            note("You had an idea: another floor for the den.");
+            talk(
+              "You had an idea",
+              "It's only dirt under there. You could dig.\n\nAnother floor has room for nine more wolves, a fire and a bed. Go into the den and press C.",
+              [["Keep going", save]],
+            );
+          },
+        ],
+      ],
+    );
+  }
+
+  const home = () =>
+    S.beings.forEach((b, i) => {
+      const at = !i ? slot(0) : S.den && !wildHome(b) && !scared(b, i) ? DOOR : safe(b, slot(i));
+      Object.assign(b, { x: at.x, y: at.y, mv: false, lie: i > 0, flee: false });
+    });
   const low = (t) => t[0].toLowerCase() + t.slice(1);
   // Messages show for a few seconds, then stay in the log. note() also puts them in the morning report.
   const toast = (m) => {
@@ -1910,8 +2318,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Light, getting dark, or dark. The boy has no clock, only the sky.
   const sky = () => (S.t < CFG.evening ? "light" : S.t < CFG.nightfall ? "dusk" : "dark");
   const blocks = () => [
-    ...[S.fire, S.site]
-      .filter((f) => f && f.k !== "bed")
+    ...[...ownFires(), S.site]
+      .filter((f) => f && !["bed", "den", "floor"].includes(f.k) && !f.at)
       .map((f) =>
         f.k === "stock"
           ? { x: f.x, y: f.y - 4, r: 11 }
@@ -1925,18 +2333,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
       .filter((p) => p.tent !== null)
       .map((p) => ({ x: tents[p.tent].x, y: tents[p.tent].y - 5, r: 9 })),
     ...S.lamps.map((l) => ({ x: l.x, y: l.y, r: 1 })),
-    ...S.planted.map((q) => ({ x: q.x, y: q.y, r: 5 })),
+    ...S.planted.filter((q) => !q.gone).map((q) => ({ x: q.x, y: q.y, r: 5 })),
     ...S.stores.map((q) => ({ x: q.x, y: q.y - 4, r: 11 })),
     ...S.benches.map((q) => ({ x: q.x, y: q.y - 3, r: 9 })),
     ...S.posts.map((q) => ({ x: q.x, y: q.y - 2, r: 5 })),
-    ...(S.chair ? [{ x: S.chair.x, y: S.chair.y - 3, r: 6 }] : []),
+    ...ownChairs().map((q) => ({ x: q.x, y: q.y - 3, r: 6 })),
+    ...(S.den ? [-30, -10, 10, 30].map((x) => ({ x: DEN.x + x, y: DEN.y - 6, r: 14 })) : []),
     ...Object.values(S.signs)
       .filter(Boolean)
       .map((q) => ({ x: q.x, y: q.y - 2, r: 5 })),
   ];
   const sum = (o, keys = Object.keys(o)) => keys.reduce((a, k) => a + o[k], 0);
-  const wolfHalf = () => sum(S.mine, Object.keys(CFG.wolfHalf)),
-    humanHalf = () => sum(S.mine, Object.keys(CFG.humanHalf)),
+  // A night in the den adds a few more things
+  const wolfHalf = () => sum(S.mine, Object.keys(CFG.wolfHalf)) + (S.mine.den || 0),
+    humanHalf = () =>
+      sum(S.mine, Object.keys(CFG.humanHalf)) +
+      ["room", "hearth", "bunk"].reduce((a, k) => a + (S.mine[k] || 0), 0),
     forestTotal = () => wolfHalf() + wolves().reduce((a, w) => a + (w.last ? sum(w.last) : 0), 0);
 
   // ---------- Talking ----------
@@ -2093,7 +2505,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     );
   }
   // What you can do with someone who's right next to you
-  const beside = (b) => dist(b.id === "man" ? MAN : b, boy()) < (b.human ? 36 : 40);
+  const beside = (b) => dist(b.id === "man" ? MAN : seenAt(b), boy()) < (b.human ? 36 : 40);
   function gestures(b) {
     const bag =
       b.human && pocket("bags") && !b.bag && b.id !== "man" && b.id !== "trader"
@@ -2294,7 +2706,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
             S.bedKnown = true;
             talk(
               "You learned to make a little bed",
-              `It takes ${CFG.furs} furs, and it goes in the pile. It's +${CFG.wolfComfort.bed} comfort every night for the wolf who sleeps in it.\n\nPress C to pick a spot.`,
+              `It takes ${CFG.furs} furs, and it goes in the ${S.den ? "den" : "pile"}. It's +${CFG.wolfComfort.bed} comfort every night for the wolf who sleeps in it.\n\nPress C to pick a spot.`,
               [["Keep going", save]],
             );
           },
@@ -2307,7 +2719,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function claimed() {
     const w = wolves()[S.beds.length - 1];
     if (!w) return note("Nobody needs this bed yet. The next wolf who joins gets it.");
-    if (S.bedSeen) return note(`${w.name} claimed the new bed.`);
+    if (S.bedSeen || S.den) return note(`${w.name} claimed the new bed.`);
     S.bedSeen = true;
     scene = () =>
       talk(w.name, "It sniffs the bed. It turns around three times.\n\nThen it lies down right next to it.", [
@@ -2325,8 +2737,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function pet(b) {
     b.petted = true;
     b.f = boy().x < b.x ? -1 : 1;
-    pop(b.x, b.y - 18, "♥", "#ff9db0");
-    pop(b.x, b.y - 30, "+1 comfort tonight", "#ff9db0");
+    const at = seenAt(b);
+    pop(at.x, at.y - 18, "♥", "#ff9db0");
+    pop(at.x, at.y - 30, "+1 comfort tonight", "#ff9db0");
   }
 
   // ---------- Eating ----------
@@ -3413,8 +3826,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Telling the pack about the deer is how he gets the idea. If they can't understand him anymore, he works it out alone.
   const knowsPosts = () => S.guardKnown || S.posts.length > 0 || (!!S.farm?.seen && deaf());
   const known = () => [
+    ...(S.denKnown && !S.den ? ["den"] : []),
+    ...(S.floorKnown ? ["floor"] : []),
     ...(S.furKnown ? ["bag"] : []),
     ...(S.bedKnown ? ["bed"] : []),
+    ...(S.den ? ["bunk"] : []),
     ...(S.axe ? ["bench", "hut", "chair"] : []),
     ...(S.coin && S.shopAsk && !S.stall ? ["stall"] : []),
     ...(have("lantern") ? ["lamp"] : []),
@@ -3427,15 +3843,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const cannot = (k) =>
     S.site && !RECIPES[k].gives
       ? "Finish what you started first."
-      : k === "fire" && S.fire
-        ? "You already have one. Put it out if you want to move it."
-        : k === "chair" && S.chair
-          ? "You already have one."
-          : k === "bed" && S.beds.length >= maxPack() - 1
-            ? "There's a bed for every wolf there could be."
-            : RECIPES[k].gives && !enough(k)
-              ? "You need more materials."
-              : null;
+      : S.den && ["bed", "bunk", "floor"].includes(k) && !down
+        ? "Go into the den first."
+        : down && !["bed", "bunk", "floor", "fire", "bag"].includes(k)
+          ? "There's no room for that in here."
+          : down && k === "fire" && floor().fire
+            ? "This floor already has a fire."
+            : down && k === "bunk" && floor().bunk
+              ? "You already have a bed on this floor."
+              : down && k === "bed" && !openSpots().length
+                ? "There's a bed in every spot on this floor."
+                : RECIPES[k].gives && !enough(k)
+                  ? "You need more materials."
+                  : null;
+  // Where a little bed could go on this floor
+  const openSpots = () =>
+    ROOM.spots.map((_, i) => i).filter((s) => !S.beds.some((q) => q.f === down.f && q.s === s));
   // What's still missing from whatever he's building
   const lacking = (site) =>
     Object.fromEntries(
@@ -3458,31 +3881,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (n) pop(site.x, site.y - 26, `+${n}`, "#e0b98a");
     return n;
   }
-  // What's wrong with this spot, or null if it's fine
+  // What's wrong with this spot, or null if it's fine. He can build over trees and bushes once he's harvested them, but
+  // never over stones or the pile.
   function problem(p) {
-    const { where = "pile", big = 0 } = RECIPES[p.k],
-      [near, far] = CFG.fireRange,
-      d = dist(p, DEN),
+    if (p.den) return openSpots().includes(p.s) ? null : "There's already a bed there";
+    const { where = "any", big = 0 } = RECIPES[p.k],
       across = inVillage(p),
-      bank = riverX(p.y),
-      standing = trees.filter((t, i) => !t.gone && S.cut[i] !== S.day);
+      bank = riverX(p.y);
     if (p.x > bank - 22 - big && p.x < bank + RW + 20 + big) return "Too close to the water";
     const edge = 22 + big;
     if (p.x < X0 + edge || p.x > X1 - edge || p.y < 40 + big || p.y > HH - edge)
       return "Nobody could get to it";
+    const pile = (wide, tall) => Math.hypot((p.x - DEN.x) / wide, (p.y - DEN.y) / tall) < 1;
     if (where === "in")
-      return Math.hypot((p.x - DEN.x) / 46, (p.y - DEN.y) / 28) > 1
-        ? "It goes in the pile"
-        : onBed(p, 27, 12)
-          ? "There's already a bed there"
-          : null;
-    if (across && (where === "pile" || where === "forest")) return "That belongs in the forest";
-    if (p.k === "bench" && S.benches.some((q) => sideOf(q) === sideOf(p)))
-      return "There's already one on this side";
+      return !pile(46, 28) ? "It goes in the pile" : onBed(p, 27, 12) ? "There's already a bed there" : null;
     if (!across && where === "village") return "That belongs in the village";
-    if (!across && d < near + big) return "Too close to the pile";
-    if (!across && where === "pile" && d > far) return "Too far from the pile";
-    if (Math.abs(p.y - BR) < 15 + big / 2 && p.x > DEN.x && p.x < FIRE.x) return "That's the path";
+    if (pile(62 + big, 42 + big)) return "Not on the pile";
     if (dist(p, boy()) < 13 + big / 2) return "You're standing there";
     if (across) {
       if (dist(p, FIRE) < 44 + big) return "Too close to the fire";
@@ -3494,20 +3908,38 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
     if (S.patches.some((q) => Math.abs(q.x - p.x) < 30 + big && Math.abs(q.y - p.y) < 22 + big))
       return "Not on the carrots";
-    if (p.k === "patch" && S.patches.filter((q) => sideOf(q) === sideOf(p)).length >= CFG.patchMax)
-      return "There are enough of those on this side";
-    if (p.k === "stock" && S.stores.filter((q) => sideOf(q) === sideOf(p)).length >= CFG.stockMax)
-      return "There are enough of those on this side";
-    if (blocks().some((o) => dist(o, p) < o.r + 22 + big)) return "Something's in the way";
-    if ([...rocks, ...bushes].some((t) => dist(t, p) < 17 + big)) return "Something's in the way";
-    if (standing.some((t) => dist(t, p) < 17 + big))
-      return S.axe ? "Chop down the tree that's in the way" : "Something's in the way";
-    if (standing.some((t) => Math.abs(t.x - p.x) < 20 + big && t.y > p.y && t.y - p.y < 42 + big / 2))
-      return "A tree would hide it";
+    if (rocks.some((t) => dist(t, p) < 17 + big)) return "Not on the stones";
+    const planted = S.planted.filter((q) => !q.gone);
+    if (blocks().some((o) => !planted.some((q) => q.x === o.x && q.y === o.y) && dist(o, p) < o.r + 22 + big))
+      return "Something's in the way";
+    const { tree, bush } = under(p);
+    if (tree.some((i) => S.cut[i] !== S.day))
+      return S.axe ? "Chop down the tree first" : "There's a tree in the way";
+    if (bush.some((i) => !bare(i))) return "Pick the berries first";
     return null;
   }
+  // The trees and bushes he'd be building on top of
+  const under = (p) => {
+    const far = 17 + (RECIPES[p.k].big || 0),
+      hit = (list) => list.flatMap((t, i) => (!t.gone && dist(t, p) < far ? [i] : []));
+    return { tree: hit(trees), bush: hit(bushes) };
+  };
+  // They don't grow back after that
+  function clearGround(p) {
+    const { tree, bush } = under(p),
+      wild = bushes.length - S.planted.length;
+    for (const i of tree) {
+      trees[i].gone = true;
+      S.gone.push(i);
+    }
+    for (const i of bush) {
+      bushes[i].gone = true;
+      if (i < wild) S.goneBush.push(i);
+      else S.planted[i - wild].gone = true;
+    }
+  }
   function make(k, all) {
-    if (menu !== "craft" || cannot(k)) return;
+    if (menu !== "craft" || !known().includes(k) || cannot(k)) return;
     const { gives } = RECIPES[k];
     if (k === "bag") {
       closeMenu();
@@ -3527,6 +3959,25 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const me = boy();
     menu = null;
     keys = {};
+    // Most things in the den only have one place to go. The den itself is always the pile.
+    const only =
+      k === "den"
+        ? { x: DEN.x, y: DEN.y + 6 }
+        : k === "floor"
+          ? { x: DOOR.x, y: DOOR.y }
+          : down && k !== "bed" && { x: DOOR.x, y: DOOR.y, at: { f: down.f, s: k } };
+    if (only) {
+      S.site = { k, ...only, work: 0, has: {} };
+      if (k === "den" && !atPile()) toast("Bring everything for the den to the pile.");
+      if (k === "floor") toast("Bring everything for it to the corner of the room.");
+      save();
+      return emit();
+    }
+    if (down) {
+      placing = { k, den: true, ...denAt(down) };
+      moveSpot(placing.x, placing.y);
+      return emit();
+    }
     // Start on a spot that works, if there is one
     placing = { k, x: me.x + me.f * 30, y: me.y + 6 };
     for (let r = 18; r <= CFG.placeRange && problem(placing); r += 6)
@@ -3539,6 +3990,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
     emit();
   }
   function moveSpot(x, y) {
+    if (placing.den) {
+      const a = denAt({ x: 20, y: 44 }),
+        b = denAt({ x: ROOM.w - 20, y: ROOM.h - 8 });
+      placing.x = Math.max(a.x, Math.min(b.x, x));
+      placing.y = Math.max(a.y, Math.min(b.y, y));
+      const far = (i) => dist(denAt(ROOM.spots[i]), placing);
+      placing.s = openSpots().sort((a, b) => far(a) - far(b))[0];
+      return;
+    }
     const me = boy(),
       d = Math.hypot(x - me.x, y - me.y),
       k = Math.min(1, CFG.placeRange / (d || 1));
@@ -3551,7 +4011,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     placing = null;
     keys = {};
     if (yes) {
-      S.site = { k: p.k, x: p.x, y: p.y, work: 0, has: {} };
+      if (p.den) S.site = { k: p.k, x: DOOR.x, y: DOOR.y, at: { f: down.f, s: p.s }, work: 0, has: {} };
+      else {
+        clearGround(p);
+        S.site = { k: p.k, x: p.x, y: p.y, work: 0, has: {} };
+      }
       save();
     }
     emit();
@@ -3572,14 +4036,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (site.work < RECIPES[site.k].work) return;
     working = false;
     S.site = null;
-    const { big = 0 } = RECIPES[site.k];
-    if (site.k === "hut") {
-      // Building on a stump clears it for good
-      trees.forEach((t, i) => {
-        if (t.gone || dist(t, site) >= 17 + big) return;
-        t.gone = true;
-        S.gone.push(i);
-      });
+    if (site.k === "den") digDen();
+    else if (site.k === "floor") {
+      S.den.floors.push({ fire: null, bunk: false });
+      note("You dug another floor for the den.");
+      talk(
+        "Another floor",
+        "Somebody howls down the hole, just to hear what it does.\n\nThen everybody has to try it.",
+        [["Wait your turn", save]],
+      );
+    } else if (site.k === "bunk") {
+      S.den.floors[site.at.f].bunk = true;
+      note("You built yourself a bed in the den.");
+    } else if (site.k === "hut") {
       S.huts.push({ x: site.x, y: site.y, who: null });
       note(
         inVillage(site)
@@ -3591,7 +4060,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       moveIn();
       settle();
     } else if (site.k === "bed") {
-      S.beds.push({ x: site.x, y: site.y });
+      S.beds.push(site.at ? { ...site.at } : { x: site.x, y: site.y });
       claimed();
     } else if (site.k === "stall") {
       S.stall = { x: site.x, y: site.y };
@@ -3600,8 +4069,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       S.benches.push({ x: site.x, y: site.y, n: 0, left: 0, of: 1, ready: 0 });
       note("You built a workbench. Bring it some logs.");
     } else if (site.k === "chair") {
-      S.chair = { x: site.x, y: site.y };
-      note("You built your own rocking chair.");
+      if (S.chair) S.chairs.push({ x: site.x, y: site.y });
+      else S.chair = { x: site.x, y: site.y };
+      note(S.chairs.length ? "You built another rocking chair." : "You built your own rocking chair.");
     } else if (site.k === "bush") {
       // Started before he could plant carrots
       const b = { x: site.x, y: site.y, day: S.day };
@@ -3645,13 +4115,44 @@ export function createGame(canvas, onUi, saveNo = 1) {
         scene = heapTalk;
       }
     } else {
-      S.fire = { x: site.x, y: site.y, n: 0, want: 0, left: 0, of: 1, ready: 0 };
-      note("You built a fire. The wolves run from it.");
-      if (nearFire()) toast("Its light reaches the pile. Use the fire to teach them it's safe.");
+      const f = { x: site.x, y: site.y, n: 0, want: 0, left: 0, of: 1, ready: 0 };
+      if (site.at) {
+        S.den.floors[site.at.f].fire = f;
+        note("You built a fire in the den.");
+        if (wolves().some((w) => !likesFire(w)))
+          toast("Any wolf who's scared of fire won't sleep on this floor.");
+        return save();
+      }
+      if (S.fire || !inForest(f)) S.fires.push(f);
+      else S.fire = f;
+      note(S.fires.length ? "You built another fire." : "You built a fire. The wolves run from it.");
+      if (f === nearFire()) toast("Its light reaches the pile. Use the fire to teach them it's safe.");
     }
     save();
   }
 
+  // The pile turns into the den, and everybody's bed goes inside
+  function digDen() {
+    const extra = Math.max(0, S.beds.length - 9);
+    S.beds = S.beds.slice(0, 9).map((_, s) => ({ f: 0, s }));
+    S.fur += extra * CFG.furs;
+    S.den = { floors: [{ fire: null, bunk: false }] };
+    note("You built the den.");
+    clearDoor();
+    talk(
+      "The den",
+      "It took all day, and there's dirt in your teeth.\n\nNobody goes in. They look at the door, and then they look at you.",
+      [["Go first", save]],
+    );
+  }
+  // Nobody gets stuck in the wall
+  function clearDoor() {
+    const me = boy();
+    if (dist(me, DEN) < 60) Object.assign(me, { x: DOOR.x, y: DOOR.y + 5 });
+    wolves().forEach((w, i) => {
+      if (dist(w, DEN) < 60) Object.assign(w, safe(w, slot(i + 1, true)), { lie: false });
+    });
+  }
   // Chopping down a tree takes a moment. It grows back by morning, unless you build on the stump.
   function chopping(dt) {
     chop.t += dt * strength();
@@ -3759,18 +4260,20 @@ export function createGame(canvas, onUi, saveNo = 1) {
     );
   }
   function fireTalk(f) {
-    const own = f === S.fire,
+    const own = f !== S.hearth,
+      den = denFires().includes(f),
+      main = f === S.fire,
       mine = pocket("meat"),
       more = held(here(), "meat"),
       raw = mine + more,
-      cookHere = own ? wolves().some((w) => w.cook >= 1) : S.taught;
+      cookHere = own ? main && wolves().some((w) => w.cook >= 1) : S.taught;
     talk(
       own ? "Your fire" : "The town fire",
       [
         f.n ? `${f.n} meat on the fire.` : "",
         mine ? `You're carrying ${mine} raw meat.` : more ? "" : "You're not carrying any raw meat.",
         more
-          ? `There's ${more}${mine ? " more" : " raw meat"} in ${own ? "the stockpile" : "the storehouse"}.`
+          ? `There's ${more}${mine ? " more" : " raw meat"} in ${here() === "forest" ? "the stockpile" : "the storehouse"}.`
           : "",
       ]
         .filter(Boolean)
@@ -3791,12 +4294,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
             ]
           : []),
         ...(cookHere ? [["Orders for the cook", () => openOrders(own ? "forest" : "village")]] : []),
-        ...(own
+        ...(own && !den
           ? [
               [
-                students().length ? "Teach the wolves about fire" : "Rest here",
+                students().length && inForest(f) ? "Teach the wolves about fire" : "Rest here",
                 () => {
-                  lesson = students().map((w) => w.id);
+                  lesson = inForest(f) ? students().map((w) => w.id) : null;
+                  lessonAt = f;
                   sitting = true;
                   boy().f = f.x < boy().x ? -1 : 1;
                   faceY = "s";
@@ -3813,7 +4317,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   // The branches are gone, but you keep everything else
                   giveBack("flint", RECIPES.fire.needs.flint);
                   giveBack("stone", RECIPES.fire.needs.stone);
-                  S.fire = null;
+                  S.fires = S.fires.filter((o) => o !== f);
+                  for (const o of S.den?.floors || []) if (o.fire === f) o.fire = null;
+                  // The cook moves on to the next one
+                  if (main) {
+                    S.fire = S.fires.find(inForest) || null;
+                    S.fires = S.fires.filter((o) => o !== S.fire);
+                  }
                   toast("You put out the fire and kept the stones and flint.");
                   save();
                 },
@@ -4205,7 +4715,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Tracks and animals fade into the dark until the boy is good enough to see them at night. The wolves don't need to.
   const clear = (skill) => (boy()[skill] >= CFG.nightEyes ? 1 : Math.max(0, 1 - gloom() / 0.7)),
     // Firelight and the village's side of the bridge are bright enough for anybody. 1 is easy to see, 0 is invisible.
-    lights = () => [FIRE, ...(S.fire ? [S.fire] : []), ...S.lamps],
+    lights = () => [FIRE, ...ownFires(), ...S.lamps],
     seen = (o) =>
       o.x > riverX(o.y) + RW / 2
         ? 1
@@ -4333,7 +4843,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Bringing jobs home. The pack comes to the pile to hear it, and has some notes.
   const topic = () => (!S.payKnown ? S.helping && jobsTalk : S.farm?.seen && !S.guardKnown && deerTalk);
   const meeting = () =>
-    S.stage === "play" && !deaf() && inForest(boy()) && dist(boy(), DEN) < 190 && !!topic();
+    S.stage === "play" && !down && !deaf() && inForest(boy()) && dist(boy(), DEN) < 190 && !!topic();
   function deerTalk() {
     S.guardKnown = true;
     talk(
@@ -4518,7 +5028,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // ---------- Scavenging for others ----------
   // Everything this wolf or person could go and pick up. Each has a key, so two of them don't go for the same one.
   // No berries: picked already today, or still growing
-  const bare = (i) => S.picked[i] === S.day || S.day < (bushes[i].day || -9) + CFG.bushDays;
+  const bare = (i) => bushes[i].gone || S.picked[i] === S.day || S.day < (bushes[i].day || -9) + CFG.bushDays;
   const young = (i) => S.day < (bushes[i].day || -9) + CFG.bushDays;
   function findable(b) {
     return [
@@ -4748,15 +5258,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
       b.lie = true;
       return;
     }
-    if (lesson?.includes(b.id) && S.fire) return atLesson(b, dt);
+    if (lesson?.includes(b.id) && lessonAt) return atLesson(b, dt);
     // Somebody yelled. Straight home, no looking back
     if (b.flee) {
       b.over = false;
-      if (to(b, slot(i), 215, dt) || dist(b, DEN) < 60) b.flee = false;
+      if (to(b, slot(i, true), 215, dt) || dist(b, DEN) < 60) b.flee = false;
       return;
     }
     if (b.job === "follow") {
       b.over = true; // they'll follow you anywhere, even over the bridge
+      // And into the den, if there's room
+      if (down && !scared(b, i)) return void (b.lie = to(b, DOOR, sp, dt));
       const n = wolves()
           .filter((w) => w.job === "follow")
           .indexOf(b),
@@ -4779,9 +5291,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
     // He wants something, so he waits at the pile while the boy is around
     if (b.id === "old" && bedWait() && inForest(me) && dist(me, DEN) < 160)
-      return void (b.lie = to(b, safe(b, slot(i)), 80, dt));
+      return void (b.lie = to(b, safe(b, slot(i, true)), 80, dt));
     // Everybody comes home to hear the news
-    if (meeting()) return void (b.lie = to(b, safe(b, slot(i)), 120, dt));
+    if (meeting()) return void (b.lie = to(b, safe(b, slot(i, true)), 120, dt));
     if (strangers(b)) b.waited = S.day;
     const job = task(b);
     const leads = job === "hunt" && tracker() === b;
@@ -5201,7 +5713,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const n =
           CFG.deer + Math.floor(S.patches.length / CFG.deerMore) - (F.down?.[0] === S.day ? F.down[1] : 0),
         fields = [F, ...S.patches];
-      raid = [
+      const spots = [
         [500, 100],
         [470, 440],
         [545, 200],
@@ -5210,31 +5722,32 @@ export function createGame(canvas, onUi, saveNo = 1) {
         [400, 80],
         [540, 480],
         [350, 520],
-      ]
-        .slice(0, Math.max(0, n))
-        .map(([x, y], i) => {
-          let at = { x, y };
-          for (let k = 0; k < 40 && !land(at); k++) at = { x: x + rnd(-40, 40), y: y + rnd(-30, 30) };
-          return {
-            k: "deer",
-            ...at,
-            spot: at,
-            field: fields[i % fields.length], // where it goes first
-            over: true,
-            human: true, // so it walks over the bridge like people do
-            bold: false,
-            foe: null,
-            wait: -i * 0.5,
-            ate: 0,
-            bite: 0,
-            plot: null,
-            got: 0,
-            left: null,
-            by: new Set(),
-            a: rnd(0, 6),
-            f: 1,
-          };
-        });
+      ];
+      // More than eight come from the same places
+      raid = Array.from({ length: Math.max(0, n) }, (_, i) => spots[i % 8]).map(([x, y], i) => {
+        let at = { x, y };
+        for (let k = 0; k < 40 && (i > 7 && !k ? true : !land(at)); k++)
+          at = { x: x + rnd(-40, 40), y: y + rnd(-30, 30) };
+        return {
+          k: "deer",
+          ...at,
+          spot: at,
+          field: fields[i % fields.length], // where it goes first
+          over: true,
+          human: true, // so it walks over the bridge like people do
+          bold: false,
+          foe: null,
+          wait: -i * 0.5,
+          ate: 0,
+          bite: 0,
+          plot: null,
+          got: 0,
+          left: null,
+          by: new Set(),
+          a: rnd(0, 6),
+          f: 1,
+        };
+      });
     }
     const here = boyGuards();
     if (here && S.t > CFG.nightfall) learnGuard(dt);
@@ -5354,13 +5867,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
           [["Stretch your legs", save]],
         );
   }
+  const lessonScare = () => scares().find((o) => o.f === lessonAt) || scares()[0];
   // Learning about fire: they sit across from the boy, and creep closer as they get braver
   function atLesson(b, dt) {
     const me = boy(),
-      f = S.fire,
+      f = lessonAt,
       n = lesson.indexOf(b.id) - (lesson.length - 1) / 2,
       a = Math.atan2(f.y - me.y, f.x - me.x) + n * (lesson.length > 5 ? 0.5 : 0.7),
-      far = Math.max(24, keepOff(b, scares()[0]) + 2),
+      far = Math.max(24, keepOff(b, lessonScare()) + 2),
       there = to(b, { x: f.x + Math.cos(a) * far, y: f.y + Math.sin(a) * far }, 110, dt, 6);
     if (there) b.f = f.x < b.x ? -1 : 1;
     b.lie = there && likesFire(b);
@@ -5672,9 +6186,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function option() {
     const me = boy();
     if (talking || menu || fading || placing) return null;
-    const p = pounceable()
-      .filter((p) => dist(p, me) < CFG.reach + 4)
-      .sort((a, b) => dist(a, me) - dist(b, me))[0];
+    const p =
+      !down &&
+      pounceable()
+        .filter((p) => dist(p, me) < CFG.reach + 4)
+        .sort((a, b) => dist(a, me) - dist(b, me))[0];
     if (p && !resting())
       return {
         l: "Pounce",
@@ -5702,6 +6218,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (sawing) return { l: `Stop sawing (${sawing.n} left)`, f: () => (sawing = null) };
     if (sewing) return { l: "Stop making bags", f: stopSewing };
     if (cooking) return { l: `Stop cooking (${cooking.n} left)`, f: () => (cooking = null) };
+    if (down) return denOption();
     // Whoever is closest, or the town fire
     const free = (p) => (p.mv || p.out || p.with || p.load || p.mate ? 999 : dist(me, p)),
       near = [
@@ -5754,22 +6271,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (S.stage === "play" && near.d < 30) return near;
     // What you're building comes before any tracks that happen to run past it
     if (working) return { l: "Take a break", f: () => (working = false) };
-    if (S.site && dist(S.site, me) < 30) {
-      const need = lacking(S.site),
-        got = Object.fromEntries(
-          Object.entries(need)
-            .map(([k, n]) => [k, Math.min(n, have(k))])
-            .filter(([, n]) => n > 0),
-        );
-      return !Object.keys(need).length
-        ? { l: "Build the " + low(RECIPES[S.site.k].name), f: () => (working = true) }
-        : Object.keys(got).length
-          ? { l: "Put in " + list(got), f: feed }
-          : {
-              l: "Needs " + list(need),
-              f: () => toast(`Bring ${list(need)}, or have somebody haul it here.`),
-            };
-    }
+    if (S.site && dist(S.site, me) < 30 && !(S.site.at || S.site.k === "floor")) return siteOption();
     const t = clear("track") && trails.find((t) => dist(t.marks[t.i], me) < 20);
     if (t) {
       const { i } = t;
@@ -5796,17 +6298,40 @@ export function createGame(canvas, onUi, saveNo = 1) {
         l: bench.ready ? `Take ${list({ board: bench.ready })}` : "Use the workbench",
         f: () => useBench(bench),
       };
-    if (S.chair && dist(S.chair, me) < 24) return { l: "Sit in your chair", f: () => rock(S.chair) };
-    if (S.fire && dist(S.fire, me) < 28) return fireButton(S.fire, "Use the fire");
+    const chair = ownChairs().find((q) => dist(q, me) < 24);
+    if (chair) return { l: "Sit in your chair", f: () => rock(chair) };
+    const fire = ownFires().find((q) => dist(q, me) < 28);
+    if (fire) return fireButton(fire, "Use the fire");
+    if (S.den && dist(DOOR, me) < 20) return { l: "Go into the den", f: enterDen };
     // Nothing else while you're on the move or chasing something
     if (me.mv || pounceable().some((p) => p.left !== null && p.by.has(me))) return null;
     // Never fall asleep with an animal in sight
     if (!inSight().some((p) => dist(p, me) < 170)) {
       const hut = S.huts.find((h) => !h.who && Math.hypot(h.x - me.x, h.y + 8 - me.y) < 24);
       if (hut) return { l: "Sleep inside", f: () => sleepTalk(hut) };
-      if (atPile()) return { l: "Sleep", f: () => sleepTalk() };
+      if (atPile() && !S.den) return { l: "Sleep", f: () => sleepTalk() };
     }
     return null;
+  }
+  // Whatever he's building: put things in, or build it
+  function siteOption() {
+    const need = lacking(S.site),
+      got = Object.fromEntries(
+        Object.entries(need)
+          .map(([k, n]) => [k, Math.min(n, have(k))])
+          .filter(([, n]) => n > 0),
+      );
+    return !Object.keys(need).length
+      ? {
+          l: "Build the " + (S.site.k === "bunk" ? "bed" : low(RECIPES[S.site.k].name)),
+          f: () => (working = true),
+        }
+      : Object.keys(got).length
+        ? { l: "Put in " + list(got), f: feed }
+        : {
+            l: "Needs " + list(need),
+            f: () => toast(`Bring ${list(need)}, or have somebody haul it here.`),
+          };
   }
   // Picking something up or looking at tracks takes a second, standing still
   // The better he is at it, the faster it goes: twice as fast at 1, three times at 2
@@ -5859,7 +6384,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // What pressing E does: everything he can gather. It has its own button, so it never gets in the way of a hunt.
   function reach() {
     const me = boy();
-    if (talking || menu || fading || placing || resting() || cooking || sawing || sewing) return null;
+    if (talking || menu || fading || placing || down || resting() || cooking || sawing || sewing) return null;
     if (carving) return { l: "Harvesting", f: () => {} };
     if (chop) return { l: "Chopping", f: () => {} };
     if (S.stage !== "play" && S.stage !== "ask" && S.stage !== "berries") return null;
@@ -6073,9 +6598,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const nap = sky() === "light",
       left = nap || !S.comfort ? [] : today().mine.filter((x) => !x.done && !x.tonight);
     talk(
-      (nap ? "Sleep until dark?" : "Sleep until morning?") + (hut ? " In here?" : ""),
+      (nap ? "Sleep until dark?" : "Sleep until morning?") + (hut && hut !== DOOR ? " In here?" : ""),
       hut && !nap
-        ? "It's warm, and nobody's tail is in your mouth. The wolves will wonder where you are."
+        ? hut === DOOR
+          ? `It's warm, and somebody's tail is in your mouth.\n\nYou'll wake up ${CFG.wild.boy.den} wilder.`
+          : inForest(hut)
+            ? "It's warm, and nobody's tail is in your mouth. The wolves will wonder where you are.\n\nYou won't wake up any wilder, or any tamer."
+            : `Nobody snores. Nobody kicks. It's so quiet that you can hear yourself think in words.\n\nYou'll wake up ${-CFG.wild.boy.town} tamer.`
         : left.length
           ? "Still on today's list: " + left.map((x) => low(x.label)).join(", ") + "."
           : "",
@@ -6096,6 +6625,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     cooking = sawing = sewing = carving = grab = null;
     chop = null;
     inside = hut;
+    // A hut in the village is his once he's slept in it. Otherwise somebody moves in.
+    if (hut && hut !== DOOR && inVillage(hut) && !hut.mine) {
+      hut.mine = true;
+      note("This hut in the village is yours now.");
+    }
     // Anyone who's with you goes home, or the wolves wouldn't sleep
     for (const p of workers()) if (p.with) Object.assign(p, homeOf(p), { with: false, mv: false, f: -1 });
     keys = {};
@@ -6125,7 +6659,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (told && now === "dusk")
       toast(ateAny() ? "It's getting dark." : "It's getting dark, and you haven't eaten today.");
     if (told && now === "dark") {
-      toast("It's dark. You can sleep in the pile until morning.");
+      toast(`It's dark. You can sleep in the ${S.den ? "den" : "pile"} until morning.`);
       if (!S.nightTold && !(clear("track") && clear("kill"))) {
         S.nightTold = true;
         note("You can't see tracks or animals in the dark yet. The wolves can still smell them.");
@@ -6159,16 +6693,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
         },
         { label: "Track or hunt", done: boy().worked, worth: a.hunt },
         { label: "Howl after sunset", done: S.howled, worth: a.howl },
-        { label: "Sleep in the pile", tonight: true, worth: a.pile },
+        S.den
+          ? { label: "Sleep in the den", tonight: true, worth: a.pile + CFG.denHalf.den }
+          : { label: "Sleep in the pile", tonight: true, worth: a.pile },
         { label: "Eat a cooked meal", human: true, done: !!S.eaten.cooked, worth: b.cooked },
         { label: "Sit in your chair", human: true, done: S.rocked === S.day, worth: b.chair },
         ...(S.fireKnown
           ? [
               {
-                label: "Sleep by a fire (or inside)",
+                label: S.den ? "Sleep in a hut" : "Sleep by a fire (or inside)",
                 human: true,
                 tonight: true,
-                more: S.fire && !nearFire() ? "Your fire is too far from the pile" : "",
+                more: S.den
+                  ? "or up to 3 in the den"
+                  : S.fire && !nearFire()
+                    ? "Your fire is too far from the pile"
+                    : "",
                 worth: b.fire,
               },
             ]
@@ -6185,17 +6725,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
             { label: "The pack catches something", done: S.caught, worth: c.hunt * n },
             { label: "Howl together", done: S.howled, worth: c.howl * n },
             {
-              label: "Everyone sleeps in the pile",
-              more: out ? `${out} too scared of the fire` : "",
+              label: `Everyone sleeps in the ${S.den ? "den" : "pile"}`,
+              more: out ? (denFull() ? `no room for ${out}` : `${out} too scared of the fire`) : "",
               tonight: true,
-              worth: c.pile * n,
+              worth: (c.pile + (S.den ? c.den : 0)) * n,
             },
-            ...(S.fire
+            ...(S.fire || denFires().length
               ? [
                   {
                     label: "Used to the fire",
                     more: `${used} of ${n}`,
-                    done: used === n && nearFire(),
+                    done: used === n && pack.every(warm),
                     worth: c.fire * n,
                   },
                 ]
@@ -6290,8 +6830,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       lamp = nearLamp(),
       flame = !!nearFire(),
       lit = flame || lamp,
-      indoors = slept && !!inside,
-      inPile = slept && !indoors,
+      inDen = slept && inside === DOOR,
+      indoors = slept && !!inside && !inDen,
+      woods = indoors && inForest(inside), // a hut on the wolves' side
+      inPile = slept && !indoors, // the den counts too: the whole pile is in there
+      d = CFG.denHalf,
+      spots = S.den ? denSpots() : {},
       c = CFG.wolfComfort,
       a = CFG.wolfHalf,
       b = CFG.humanHalf,
@@ -6305,22 +6849,35 @@ export function createGame(canvas, onUi, saveNo = 1) {
         pile: yes(!out[i], c.pile),
         howl: yes(S.howled, c.howl),
         hunt: yes(S.caught, c.hunt),
-        fire: yes(lamp || (flame && likesFire(w)), c.fire),
+        fire: yes(lamp || warm(w), c.fire),
         pet: yes(w.petted, c.pet),
         treat: yes(w.treated, c.treat),
         collar: yes(w.collar, c.collar),
         bed: yes(S.beds[i] && !out[i], c.bed),
+        den: yes(S.den && !out[i] && !wildHome(w), c.den),
       };
     });
     S.mine = {
       meal: yes(ateMeal(), a.meal),
-      pile: yes(inPile, a.pile),
+      pile: inPile ? a.pile : woods ? CFG.hutPile : 0,
+      den: yes(inDen, d.den),
       howl: yes(S.howled, a.howl),
       hunt: yes(boy().worked, a.hunt),
       cooked: yes(S.comfort && S.eaten.cooked, b.cooked),
-      fire: yes(S.fireKnown && S.comfort && (indoors || (S.fireWarm && (slept ? lit : sitting))), b.fire),
+      fire: yes(
+        S.fireKnown && S.comfort && (indoors || (!inDen && S.fireWarm && (slept ? lit : sitting))),
+        b.fire,
+      ),
+      room: yes(S.comfort && inDen, d.room),
+      hearth: yes(S.comfort && inDen && S.fireWarm && floor().fire, d.hearth),
+      bunk: yes(S.comfort && inDen && floor().bunk, d.bunk),
       chair: yes(S.comfort && S.rocked === S.day, b.chair),
     };
+    S.slept = inDen ? "den" : woods ? "hut" : indoors ? "town" : inPile ? "pile" : null;
+    // One night on his own in the forest, and they come looking for him
+    if (woods && !S.denKnown && !deaf()) S.denAsk = true;
+    const left = S.den && pack.find((w) => !wildHome(w) && !spots[w.id]);
+    if (left && denFull() && !S.floorKnown) S.floorAsk = left.id;
     const ate = ateAny();
     S.missed = ate ? 0 : S.missed + 1;
     if (slept) S.energy = Math.max(S.energy, ate ? CFG.energy : CFG.energy / 2);
@@ -6360,10 +6917,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const w3 = CFG.wild;
     shift(
       boy(),
-      yes(inPile, w3.boy.pile) +
-        yes(indoors, w3.boy.inside) +
-        yes(S.howled, w3.boy.howl) +
-        yes(boy().worked, w3.boy.hunt),
+      (S.slept ? w3.boy[S.slept] : 0) + yes(S.howled, w3.boy.howl) + yes(boy().worked, w3.boy.hunt),
     );
     for (const w of pack)
       shift(
@@ -6408,7 +6962,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (pups) S.news.push(pups);
     if (out.some(Boolean)) {
       const n = out.filter(Boolean).length;
-      S.news.push(n === 1 ? "One wolf slept away from the fire." : `${n} wolves slept away from the fire.`);
+      const why = left && denFull() ? "outside. There wasn't enough room in the den" : "away from the fire";
+      S.news.push(n === 1 ? `One wolf slept ${why}.` : `${n} wolves slept ${why}.`);
     }
     // Nobody got hurt out there, so both sides relax a little
     if (S.taught)
@@ -6516,7 +7071,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (slept) {
       for (const x of S.beings) x.tr = null;
       prey = [];
-      const at = inside && { x: inside.x, y: inside.y + 12 };
+      const at = inside && { x: inside.x, y: inside === DOOR ? DOOR.y : inside.y + 12 };
       home();
       S.kin.forEach(kinHome);
       if (at) Object.assign(boy(), at);
@@ -6679,6 +7234,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const WOLF_WHY = {
     meal: "ate",
     pile: "pile",
+    den: "den",
     howl: "howled",
     hunt: "hunt",
     fire: "fire",
@@ -6687,7 +7243,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
     collar: "collar",
     bed: "its own bed",
   };
-  const HUMAN_WHY = { cooked: "cooked meal", fire: "fire", chair: "chair" };
+  const HUMAN_WHY = {
+    cooked: "cooked meal",
+    fire: "fire",
+    chair: "chair",
+    room: "indoors",
+    hearth: "fire",
+    bunk: "your bed",
+  };
   const TOWN_WHY = {
     meal: "ate",
     home: "has a home",
@@ -6702,12 +7265,25 @@ export function createGame(canvas, onUi, saveNo = 1) {
       .join(", ") || "nothing";
   const myParts = () => [
     ["Ate a meal", S.mine.meal, CFG.wolfHalf.meal],
-    ["Slept in the pile", S.mine.pile, CFG.wolfHalf.pile],
+    [
+      S.slept === "hut" ? "Slept close to the pack" : S.den ? "Slept with the pack" : "Slept in the pile",
+      S.mine.pile,
+      CFG.wolfHalf.pile,
+    ],
+    ...(S.mine.den ? [["Slept in the den", S.mine.den, CFG.denHalf.den]] : []),
     ["Howled", S.mine.howl, CFG.wolfHalf.howl],
     ["Tracked or hunted", S.mine.hunt, CFG.wolfHalf.hunt],
     ["Ate a cooked meal", S.mine.cooked, CFG.humanHalf.cooked, true],
     ["Sat in your chair", S.mine.chair || 0, CFG.humanHalf.chair, true],
-    ...(S.fireKnown ? [["Slept by a fire (or inside)", S.mine.fire, CFG.humanHalf.fire, true]] : []),
+    ...(S.slept === "den"
+      ? [
+          ["Slept indoors", S.mine.room, CFG.denHalf.room, true],
+          ["Slept by the fire", S.mine.hearth, CFG.denHalf.hearth, true],
+          ["Slept in your own bed", S.mine.bunk, CFG.denHalf.bunk, true],
+        ]
+      : S.fireKnown
+        ? [["Slept by a fire (or inside)", S.mine.fire, CFG.humanHalf.fire, true]]
+        : []),
   ];
 
   // ---------- Every frame ----------
@@ -6726,6 +7302,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return next();
     }
     if (talking || menu || fading || placing) return;
+    if (S.denAsk) return clawTalk();
+    if (S.floorAsk) return outsideTalk();
     const me = boy();
     // Once everyone's at the pile, tell them the news. Nobody waits forever for one slow wolf.
     if (meeting() && dist(me, DEN) < 48) {
@@ -6766,6 +7344,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       lying = sitting = working = false;
       rocking = null;
       chop = null;
+      if (down) walkDen(vx, vy, dt);
+    }
+    if (me.mv && !down) {
       const d = Math.hypot(vx, vy),
         s = CFG.speed.boy * strength() * dt,
         nx = me.x + (vx / d) * s,
@@ -6810,12 +7391,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (S.t >= CFG.dayLength) return dawn(lying);
       watchSky();
     }
-    const fire = S.fire;
+    const fire = ownFires().includes(lessonAt) ? lessonAt : null;
     wolves().forEach((b, i) => brain(b, i + 1, dt));
     S.kin.forEach((k) => kinBrain(k, dt));
     for (const a of wolves())
       for (const b of S.beings)
-        if (a !== b && !a.lie) {
+        if (a !== b && !a.lie && !denned(b)) {
           const d = dist(a, b);
           if (d < 11 && d > 0) {
             a.x += ((a.x - b.x) / d) * 0.5;
@@ -6844,7 +7425,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // Teaching by the fire
     if (!sitting || !fire) lesson = null;
     if (lesson) {
-      const scare = scares()[0];
+      const scare = lessonScare();
       for (const w of lesson.map(by))
         if (!likesFire(w) && dist(w, fire) < keepOff(w, scare) + 40) warmUp(w, dt);
       if (lesson.map(by).every(likesFire)) lesson = null;
@@ -7269,10 +7850,27 @@ export function createGame(canvas, onUi, saveNo = 1) {
       );
     if (S.fire && S.payKnown && !deaf() && wolves().some(likesFire) && !wolves().some((w) => w.cook >= 1))
       side("Teach a wolf to cook", "Have one that isn't scared of fire follow you, then cook on your fire.");
-    if (S.fire && !nearFire())
+    if (S.fire && !nearFire() && !S.den)
       side("Your fire is too far away", "It can't reach the pile. Put it out and build one closer.");
     if (S.bag && h.bag && person("hauler").bag && !wolves().some((w) => w.bag))
       side("A little bag for a wolf", "Make another one, and click on a wolf next to you to put it on.");
+    if (!S.denKnown && !deaf() && S.huts.some((q) => !q.who && inForest(q)))
+      side("Try out your hut", "Sleep in your hut in the forest for a night, and see what it's like.");
+    if (S.denKnown && !S.den && S.site?.k !== "den")
+      side(
+        "A home for everybody",
+        `Press C and start the den. It goes where the pile is. You have ${needs("den")}.`,
+      );
+    if (S.den && S.den.floors.every((o) => !o.fire || !o.bunk) && S.site?.k !== "bunk")
+      side(
+        "Make yourself at home",
+        "Go into the den and press C. There's a spot on every floor for a fire, and one for your own bed.",
+      );
+    if (S.floorKnown && denFull() && S.site?.k !== "floor")
+      side(
+        "Somebody's sleeping outside",
+        `Go into the den, press C, and dig another floor. You have ${needs("floor")}.`,
+      );
     if (wantsBed())
       side(
         "The old wolf can't get comfortable",
@@ -7281,7 +7879,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (S.bedKnown && !S.beds.length && S.site?.k !== "bed")
       side(
         "A bed for the old wolf",
-        `Press C, and pick a spot in the pile. You have ${needs("bed")}. The oldest wolf always gets the first one.`,
+        `${S.den ? "Go into the den, press C," : "Press C,"} and pick a spot${S.den ? "" : " in the pile"}. You have ${needs("bed")}. The oldest wolf always gets the first one.`,
       );
     if (S.furKnown && S.payKnown && wolves().some((w) => !w.furs && !w.dog))
       side(
@@ -7372,7 +7970,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     recipes: known().map((id) => ({
       id,
       name: RECIPES[id].name,
-      about: RECIPES[id].about,
+      about:
+        id === "bed" && S.den ? RECIPES.bed.about.replace("in the pile", "in the den") : RECIPES[id].about,
       needs: Object.entries(RECIPES[id].needs).map(([m, n]) => ({
         id: m,
         name: THINGS[m],
@@ -7691,11 +8290,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
             have: sum(b.last),
             parts: parts(b.last, CFG.wolfComfort, {
               meal: "Ate",
-              pile: kinOf(b) ? "Slept at home" : "Slept in the pile",
+              pile: kinOf(b) ? "Slept at home" : S.den ? "Slept with the pack" : "Slept in the pile",
+              ...(b.last.den ? { den: "Slept in the den" } : {}),
               howl: "Howled",
               hunt: "The pack caught something",
               pet: "You petted it",
-              ...(S.fire || S.lamps.length ? { fire: "Fire" } : {}),
+              ...(forestLit() ? { fire: "Fire" } : {}),
               ...(b.last.treat ? { treat: "Had a treat" } : {}),
               ...(b.last.collar ? { collar: "Wore a sparkly collar" } : {}),
               ...(b.last.bed ? { bed: "Slept in its own bed" } : {}),
@@ -8266,9 +8866,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
       drawStore(wx, wy, Math.min(0.99, done));
       return drawBar(wx, wy, 32, done);
     }
-    const im = { hut: HUT, stall: STALL, lamp: LAMP, bed: BED, bench: BENCH, chair: ROCKER, post: POST }[
-      kind
-    ];
+    const im = {
+      hut: HUT,
+      stall: STALL,
+      lamp: LAMP,
+      bed: BED,
+      bench: BENCH,
+      chair: ROCKER,
+      post: POST,
+      den: MOUND,
+      bunk: BUNK,
+    }[kind];
     if (kind === "patch") {
       drawPatch(
         { x: wx, y: wy },
@@ -8333,9 +8941,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (placing.k === "patch") for (const q of S.posts) drawReach(q);
     g.fillStyle = ok ? "#8fd07a77" : "#e2512f88";
     g.beginPath();
-    const im = { hut: HUT, stall: STALL, lamp: LAMP, bed: BED, bench: BENCH, chair: ROCKER, post: POST }[
-        placing.k
-      ],
+    const im = {
+        hut: HUT,
+        stall: STALL,
+        lamp: LAMP,
+        bed: BED,
+        bench: BENCH,
+        chair: ROCKER,
+        post: POST,
+        den: MOUND,
+        bunk: BUNK,
+      }[placing.k],
       wide = { stock: 27, hut: 30, stall: 27, lamp: 9, bed: 17, patch: 24, post: 11 }[placing.k] || 15;
     g.ellipse(x, y + (placing.k === "patch" ? 4 : wide > 20 ? -6 : 0), wide, wide * 0.65, 0, 0, 6.3);
     g.fill();
@@ -8346,7 +8962,215 @@ export function createGame(canvas, onUi, saveNo = 1) {
     else drawFire(placing.x, placing.y, 0, false);
     g.globalAlpha = 1;
   }
+  // The hill in the forest, with light in the door at night if there's a fire on
+  function drawMound() {
+    spr(MOUND, DEN.x, DEN.y + 17);
+    const x = Math.round(DEN.x - cam.x),
+      y = Math.round(DEN.y + 17 - cam.y);
+    if (!denFires().length) return;
+    g.fillStyle = `rgba(255,150,60,${0.35 + 0.1 * Math.sin(clock * 9)})`;
+    g.fillRect(x - 11, y - 23, 22, 22);
+    // Smoke, out of a hole in the roof
+    for (let i = 0; i < 4; i++) {
+      const t = (clock * 0.22 + i / 4) % 1;
+      g.fillStyle = `rgba(214,221,218,${0.5 * (1 - t)})`;
+      const big = 3 + Math.round(t * 4);
+      g.fillRect(x + 18 + Math.round(Math.sin(t * 5 + i) * 4), y - 54 - Math.round(t * 34), big, big);
+    }
+  }
+  function drawBoy(b) {
+    const n = b.mv ? 1 + (((clock * 8) | 0) % 2) : 0,
+      me = S.bag ? BOYBAG : BOY;
+    if (rocking || (lying && inside && !down)) return;
+    if (lying) {
+      const im = BOY.s[0];
+      g.save();
+      g.translate((b.x - cam.x) | 0, (b.y - cam.y) | 0);
+      g.rotate(-Math.PI / 2);
+      g.drawImage(im, -7, -9);
+      g.restore();
+    } else if (sitting) spr(SIT, b.x, b.y, b.f);
+    else
+      spr(
+        working || chop || carving || grab || sawing || sewing
+          ? me.s[((clock * 5) | 0) % 2]
+          : me[faceY][faceY === "s" ? (b.mv ? ((clock * 8) | 0) % 2 : 0) : n],
+        b.x,
+        b.y,
+        working || chop || carving || grab || sawing
+          ? (carving
+              ? S.bodies.find((q) => q.id === carving.id) || b
+              : working
+                ? S.site
+                : grab || sawing || trees[chop.i]
+            ).x < b.x
+            ? -1
+            : 1
+          : faceY === "s"
+            ? b.f
+            : 1,
+      );
+  }
+  function drawWolf(b) {
+    const a = ART[b.id],
+      up = napping(b) ? S.nap.up : 0;
+    spr(howlT > 0 ? a.howl : b.lie ? a.lie : b.mv && ((clock * 8) | 0) % 2 ? a.b : a.a, b.x, b.y - up, b.f);
+    if (up) drawSnore(b.x, b.y - up);
+    const x = (b.x - cam.x) | 0,
+      y = (b.y - cam.y - a.a.height - 4) | 0;
+    drawCarry(b, b.f * (a.a.width / 2), -a.a.height * 0.5);
+    if (b.collar || b.dog) drawCollar(b, a.a);
+    if (b.bag) {
+      const bx = Math.round(b.x - cam.x - b.f * 2),
+        by2 = Math.round(b.y - cam.y - a.a.height * (b.lie ? 0.45 : 0.68));
+      g.fillStyle = "#22302d";
+      g.fillRect(bx - 4, by2 - 1, 8, 7);
+      g.fillStyle = "#8a4b2c";
+      g.fillRect(bx - 3, by2, 6, 5);
+      g.fillStyle = "#c98a4f";
+      g.fillRect(bx - 3, by2, 6, 2);
+      g.fillStyle = "#ffd97a";
+      g.fillRect(bx - 1, by2 + 2, 2, 1);
+    }
+    if (lesson?.includes(b.id) && !likesFire(b)) drawBar(b.x, b.y, a.a.height + 6, b.fire);
+    if (b.cut > 0) drawBar(b.x, b.y, a.a.height + 6, b.cut / b.cutOf);
+    else if (b.sn > 0 && !b.mv && (b.tr || b.goal)) {
+      g.fillStyle = "#0a1613";
+      g.fillRect(x - 9, y, 18, 3);
+      g.fillStyle = "#8fd07a";
+      g.fillRect(x - 8, y + 1, ((16 * b.sn) / (b.goal ? CFG.gather : CFG.sniff)) | 0, 1);
+    }
+  }
+  // ---------- Inside the den ----------
+  function drawDen() {
+    const vw = cv.width,
+      vh = cv.height,
+      fit = (size, view, at) =>
+        size <= view
+          ? Math.round((size - view) / 2)
+          : Math.max(0, Math.min(size - view, Math.round(at - view / 2))),
+      // The part of the room you can see
+      rx = fit(ROOM.w, vw, down.x),
+      // On a phone, the buttons need the bottom half of the screen
+      ry = vw < ROOM.w ? -Math.min(vh - 60, Math.round(48 / sc)) : fit(ROOM.h, vh, down.y),
+      { f } = down,
+      { fire, bunk } = floor(),
+      site = S.site?.at?.f === f ? S.site : null,
+      all = denSpots(),
+      last = f === S.den.floors.length - 1,
+      L = [];
+    // Everything else is drawn from the map's point of view, so the camera goes where the room would be
+    cam.x = Math.round(DOOR.x - down.x) + rx;
+    cam.y = Math.round(DOOR.y - down.y) + ry;
+    const at = (p) => ({ x: cam.x - rx + p.x, y: cam.y - ry + p.y }),
+      flat = (im, p) =>
+        g.drawImage(im, Math.round(p.x - rx - im.width / 2), Math.round(p.y - ry - im.height / 2));
+    g.fillStyle = "#0b1110";
+    g.fillRect(0, 0, vw, vh);
+    g.drawImage(ROOMS[f ? 1 : 0], -rx, -ry);
+    if (f) flat(LADDER, { x: ROOM.up.x, y: ROOM.up.y - 18 });
+    if (!last) flat(HOLE, ROOM.down);
+    else if (S.site?.k === "floor") {
+      g.globalAlpha = 0.35 + 0.65 * Math.min(1, S.site.work / RECIPES.floor.work);
+      flat(HOLE, ROOM.down);
+      g.globalAlpha = 1;
+      const q = at(ROOM.down);
+      drawBar(q.x, q.y, 16, S.site.work / RECIPES.floor.work);
+    }
+    // Where the fire goes
+    if (!fire) {
+      const { x, y } = ROOM.fire;
+      g.fillStyle = "#6f4e30";
+      g.beginPath();
+      g.ellipse(x - rx, y - ry, 13, 7, 0, 0, 6.3);
+      g.fill();
+    }
+    for (const q of S.beds) if (q.f === f) flat(BED, ROOM.spots[q.s]);
+    if (placing)
+      for (const i of openSpots()) {
+        const p = ROOM.spots[i];
+        g.fillStyle = i === placing.s ? "#8fd07a99" : "#f1f7e833";
+        g.beginPath();
+        g.ellipse(p.x - rx, p.y - ry, 16, 8, 0, 0, 6.3);
+        g.fill();
+        g.globalAlpha = 0.75;
+        if (i === placing.s) flat(BED, p);
+        g.globalAlpha = 1;
+      }
+    if (site) {
+      const p = at(sitePlace(site.at));
+      L.push([
+        p.y - 4,
+        () => drawSite(p.x, p.y + (site.k === "bunk" ? 14 : 0), site.work / RECIPES[site.k].work, site.k),
+      ]);
+    }
+    const bed = at(ROOM.bunk);
+    if (bunk) L.push([bed.y, () => spr(BUNK, bed.x, bed.y + 14)]);
+    const drawPotHere = () => {
+      const p = at(ROOM.fire);
+      drawFire(p.x, p.y, fire.left > 0 ? 1 - fire.left / fire.of : 0, fire.n > 0, fire.ready);
+    };
+    if (fire) L.push([at(ROOM.fire).y, drawPotHere]);
+    for (const w of roomies()) {
+      const p = at(ROOM.spots[all[w.id].s]);
+      L.push([p.y + 3, () => drawWolf({ ...w, x: p.x, y: p.y + 4 })]);
+    }
+    // In bed, only his head sticks out
+    const abed = lying && bunk;
+    if (abed)
+      L.push([
+        bed.y + 1,
+        () => {
+          const im = BOY.d[0];
+          g.drawImage(
+            im,
+            0,
+            0,
+            im.width,
+            13,
+            Math.round(bed.x - cam.x - im.width / 2),
+            Math.round(bed.y - cam.y - 17),
+            im.width,
+            13,
+          );
+        },
+      ]);
+    else L.push([DOOR.y, () => drawBoy(boy())]);
+    for (const [, paint] of L.sort((a, b) => a[0] - b[0]))
+      try {
+        paint();
+      } catch (e) {
+        g.globalAlpha = 1;
+        oops(e);
+      }
+    // It's never very bright in there. A fire helps a lot.
+    const night = Math.max(gloom(), f ? 0.7 : 0);
+    g.fillStyle = `rgba(10,16,40,${0.14 + (fire ? 0.26 : 0.46) * night})`;
+    g.fillRect(0, 0, vw, vh);
+    g.globalCompositeOperation = "lighter";
+    const glow = (p, size, col, a) => {
+      for (const rad of [1, 0.88, 0.76, 0.64, 0.52, 0.4, 0.28, 0.16]) {
+        g.fillStyle = `rgba(${col},${a})`;
+        g.beginPath();
+        g.arc(p.x - rx, p.y - ry, size * rad + Math.sin(clock * 9 + rad * 60) * 1.2, 0, 6.3);
+        g.fill();
+      }
+    };
+    g.save();
+    g.beginPath();
+    g.rect(3 - rx, 2 - ry, ROOM.w - 6, ROOM.h - 4);
+    g.clip();
+    if (fire) glow({ x: ROOM.fire.x, y: ROOM.fire.y - 5 }, 96, "255,150,60", 0.025 + 0.025 * night);
+    if (!f && gloom() < 0.8) glow(ROOM.door, 46, "255,236,170", 0.035 * (1 - gloom()));
+    g.restore();
+    g.globalCompositeOperation = "source-over";
+    if (fire) drawPotHere();
+    if (sewing) drawBar(DOOR.x, DOOR.y, 38, sewing.t / sewing.of);
+    if (touch && !talking && !menu && !placing && !fading) drawStick(vh);
+    drawFloats();
+  }
   function draw() {
+    if (down) return drawDen();
     const me = boy(),
       vw = cv.width,
       vh = cv.height;
@@ -8369,7 +9193,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // Standing next to a guard post shows what it protects
     for (const q of S.posts) if (dist(q, me) < 40) drawReach(q);
     // The little beds, under everybody
-    for (const p of S.beds)
+    for (const p of S.den ? [] : S.beds)
       g.drawImage(BED, Math.round(p.x - cam.x - BED.width / 2), Math.round(p.y - cam.y - BED.height + 5));
     g.globalAlpha = clear("track");
     for (const t of g.globalAlpha ? trails : [])
@@ -8466,17 +9290,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
       drawFire(at.x, at.y, f.left > 0 ? 1 - f.left / f.of : 0, f.n > 0, f.ready);
     };
     const drawVillageFire = () => drawPot(FIRE, S.hearth, S.stove.village);
-    const drawOwnFire = () => S.fire && drawPot(S.fire, S.fire, S.stove.forest);
+    const drawOwnFire = () => {
+      for (const f of ownFires()) drawPot(f, f, f === S.fire ? S.stove.forest : f);
+    };
     L.push([FIRE.y, drawVillageFire]);
-    if (S.fire) L.push([S.fire.y, drawOwnFire]);
+    for (const f of ownFires()) L.push([f.y, () => drawPot(f, f, f === S.fire ? S.stove.forest : f)]);
     rocks.forEach(
       (k, i) => on(k.x, k.y) && L.push([k.y + 3, () => spr(ROCK[leftIn(i).length ? 0 : 1], k.x, k.y + 4)]),
     );
     bushes.forEach(
       (k, i) =>
-        on(k.x, k.y) && L.push([k.y + 3, () => spr(young(i) ? SPROUT : BUSH[bare(i) ? 1 : 0], k.x, k.y + 4)]),
+        !k.gone &&
+        on(k.x, k.y) &&
+        L.push([k.y + 3, () => spr(young(i) ? SPROUT : BUSH[bare(i) ? 1 : 0], k.x, k.y + 4)]),
     );
-    if (S.site)
+    if (S.den) L.push([DEN.y + 8, drawMound]);
+    if (S.site && !S.site.at && S.site.k !== "floor")
       L.push([S.site.y, () => drawSite(S.site.x, S.site.y, S.site.work / RECIPES[S.site.k].work, S.site.k)]);
     for (const q of S.bodies)
       if (on(q.x, q.y)) L.push([q.y - 6, () => drawBody(q.k, q.whole, q.n, q.f, q.x, q.y)]);
@@ -8516,14 +9345,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
     for (const q of S.benches) L.push([q.y, () => drawBench(q)]);
     for (const q of S.posts) L.push([q.y, () => spr(POST, q.x, q.y)]);
     // The one he made himself
-    if (S.chair)
+    for (const q of ownChairs())
       L.push([
-        S.chair.y,
+        q.y,
         () => {
-          const im = rocking === S.chair ? ROCKING : ROCKER;
+          const im = rocking === q ? ROCKING : ROCKER;
           g.save();
-          g.translate((S.chair.x - cam.x) | 0, (S.chair.y - cam.y) | 0);
-          if (rocking === S.chair) g.rotate(Math.sin(clock * 1.8 + 1) * 0.09);
+          g.translate((q.x - cam.x) | 0, (q.y - cam.y) | 0);
+          if (rocking === q) g.rotate(Math.sin(clock * 1.8 + 1) * 0.09);
           g.drawImage(im, -(im.width >> 1), -im.height);
           g.restore();
         },
@@ -8591,84 +9420,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
           g.globalAlpha = 1;
         },
       ]);
-    for (const b of [...S.beings, ...S.kin.filter((k) => !k.human)]) {
-      if (b.id === "boy")
-        L.push([
-          b.y,
-          () => {
-            const n = b.mv ? 1 + (((clock * 8) | 0) % 2) : 0,
-              me = S.bag ? BOYBAG : BOY;
-            if (rocking || (lying && inside)) return;
-            if (lying) {
-              const im = BOY.s[0];
-              g.save();
-              g.translate((b.x - cam.x) | 0, (b.y - cam.y) | 0);
-              g.rotate(-Math.PI / 2);
-              g.drawImage(im, -7, -9);
-              g.restore();
-            } else if (sitting) spr(SIT, b.x, b.y, b.f);
-            else
-              spr(
-                working || chop || carving || grab || sawing || sewing
-                  ? me.s[((clock * 5) | 0) % 2]
-                  : me[faceY][faceY === "s" ? (b.mv ? ((clock * 8) | 0) % 2 : 0) : n],
-                b.x,
-                b.y,
-                working || chop || carving || grab || sawing
-                  ? (carving
-                      ? S.bodies.find((q) => q.id === carving.id) || b
-                      : working
-                        ? S.site
-                        : grab || sawing || trees[chop.i]
-                    ).x < b.x
-                    ? -1
-                    : 1
-                  : faceY === "s"
-                    ? b.f
-                    : 1,
-              );
-          },
-        ]);
-      else
-        L.push([
-          b.y,
-          () => {
-            const a = ART[b.id],
-              up = napping(b) ? S.nap.up : 0;
-            spr(
-              howlT > 0 ? a.howl : b.lie ? a.lie : b.mv && ((clock * 8) | 0) % 2 ? a.b : a.a,
-              b.x,
-              b.y - up,
-              b.f,
-            );
-            if (up) drawSnore(b.x, b.y - up);
-            const x = (b.x - cam.x) | 0,
-              y = (b.y - cam.y - a.a.height - 4) | 0;
-            drawCarry(b, b.f * (a.a.width / 2), -a.a.height * 0.5);
-            if (b.collar || b.dog) drawCollar(b, a.a);
-            if (b.bag) {
-              const bx = Math.round(b.x - cam.x - b.f * 2),
-                by2 = Math.round(b.y - cam.y - a.a.height * (b.lie ? 0.45 : 0.68));
-              g.fillStyle = "#22302d";
-              g.fillRect(bx - 4, by2 - 1, 8, 7);
-              g.fillStyle = "#8a4b2c";
-              g.fillRect(bx - 3, by2, 6, 5);
-              g.fillStyle = "#c98a4f";
-              g.fillRect(bx - 3, by2, 6, 2);
-              g.fillStyle = "#ffd97a";
-              g.fillRect(bx - 1, by2 + 2, 2, 1);
-            }
-            if (lesson?.includes(b.id) && !likesFire(b)) drawBar(b.x, b.y, a.a.height + 6, b.fire);
-            if (b.cut > 0) drawBar(b.x, b.y, a.a.height + 6, b.cut / b.cutOf);
-            else if (b.sn > 0 && !b.mv && (b.tr || b.goal)) {
-              g.fillStyle = "#0a1613";
-              g.fillRect(x - 9, y, 18, 3);
-              g.fillStyle = "#8fd07a";
-              g.fillRect(x - 8, y + 1, ((16 * b.sn) / (b.goal ? CFG.gather : CFG.sniff)) | 0, 1);
-            }
-          },
-        ]);
-    }
+    for (const b of [...S.beings, ...S.kin.filter((k) => !k.human)])
+      if (b.id === "boy") L.push([b.y, () => drawBoy(b)]);
+      else if (!denned(b)) L.push([b.y, () => drawWolf(b)]);
     // One thing that can't be drawn shouldn't take the rest of the map with it
     for (const [, paint] of L.sort((a, b) => a[0] - b[0]))
       try {
@@ -8734,7 +9488,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ["farmer", person("farmer"), 30],
       ["hauler", person("hauler"), 30],
     ])
-      if (!talking && who && !who.with && !who.out && !who.mate && wants[id]())
+      if (!talking && who && !who.with && !who.out && !who.mate && !denned(who) && wants[id]())
         drawBubble(who.x, who.y - up + Math.sin(clock * 3) * 1.2);
     if (touch && S.stage !== "wake" && !talking && !menu && !placing && !fading) drawStick(vh);
     drawFloats();
@@ -8789,8 +9543,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ? [
             ...floats,
             {
-              x: on.id === "man" ? MAN.x : on.x,
-              y: (on.id === "man" ? MAN.y : on.y) - (on.human ? 27 : 20),
+              x: on.id === "man" ? MAN.x : seenAt(on).x,
+              y: (on.id === "man" ? MAN.y : seenAt(on).y) - (on.human ? 27 : 20),
               t: nameOf(on),
               c: "#fff",
               a: 1,
@@ -8804,6 +9558,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     t.lineWidth = 4;
     t.strokeStyle = "#0a1613";
     for (const f of words) {
+      // Whatever happens outside stays outside
+      if (down && dist(f, DOOR) > 160) continue;
       const x = (f.x - cam.x) * sc,
         y = (f.y - cam.y) * sc;
       t.font = `700 ${f.big ? 20 : 15}px 'Atkinson Hyperlegible',system-ui,sans-serif`;
@@ -8927,9 +9683,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
         y > b.y - tall - room && { b, d: dist(b, { x, y: y + tall / 2 }) };
     return (
       [
-        ...wolves().map((b) => hit(b, 13, 17)),
-        ...S.kin.map((b) => (b.human ? hit(b, 9, 24) : hit(b, 13, 17))),
-        ...(S.village ? S.people.map((b) => hit(b.id === "man" ? { ...b, ...MAN } : b, 9, 24)) : []),
+        ...(down ? roomies() : wolves().filter((b) => !denned(b))).map((b) => {
+          const q = hit({ ...b, ...seenAt(b) }, 13, 17);
+          return q && { b, d: q.d };
+        }),
+        ...(down ? [] : S.kin).map((b) => (b.human ? hit(b, 9, 24) : hit(b, 13, 17))),
+        ...(S.village && !down ? S.people.map((b) => hit(b.id === "man" ? { ...b, ...MAN } : b, 9, 24)) : []),
       ]
         .filter(Boolean)
         .sort((a, b) => a.d - b.d)[0]?.b || null
@@ -9021,7 +9780,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     lying = sitting = working = false;
     rocking = null;
     lesson = shoo = cooking = sawing = sewing = carving = grab = null;
-    told = placing = report = afterReport = scene = chop = inside = null;
+    told = placing = report = afterReport = scene = chop = inside = down = lessonAt = null;
     setLand([]);
     seeTrees();
     raid = [];
@@ -9386,6 +10145,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
     get cam() {
       return { ...cam, sc };
     },
+    get down() {
+      return down;
+    },
+    DOOR,
+    ROOM,
+    denSpots,
+    denned,
+    scared,
+    enterDen,
     get lesson() {
       return lesson;
     },
