@@ -469,7 +469,7 @@ export const CFG = {
   room: {
     furbed: { worth: 2, at: ["bed"], way: 1 },
     woodbed: { worth: 2, at: ["bed"], way: -1 },
-    hearth: { worth: 1, at: ["fire"], way: -1 },
+    fire: { worth: 1, at: ["fire"], way: -1 }, // the same fire he builds anywhere else
     tree: { worth: 1, at: ["left", "right"], way: 1 },
     table: { worth: 1, at: ["left", "right"], way: -1 },
   },
@@ -578,6 +578,7 @@ export const CFG = {
   // Anybody in the middle gets along with both sides. For the boy: past one edge the wolves can't understand him, and past the other the village can't.
   fading: 40, // the wolves start to sound far away
   blurry: 60, // and so do the people
+  found: 60, // how wild he turns out to be when he finally looks at himself
   feral: 70, // above this the village doesn't understand him anymore
   deaf: 30, // below this they don't understand him anymore
 
@@ -814,13 +815,6 @@ const inRoom = (k) =>
 Object.assign(RECIPES, {
   furbed: { name: "Fur pile", about: inRoom("furbed"), needs: { fur: 3 }, work: 3, where: "hut" },
   woodbed: { name: "Wooden bed", about: inRoom("woodbed"), needs: { board: 4 }, work: 4, where: "hut" },
-  hearth: {
-    name: "Fireplace",
-    about: inRoom("hearth"),
-    needs: { stone: 5, branch: 3 },
-    work: 4,
-    where: "hut",
-  },
   tree: { name: "Little tree", about: inRoom("tree"), needs: { branch: 4, stone: 2 }, work: 3, where: "hut" },
   table: { name: "Table", about: inRoom("table"), needs: { board: 3 }, work: 3, where: "hut" },
 });
@@ -2179,13 +2173,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
     middle = (n) => n >= CFG.deaf && n <= CFG.feral,
     // The three goals show up at the very end, once he thinks about himself too
     goalsOn = () => S.goalsTold,
-    // What the village asked for: a fur pile for the hunter, and a fireplace for the cook
+    // What the village asked for: a fur pile for the hunter, and a fire for the cook
     furnished = (id, k) => {
       const p = person(id),
         q = p && bedroom(p);
       return !q || Object.values(q.has).includes(k);
     },
-    cozyDone = () => S.cozyTown && furnished("hunter", "furbed") && furnished("cook", "hearth");
+    cozyDone = () => S.cozyTown && furnished("hunter", "furbed") && furnished("cook", "fire");
   // How much wilder (or tamer, below 0) a night's comfort makes somebody
   const pull = (parts, kind) =>
       Object.entries(CFG.ways[kind]).reduce((a, [k, way]) => a + way * (parts[k] || 0), 0),
@@ -2194,8 +2188,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // What to write after a comfort
     way = (k, kind) => ({ 1: ", wilder", [-1]: ", tamer" })[CFG.ways[kind][k]] || "";
   // He's looked after everybody else. Now it's his turn.
+  // Everything he learned over there was making him tamer the whole time, and he's the last one to notice.
+  const lookAtSelf = () => {
+    boy().wild = CFG.found;
+    S.tamed = true;
+  };
   function bridgeTalk() {
     S.goalsTold = true;
+    lookAtSelf();
     talk(
       "The middle of the bridge",
       "The wolves have soft beds. The hunter's floor is warm. Everybody has had dinner.\n\nYou stop walking, and you try to remember when somebody asked how you slept.",
@@ -2204,16 +2204,26 @@ export function createGame(canvas, onUi, saveNo = 1) {
           "Look at yourself in the water",
           () =>
             talk(
-              "You forgot somebody",
-              `Your comfort counts too, and it changes you the same way.\n\nYou have two halves. What the wolves do makes you wilder, and what the people do makes you tamer. Today's list shows both now.`,
+              "You've been changing too",
+              `You used to be 100 wild. The first time you crossed this bridge, everybody over there was just noise.\n\nThen you learned to cook. You learned their words. You sat in a chair. You've been losing your wildness this whole time, and you're ${CFG.found} now.\n\nYou were so busy with everybody else that you didn't notice.`,
               [
                 [
-                  "Look both ways",
+                  "Growl, just to check",
                   () =>
                     talk(
-                      "Three things to look after",
-                      `You, the forest and the village.\n\nTry to keep all three between ${CFG.deaf} and ${CFG.feral}. If you get too tame, the wolves won't understand you. If you get too wild, the people won't.`,
-                      [["Keep walking", save]],
+                      "You still can",
+                      "It sounds a little different than it used to.\n\nYour own comfort counts from now on, and it changes you like it changes everybody else. What the wolves do makes you wilder, and what the people do makes you tamer. Today's list shows both halves.",
+                      [
+                        [
+                          "Look both ways",
+                          () =>
+                            talk(
+                              "Three things to look after",
+                              `You, the forest and the village.\n\nTry to keep all three between ${CFG.deaf} and ${CFG.feral}. Below ${CFG.deaf}, the wolves won't understand you. Above ${CFG.feral}, the people won't.`,
+                              [["Keep walking", save]],
+                            ),
+                        ],
+                      ],
                     ),
                 ],
               ],
@@ -2284,17 +2294,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
             [
               "Leave him there",
               () =>
-                furnished("cook", "hearth")
+                furnished("cook", "fire")
                   ? save()
                   : talk(
                       "The cook",
                       "He's looking in through the door. He cooks for everybody all day, next to the biggest fire in the village.\n\nThen he goes home, and it's cold.",
-                      [["He needs a fireplace", save]],
+                      [["He needs a fire of his own", save]],
                     ),
             ],
           ],
         );
-    if (id === "cook" && k === "hearth")
+    if (id === "cook" && k === "fire")
       scene = () =>
         talk(
           "The cook",
@@ -2316,7 +2326,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "It changes people too",
-              `It works the same way over here. Things from the forest make people wilder: a fur pile ${CFG.room.furbed.worth}, a day in the forest ${v.forest}, howling back ${v.howl}. Things from the village make them tamer: a fireplace ${CFG.room.hearth.worth}, a storehouse that's half full ${v.store}.\n\n${howWild(two, "person")}`,
+              `It works the same way over here. Things from the forest make people wilder: a fur pile ${CFG.room.furbed.worth}, a day in the forest ${v.forest}, howling back ${v.howl}. Things from the village make them tamer: a fire ${CFG.room.fire.worth}, a storehouse that's half full ${v.store}.\n\n${howWild(two, "person")}`,
               [
                 [
                   "Look at everybody",
@@ -2790,7 +2800,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         () =>
           talk(
             "You can put things in here",
-            "There's a spot for a bed, one for a fireplace, and one in each corner. Press C in here to see what fits.\n\nEverything is comfort for whoever sleeps here.",
+            "There's a spot for a bed, one for a fire, and one in each corner. Press C in here to see what fits.\n\nEverything is comfort for whoever sleeps here.",
             [["Keep going", save]],
           ),
       ],
@@ -4582,7 +4592,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ...(S.roomKnown
       ? [
           ...(S.furKnown ? ["furbed"] : []),
-          ...(S.fireKnown && (goalsOn() || furnished("hunter", "furbed")) ? ["hearth"] : []),
           ...(goalsOn() ? ["tree", ...(S.axe ? ["woodbed", "table"] : [])] : []),
         ]
       : []),
@@ -4598,7 +4607,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const cannot = (k) =>
     S.site && !RECIPES[k].gives
       ? "Finish what you started first."
-      : CFG.room[k] && !hutIn
+      : CFG.room[k] && k !== "fire" && !hutIn
         ? "Go into a hut first."
         : hutIn && !CFG.room[k] && !RECIPES[k].gives
           ? "Go outside first."
@@ -4815,7 +4824,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     } else if (site.k === "bunk") {
       S.den.floors[site.at.f].bunk = true;
       note("You built yourself a bed in the den.");
-    } else if (CFG.room[site.k]) {
+    } else if (site.at?.h) {
       const { has } = abode(site.at.h),
         old = has[site.at.s];
       // Whatever was there before gets taken apart
@@ -8463,7 +8472,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const more = lacking(S.site);
       // Something for the village is what he's doing right now
       (S.site.k === "bench" ||
-        (!goalsOn() && ["bed", "furbed", "hearth"].includes(S.site.k)) ||
+        (!goalsOn() && (["bed", "furbed"].includes(S.site.k) || (S.site.k === "fire" && S.site.at?.h))) ||
         (["hut", "stall", "stock"].includes(S.site.k) && !inForest(S.site))
         ? add
         : side)(
@@ -8638,11 +8647,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
             ? `Press C inside his house, and make him a fur pile. His house is at the bottom right of the village. You have ${needs("furbed")}.`
             : "Go into his house. It's the one at the bottom right of the village.",
         );
-    else if (!goalsOn() && !furnished("cook", "hearth"))
-      S.site?.k !== "hearth" &&
+    else if (!goalsOn() && !furnished("cook", "fire"))
+      S.site?.k !== "fire" &&
         add(
           "The cook's house is cold",
-          `Press C inside his house, and build him a fireplace. It's the one at the top right of the village. You have ${needs("hearth")}.`,
+          `Press C inside his house, and build him a fire, just like yours. It's the one at the top right of the village. You have ${needs("fire")}.`,
         );
     else if (!S.fill)
       add("The old man again", wait("man", "fillIt", "He's looking at the storehouse and sighing."));
@@ -8954,7 +8963,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       id,
       name: RECIPES[id].name,
       about:
-        id === "bed" && S.den ? RECIPES.bed.about.replace("in the pile", "in the den") : RECIPES[id].about,
+        id === "fire" && hutIn
+          ? inRoom("fire")
+          : id === "bed" && S.den
+            ? RECIPES.bed.about.replace("in the pile", "in the den")
+            : RECIPES[id].about,
       needs: Object.entries(RECIPES[id].needs).map(([m, n]) => ({
         id: m,
         name: THINGS[m],
@@ -9594,7 +9607,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       lang: !S.phrases.length
         ? null
         : here() === "forest"
-          ? { name: "Wolf", n: Math.round(boy().wild), low: deaf() }
+          ? // He doesn't know this one until he looks at himself
+            goalsOn()
+            ? { name: "Wolf", n: Math.round(boy().wild), low: deaf() }
+            : null
           : { name: "Latin", n: S.lang, low: false },
       goals: talking || placing ? null : quests(),
       today: !talking && !placing && todayOn() ? today() : null,
@@ -10236,7 +10252,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       }
       if (k === "furbed")
         g.drawImage(BED, Math.round(R[s].x - rx - BED.width / 2), Math.round(R[s].y - ry - 4));
-      else if (k === "hearth") L.push([o.y, () => drawFire(o.x, o.y, 0, false)]);
+      else if (k === "fire") L.push([o.y, () => drawFire(o.x, o.y, 0, false)]);
       else if (k) L.push([o.y, () => spr(art[k], o.x, o.y + 8)]);
       else {
         g.fillStyle = "#96703f88";
@@ -10270,7 +10286,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         g.globalAlpha = 1;
         oops(e);
       }
-    const warmth = q.has.fire === "hearth";
+    const warmth = q.has.fire === "fire";
     g.fillStyle = `rgba(10,16,40,${0.05 + (warmth ? 0.25 : 0.45) * night})`;
     g.fillRect(0, 0, vw, vh);
     if (warmth) {
@@ -11137,6 +11153,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
         S.good = fresh().good;
       } else S.wildWolf = S.cozyTown = S.wildTown = S.goalsTold = true;
     }
+    // Fires in huts used to have a recipe of their own
+    for (const q of [...S.huts, ...Object.values(S.houses)]) {
+      const has = q.has || q;
+      if (has.fire === "hearth") has.fire = "fire";
+    }
+    if (S.site?.k === "hearth") S.site.k = "fire";
     // Fill in anything newer than the save
     S.mine = { ...fresh().mine, ...S.mine };
     S.beings = S.beings.map((b) => ({ ...being(b.id, b.name, 0, 0, "rest"), ...b }));
@@ -11166,6 +11188,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
         : { cook: "cook", hunter: "hunt" }[p.id] || null;
     // Before being too wild cost him anything
     if (saved.tamed === undefined) S.tamed = S.comfort && boy().wild <= CFG.feral;
+    // He used to find out about his number while it was still 100
+    if (S.goalsTold && !S.tamed) {
+      lookAtSelf();
+      note(`You've been losing your wildness this whole time. You're ${CFG.found} wild now.`);
+    }
     boy().teach ||= 1; // saves from before teaching was a skill
     // Before pockets: everything he had is in the forest now, and there was one stockpile with no size
     if (!saved.pocket) {
