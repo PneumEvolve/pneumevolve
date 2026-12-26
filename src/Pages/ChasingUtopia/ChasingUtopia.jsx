@@ -1282,8 +1282,8 @@ function Letter({ thing, text, children, onSend }) {
 }
 
 // Contracts from the city
-function Mail({ menu, onSend, onClose }) {
-  const { open } = menu;
+function Mail({ menu, onSend, onJob, onClose }) {
+  const { open, job } = menu;
   return (
     <div className="cu-menu cu-craft cu-shop" role="dialog" aria-label="The mailbox">
       <MenuTop title="The mailbox" hotkey="E" onClose={onClose} />
@@ -1309,6 +1309,20 @@ function Mail({ menu, onSend, onClose }) {
       <Letter thing={open} text={`${menu.price} copper each`} onSend={onSend}>
         {open.name}, as much as you want{open.sent > 0 && `. ${open.sent} sent today`}
       </Letter>
+      <h3>A job in the city</h3>
+      <div className="cu-recipe">
+        <div>
+          <h3>{job.name}</h3>
+          <p>
+            {job.about} Go over the bridge at the top of the village within {job.late} seconds of waking up,
+            or somebody else gets it. It takes until dusk.
+          </p>
+          {job.warn && <p className="cu-warn">{job.warn}</p>}
+        </div>
+        <button disabled={job.taken} onClick={onJob}>
+          {job.taken ? "See you tomorrow" : "Work tomorrow"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -1552,6 +1566,7 @@ export default function ChasingUtopia() {
           <Mail
             menu={ui.menu}
             onSend={(id, n) => game.current?.send(id, n)}
+            onJob={() => game.current?.takeJob()}
             onClose={() => game.current?.closeMenu()}
           />
         )}

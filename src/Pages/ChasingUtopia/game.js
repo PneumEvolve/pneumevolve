@@ -147,6 +147,110 @@ const BELL = paint(30, 28, [
   ["#22302d", 18, 18, 9, 4],
   ["#d9b98c", 19, 19, 7, 2],
 ]);
+// The weaving shop in the city
+const SHOP = {
+  w: 188,
+  h: 164,
+  seats: [
+    { x: 34, y: 78 },
+    { x: 94, y: 78 },
+    { x: 154, y: 78 },
+  ],
+  baskets: [
+    { x: 30, y: 134, c: "red" },
+    { x: 62, y: 134, c: "blue" },
+    { x: 94, y: 134, c: "yellow" },
+  ],
+  counter: { x: 156, y: 134 },
+  start: { x: 124, y: 112 },
+};
+const DYE = { red: ["#d8455f", "#9c2a42"], blue: ["#4a86d8", "#2d5796"], yellow: ["#f2c14e", "#b98420"] };
+const WEAVERS = [
+  ["#c9ccd1", "#6f7fb0", "#4d5a85"],
+  ["#5a2f1b", "#c06a7f", "#8e4659"],
+  ["#1d1b26", "#4f9a84", "#32705e"],
+];
+const SHOPPIC = (() => {
+  const { w, h } = SHOP,
+    c = paint(w, h, [["#22302d", 0, 0, w, h]]),
+    g = c.getContext("2d"),
+    f = (col, ...box) => {
+      g.fillStyle = col;
+      g.fillRect(...box);
+    };
+  // White walls and a stone floor. Nothing in here comes from a forest.
+  f("#e6dfcf", 3, 3, w - 6, 42);
+  f("#cfc5b0", 3, 41, w - 6, 4);
+  f("#8d8576", 3, 45, w - 6, 2);
+  f("#b9b2a4", 3, 47, w - 6, h - 50);
+  for (let y = 47, i = 0; y < h - 4; y += 12, i++) {
+    f("#a39b8b", 3, y + 11, w - 6, 1);
+    for (let x = 14 + (i % 2) * 14; x < w - 4; x += 28) f("#a39b8b", x, y, 1, 11);
+  }
+  // The counter
+  const k = SHOP.counter;
+  f("#22302d", k.x - 25, k.y - 6, 50, 22);
+  f("#b98a5a", k.x - 24, k.y - 5, 48, 8);
+  f("#d9b98c", k.x - 24, k.y - 5, 48, 2);
+  f("#8a5f39", k.x - 24, k.y + 3, 48, 12);
+  f("#f2c14e", k.x + 12, k.y - 3, 4, 3);
+  return c;
+})();
+const LOOM = paint(38, 32, [
+  ["#22302d", 0, 0, 38, 32],
+  ["#8a5f39", 1, 1, 5, 30],
+  ["#8a5f39", 32, 1, 5, 30],
+  ["#b98a5a", 1, 1, 36, 4],
+  ["#b98a5a", 1, 25, 36, 4],
+  ["#f1ead9", 6, 5, 26, 20],
+  ...Array.from({ length: 8 }, (_, i) => ["#d5ccb6", 8 + i * 3, 5, 1, 20]),
+]);
+const BASKETS = Object.fromEntries(
+  Object.entries(DYE).map(([k, [a, b]]) => [
+    k,
+    paint(24, 20, [
+      ["#22302d", 1, 6, 22, 14],
+      ["#a9794b", 2, 9, 20, 10],
+      ["#7f5b38", 2, 12, 20, 2],
+      ["#7f5b38", 2, 16, 20, 2],
+      ["#22302d", 3, 0, 10, 9],
+      ["#22302d", 11, 1, 10, 8],
+      [a, 4, 1, 8, 7],
+      [a, 12, 2, 8, 6],
+      [b, 4, 4, 8, 1],
+      [b, 12, 5, 8, 1],
+      [b, 7, 1, 1, 7],
+    ]),
+  ]),
+);
+// The stream at the top of the village, with a bridge over it and a path up from the fire
+const NORTH = 784; // where that bridge is
+const BROOK = { y: 31, w: 3200, x: -800, h: 238 };
+const BROOKPIC = (() => {
+  const c = paint(BROOK.w, BROOK.h, []),
+    g = c.getContext("2d"),
+    at = NORTH - BROOK.x;
+  for (let y = 26; y < BROOK.h; y++) {
+    g.fillStyle = "#b89660";
+    g.fillRect(at - 6 + Math.round(Math.sin(y / 23) * 2), y, 12, 1);
+  }
+  for (let x = 0; x < BROOK.w; x++) {
+    const up = Math.round(Math.sin(x / 41) * 2 + Math.sin(x / 13));
+    g.fillStyle = "#c2a06a";
+    g.fillRect(x, 0, 1, 29 + up);
+    g.fillStyle = "#2f6fa3";
+    g.fillRect(x, 0, 1, 25 + up);
+    g.fillStyle = "#3f88bd";
+    g.fillRect(x, 0, 1, 22 + up);
+  }
+  for (let y = 0; y < 34; y += 5) {
+    g.fillStyle = "#5d3d2a";
+    g.fillRect(at - 13, y, 26, 5);
+    g.fillStyle = y % 2 ? "#a9794b" : "#bb8a58";
+    g.fillRect(at - 12, y, 24, 4);
+  }
+  return c;
+})();
 // A box on a pole with a little flag
 const MAILBOX = paint(18, 26, [
   ["#22302d", 7, 12, 5, 14],
@@ -505,6 +609,7 @@ export const CFG = {
       bunk: -1,
       town: -1,
       bell: -1,
+      city: -1,
       wildroom: 1,
       tameroom: -1,
     },
@@ -669,6 +774,20 @@ export const CFG = {
   woodGain: 0.05, // what the boy learns from each tree he chops and each log he saws
   buildGain: 0.15, // and from each thing he builds
   woodEach: 2, // logs a day for each level, for somebody with the job
+  // Working in the city. A shift goes from whenever he gets there until dusk.
+  city: {
+    bridge: NORTH, // the bridge at the top of the village
+    late: 20, // seconds after waking up. Later than this, somebody else gets the job
+    wild: 50, // they don't let in anybody who's wilder than this
+    work: 3, // comfort for his human half
+    pay: { thread: 2, towel: 6, blanket: 12, shirt: 20 },
+    learn: { thread: 0.035, towel: 0.08, blanket: 0.1, shirt: 0.12 },
+    call: 14, // seconds before a weaver gets up and gets the thread herself
+    busy: 4, // how long a thread lasts her
+    order: 7, // seconds between orders
+    weave: 1.6, // seconds at the loom for each color
+    time: { towel: 24, blanket: 32, shirt: 36 }, // before an order is gone
+  },
   // The city's mailbox
   mail: {
     open: 2, // copper for each cooked meat. There's always room for more
@@ -1110,6 +1229,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     guard: 0,
     farm: 0,
     wood: 0,
+    weave: 0, // only the boy, so far
     log: false, // carrying one to the workbench
     cuts: null, // trees they chopped today: [day, how many]
     reaped: null, // carrots they picked today: [day, how many]
@@ -1208,6 +1328,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     offers: [], // what the city wants: { id, k, n, pay, has }
     owed: 0, // copper that's coming in the morning
     fedCity: 0, // cooked meat sent today
+    shift: null, // { day }: when they're expecting him at the weaving shop
+    shifts: 0, // how many he's worked
+    cityDay: 0, // the last day he worked there
     roomKnown: false, // he's been inside a hut
     houses: { 1: {}, 2: {}, 3: {} }, // what's inside the houses that were already there
     heapKnown: false, // somebody in the village fell asleep on the ground, and liked it
@@ -1422,6 +1545,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     chop = null, // the tree being chopped: { i, t }
     inside = null, // the hut the boy is asleep in, or DOOR if it's the den
     hutIn = null, // the hut he's inside of: { h: which one, x, y }
+    shop = null, // his shift at the weaving shop in the city, while he's there
     down = null, // where he is inside the den: { f: which floor, x, y }
     lessonAt = null, // the fire he's teaching at
     // something that happens once it closes
@@ -1890,7 +2014,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return [s ? `${s} silver` : "", c || !s ? `${c} copper` : ""].filter(Boolean).join(" and ");
     };
   const seeTrees = () => {
-    trees.forEach((t, i) => (t.gone = !!t.thin || S.gone.includes(i)));
+    // Nothing grows in the stream, or on the path to the bridge
+    const stream = (t) => inVillage(t) && (t.y < 40 || (Math.abs(t.x - CFG.city.bridge) < 22 && t.y < 230));
+    trees.forEach((t, i) => (t.gone = !!t.thin || S.gone.includes(i) || stream(t)));
     // The ones he planted remember it themselves
     bushes.forEach((q, i) => q.day === undefined && (q.gone = S.goneBush.includes(i)));
   };
@@ -2383,7 +2509,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // The next piece of learning comfort, if it's time for it. True if one of them just started
   function comfortStory() {
-    if (S.stage !== "play" || goalsOn() || !S.home || down || hutIn) return false;
+    if (S.stage !== "play" || goalsOn() || !S.home || down || hutIn || shop) return false;
     const day = sky() === "light",
       cook = person("cook");
     if (!S.wildWolf) {
@@ -2780,7 +2906,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // Things he only thinks of because of somebody in the village. True if one of them just started
   function villageIdeas() {
-    if (S.stage !== "play" || !goalsOn() || feral() || hutIn || !inVillage(boy()) || sky() !== "light")
+    if (
+      S.stage !== "play" ||
+      !goalsOn() ||
+      feral() ||
+      hutIn ||
+      shop ||
+      !inVillage(boy()) ||
+      sky() !== "light"
+    )
       return false;
     const close = (p, d) => p && !p.with && !p.out && dist(p, boy()) < d;
     // One at a time: the bell, then fur clothes, then the pile
@@ -3136,7 +3270,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const wolfHalf = () => sum(S.mine, Object.keys(CFG.wolfHalf)) + (S.mine.den || 0) + (S.mine.wildroom || 0),
     humanHalf = () =>
       sum(S.mine, Object.keys(CFG.humanHalf)) +
-      ["room", "hearth", "bunk", "town", "bell", "tameroom"].reduce((a, k) => a + (S.mine[k] || 0), 0),
+      ["room", "hearth", "bunk", "town", "bell", "tameroom", "city"].reduce(
+        (a, k) => a + (S.mine[k] || 0),
+        0,
+      ),
     forestTotal = () =>
       (S.goalsTold ? wolfHalf() : 0) + wolves().reduce((a, w) => a + (w.last ? sum(w.last) : 0), 0);
 
@@ -5032,7 +5169,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         sideOf(t) === mySide(b) &&
         t.x > X0 + 24 &&
         t.x < X1 - 24 &&
-        t.y > 34 &&
+        t.y > 44 &&
         t.y < HH - 26 &&
         (b.human || safe(b, t) === t);
     if (b.tree != null && trees[b.tree] && ok(trees[b.tree], b.tree)) return b.tree;
@@ -5187,6 +5324,20 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   const mailMenu = () => ({
     kind: "mail",
+    job: {
+      taken: !!S.shift,
+      name: "The weaving shop",
+      about: !boy().weave
+        ? "Bring thread to three weavers. You don't have to know anything yet."
+        : boy().weave < 1
+          ? `Bring thread to three weavers. You're at ${fmt(boy().weave)} weaving, and at 1 you get your own loom.`
+          : `They have a loom for you. You're at ${fmt(boy().weave)} weaving.`,
+      late: CFG.city.late,
+      warn:
+        boy().wild > CFG.city.wild
+          ? `They only take people who are ${CFG.city.wild} wild or less. You're ${Math.round(boy().wild)}, so get tamer before the morning.`
+          : "",
+    },
     owed: S.owed,
     price: CFG.mail.open,
     open: {
@@ -5208,6 +5359,243 @@ export function createGame(canvas, onUi, saveNo = 1) {
       most: Math.min(have(o.k), o.n - o.has),
     })),
   });
+
+  // ---------- Working in the city ----------
+  // The road north, over the stream at the top of the village. The boy is the only one who ever goes there.
+  const onBridge = (x) => Math.abs(x - CFG.city.bridge) < 11,
+    inStream = (x, y) => y < BROOK.y && x > riverX(y) + RW / 2 && !onBridge(x);
+  function northRoad() {
+    const me = boy(),
+      c = CFG.city,
+      back = () => Object.assign(me, { x: c.bridge, y: BROOK.y + 9, mv: false });
+    back();
+    keys = {};
+    stick = null;
+    if (S.shift?.day !== S.day)
+      return talk(
+        "The road to the city",
+        S.shift
+          ? "They're expecting you tomorrow, right after you wake up."
+          : S.mails.length
+            ? "It goes on for a very long time. Nobody at the end of it is expecting you.\n\nThere's a page about jobs in the mailbox."
+            : "It goes on for a very long time. Nobody at the end of it is expecting you.",
+        [["Turn around", null]],
+      );
+    S.shift = null;
+    if (me.wild > c.wild)
+      return talk(
+        "The weaving shop",
+        `A door opens a little bit. Somebody looks at your feet, then your hair, then your teeth.\n\nThe door closes again. They only take people who are ${c.wild} wild or less, and you're ${Math.round(me.wild)}.`,
+        [["Close your mouth", save]],
+      );
+    // Nobody else comes along to work
+    for (const p of workers()) if (p.with) Object.assign(p, homeOf(p), { with: false, mv: false, f: -1 });
+    for (const w of wolves()) if (w.job === "follow") w.job = "hunt";
+    startShift();
+  }
+  const COLORS = Object.keys(DYE),
+    oneOf = (list) => list[(Math.random() * list.length) | 0],
+    // How many colors each thing takes
+    GOODS = { towel: 1, blanket: 2, shirt: 3 },
+    GOODNAME = { towel: "towel", blanket: "striped blanket", shirt: "shirt" },
+    canWeave = (k) => boy().weave >= GOODS[k],
+    // Where something in the shop is on the canvas. It's far away from everything else.
+    AWAY = 100000,
+    inShop = (o) => ({ x: AWAY + o.x, y: o.y }),
+    byShop = (o, d) => Math.hypot(o.x - shop.x, o.y - shop.y) < d,
+    shopPop = (o, t, c, big) => pop(AWAY + o.x, o.y, t, c, big);
+  function startShift() {
+    const own = boy().weave >= 1,
+      first = !S.shifts;
+    WEAVERS.forEach((look, i) => dress("weaver" + i, look));
+    floats = [];
+    shop = {
+      ...SHOP.start,
+      own, // his own loom, or bringing thread to everybody else's
+      hand: null, // { c } for thread, or { k, steps } for something finished
+      seats: SHOP.seats.map((_, i) => ({ c: null, left: 0, busy: 1 + i * 2.5 })),
+      orders: [],
+      next: 1,
+      loom: null, // { id: which order, done: colors so far, work, of }
+      earned: 0,
+      made: 0,
+      from: S.t,
+    };
+    faceY = "u";
+    const lines = own
+      ? [
+          "Your own loom",
+          "The one in the middle is empty. Somebody put a little cushion on the chair.\n\nOrders go up on the wall. Pick one, get the colors in the right order, and stand at your loom until each one is done. Then put it on the counter before the time runs out.\n\nThe grey ones are for the others.",
+        ]
+      : [
+          "The weaving shop",
+          "Three people, three looms, and more colors than you've ever seen in one place. All of them start talking at once.\n\nThey hold up a color when they need more of it. Get it from the baskets, and bring it to whoever is asking.",
+        ];
+    if (first || (own && !S.loomSeen)) {
+      if (own) S.loomSeen = true;
+      talk(...lines, [["Get to work", save]]);
+    }
+  }
+  function endShift() {
+    const { earned, made, own } = shop,
+      me = boy();
+    shop = null;
+    floats = [];
+    Object.assign(me, { x: CFG.city.bridge, y: BROOK.y + 9, mv: false });
+    faceY = "d";
+    S.shifts++;
+    S.cityDay = S.day;
+    gain("copper", earned);
+    note(`You worked in the city, and made ${earned} copper.`);
+    talk(
+      "Dusk",
+      `${own ? `You finished ${made} ${made === 1 ? "order" : "orders"}.` : `You brought them ${made} ${made === 1 ? "thread" : "threads"}.`} One of the weavers counts ${earned} copper into your hand, and you walk home before it gets dark.${!own && me.weave >= 1 ? "\n\nShe points at an empty loom, and then at you. Next time, that one's yours." : ""}`,
+      [["Go home", save]],
+    );
+  }
+  function newOrder() {
+    const kinds = Object.keys(GOODS),
+      mine = kinds.filter(canWeave),
+      above = kinds.find((k) => !canWeave(k)),
+      // The hardest one he knows comes up the most
+      other = above && Math.random() < 0.2,
+      k = other ? above : Math.random() < 0.6 ? mine[mine.length - 1] : oneOf(mine),
+      steps = [];
+    while (steps.length < GOODS[k]) {
+      const c = oneOf(COLORS);
+      if (c !== steps[steps.length - 1]) steps.push(c);
+    }
+    const of = other ? 8 : CFG.city.time[k];
+    shop.orders.push({ id: Math.random(), k, steps, other, left: of, of });
+  }
+  // Learning in the city: the number goes up over his head there
+  const learnWeave = (g) => improve("weave", g);
+  function workShift(vx, vy, dt) {
+    const me = boy(),
+      c = CFG.city;
+    if (S.t >= CFG.evening) return endShift();
+    if (me.mv) {
+      const d = Math.hypot(vx, vy),
+        v = CFG.speed.boy * strength() * dt;
+      shop.x = Math.max(12, Math.min(SHOP.w - 12, shop.x + (vx / d) * v));
+      shop.y = Math.max(84, Math.min(SHOP.h - 10, shop.y + (vy / d) * v));
+      // Around the baskets and the counter, not over them
+      if (shop.y > 122 && (shop.x < 112 || shop.x > 128)) shop.y = Math.min(shop.y, 122);
+      if (Math.abs(vx) > 0.01) me.f = Math.sign(vx);
+      faceY = Math.abs(vx) >= Math.abs(vy) * 0.9 ? "s" : vy < 0 ? "u" : "d";
+    }
+    if (!shop.own) {
+      for (const [i, q] of shop.seats.entries()) {
+        if (q.c) {
+          if ((q.left -= dt) > 0) continue;
+          shopPop(SHOP.seats[i], "never mind", "#ffc9ad");
+          Object.assign(q, { c: null, busy: c.busy });
+        } else if ((q.busy -= dt) <= 0) Object.assign(q, { c: oneOf(COLORS), left: c.call });
+      }
+      return;
+    }
+    if ((shop.next -= dt) <= 0) {
+      shop.next = c.order;
+      if (shop.orders.length < 3) newOrder();
+    }
+    for (const o of [...shop.orders]) {
+      if (o.made || (o.left -= dt) > 0) continue;
+      shop.orders = shop.orders.filter((q) => q !== o);
+      if (shop.loom?.id === o.id) {
+        shop.loom = null;
+        shopPop(SHOP.seats[1], "too late", "#ffc9ad");
+      }
+    }
+    // Weaving goes by itself while he stands there
+    const m = shop.loom;
+    if (!m?.c || me.mv || !byShop(SHOP.seats[1], 34)) return;
+    m.work += dt * (1 + 0.25 * (me.weave - 1)) * strength();
+    if (m.work < c.weave) return;
+    const o = shop.orders.find((q) => q.id === m.id);
+    m.done.push(m.c);
+    m.c = null;
+    m.work = 0;
+    if (m.done.length < o.steps.length) return;
+    o.made = true;
+    shop.loom = null;
+    shop.hand = { k: o.k, steps: o.steps, id: o.id };
+    shopPop(SHOP.seats[1], GOODNAME[o.k], "#ffe27a", true);
+  }
+  // Which order a color would go to: the one on the loom, or the oldest one that starts with it
+  const wanted = (c) => {
+    const m = shop.loom;
+    if (m) {
+      const o = shop.orders.find((q) => q.id === m.id);
+      return !m.c && o.steps[m.done.length] === c ? o : null;
+    }
+    return shop.orders.find((o) => !o.other && !o.made && o.steps[0] === c) || null;
+  };
+  function shopOption() {
+    const { hand, own } = shop,
+      c = CFG.city,
+      near = [
+        ...SHOP.baskets.map((q) => ({ q, basket: q.c })),
+        ...SHOP.seats.map((q, i) => ({ q, seat: i })),
+        { q: SHOP.counter, counter: true },
+      ]
+        .map((o) => ({ ...o, d: Math.hypot(o.q.x - shop.x, o.q.y - shop.y) }))
+        .filter((o) => o.d < 34)
+        .sort((a, b) => a.d - b.d)[0];
+    if (!near) return null;
+    if (near.basket) {
+      if (hand?.k || hand?.c === near.basket) return null;
+      return { l: `Take the ${near.basket} thread`, f: () => (shop.hand = { c: near.basket }) };
+    }
+    if (near.counter) {
+      if (!hand?.k) return null;
+      return {
+        l: `Hand over the ${GOODNAME[hand.k]}`,
+        f: () => {
+          shop.orders = shop.orders.filter((o) => o.id !== hand.id);
+          shop.hand = null;
+          shop.made++;
+          shop.earned += c.pay[hand.k];
+          shopPop(SHOP.counter, `+${c.pay[hand.k]} copper`, "#ffcf8a");
+          learnWeave(c.learn[hand.k]);
+        },
+      };
+    }
+    if (!own) {
+      const q = shop.seats[near.seat];
+      if (!hand?.c || !q.c) return null;
+      return {
+        l: `Give the ${hand.c} thread`,
+        f: () => {
+          if (q.c !== hand.c) return shopPop(SHOP.seats[near.seat], `not ${hand.c}, ${q.c}`, "#ffc9ad");
+          shop.hand = null;
+          shop.made++;
+          shop.earned += c.pay.thread;
+          Object.assign(q, { c: null, busy: c.busy });
+          shopPop(SHOP.seats[near.seat], `+${c.pay.thread} copper`, "#ffcf8a");
+          learnWeave(c.learn.thread);
+        },
+      };
+    }
+    if (near.seat !== 1 || !hand?.c) return null;
+    return {
+      l: `Weave with ${hand.c}`,
+      f: () => {
+        const o = wanted(hand.c);
+        if (!o)
+          return shopPop(SHOP.seats[1], shop.loom ? "not that one yet" : "nobody wants that", "#ffc9ad");
+        shop.loom ||= { id: o.id, done: [], work: 0 };
+        shop.loom.c = hand.c;
+        shop.hand = null;
+      },
+    };
+  }
+  // The job in the mailbox
+  function takeJob() {
+    if (menu !== "mail" || S.shift) return;
+    S.shift = { day: S.day + 1 };
+    note("They're expecting you at the weaving shop tomorrow morning.");
+    emit();
+  }
 
   // ---------- The workbench ----------
   // It works like a fire: put some logs on it, stand there, and they turn into boards one at a time
@@ -5783,6 +6171,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     guard: "guard",
     farm: "farm",
     wood: "woodwork",
+    weave: "weave",
     teach: "teach",
   };
   // Everybody else gets better at whatever they're doing, and their number shows up the same way
@@ -5807,9 +6196,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     grow(me, k, g);
     if (me[k] === was) return;
     const level = Math.floor(me[k] + 1e-6) > Math.floor(was + 1e-6);
+    const at = shop ? inShop(shop) : me;
     pop(
-      me.x,
-      me.y - (k === "teach" ? 46 : 36),
+      at.x,
+      at.y - (k === "teach" ? 46 : 36),
       `${SAY[k]} ${fmt(me[k])}${level ? "!" : ""}`,
       level ? "#ffe27a" : "#8fd07a",
       level,
@@ -5888,6 +6278,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     S.stage === "play" &&
     !down &&
     !hutIn &&
+    !shop &&
     !deaf() &&
     inForest(boy()) &&
     dist(boy(), DEN) < 190 &&
@@ -7250,6 +7641,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const p =
       !down &&
       !hutIn &&
+      !shop &&
       pounceable()
         .filter((p) => dist(p, me) < CFG.reach + 4)
         .sort((a, b) => dist(a, me) - dist(b, me))[0];
@@ -7282,6 +7674,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (cooking) return { l: `Stop cooking (${cooking.n} left)`, f: () => (cooking = null) };
     if (down) return denOption();
     if (hutIn) return hutOption();
+    if (shop) return shopOption();
     // Walking up to a door comes before whoever is standing in it
     const inn =
       S.stage === "play" && !me.mv && abodes().find((q) => Math.hypot(q.x - me.x, q.y + 13 - me.y) < 15);
@@ -7457,7 +7850,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // What pressing E does: everything he can gather. It has its own button, so it never gets in the way of a hunt.
   function reach() {
     const me = boy();
-    if (talking || menu || fading || placing || down || hutIn || resting() || cooking || sawing || sewing)
+    if (
+      talking ||
+      menu ||
+      fading ||
+      placing ||
+      down ||
+      hutIn ||
+      shop ||
+      resting() ||
+      cooking ||
+      sawing ||
+      sewing
+    )
       return null;
     if (carving) return { l: "Harvesting", f: () => {} };
     if (chop) return { l: "Chopping", f: () => {} };
@@ -7571,7 +7976,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const atPile = () => Math.hypot(boy().x - DEN.x, (boy().y - DEN.y) * 1.4) < 52;
 
   // The panel (F), crafting (C) and the log (L) open anywhere, and pause the game
-  const canMenu = () => S.stage === "play" && !talking && !menu && !fading && !placing;
+  const canMenu = () => S.stage === "play" && !shop && !talking && !menu && !fading && !placing;
   function openMenu(which) {
     if (!canMenu()) return;
     menu = which;
@@ -7807,6 +8212,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   },
                 ]
               : []),
+            ...(S.shift?.day === S.day || S.cityDay === S.day
+              ? [{ label: "Work in the city", human: true, done: S.cityDay === S.day, worth: CFG.city.work }]
+              : []),
             { label: "Sit in your chair", human: true, done: S.rocked === S.day, worth: b.chair },
             ...(S.fireKnown
               ? [
@@ -8038,6 +8446,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       hearth: yes(S.comfort && inDen && S.fireWarm && floor().fire, d.hearth),
       bunk: yes(S.comfort && inDen && floor().bunk, d.bunk),
       chair: yes(S.comfort && S.rocked === S.day, b.chair),
+      city: yes(S.comfort && S.cityDay === S.day, CFG.city.work),
     };
     S.slept = inDen ? "den" : woods ? "hut" : indoors ? "town" : inPile ? "pile" : null;
     // One night on his own in the forest, and they come looking for him
@@ -8298,6 +8707,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         guard: "Guarding",
         farm: "Farming",
         wood: "Woodworking",
+        weave: "Weaving",
         teach: "Teaching",
       },
       ate = Object.entries(S.eaten).map(([k, n]) => some(k, n));
@@ -8433,6 +8843,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     town: "village",
     bell: "bell",
     tameroom: "village things in the hut",
+    city: "work in the city",
   };
   const TOWN_WHY = {
     meal: "ate",
@@ -8469,6 +8880,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ...(S.mine.bell ? [["Rang the bell", S.mine.bell, CFG.bellHalf, true]] : []),
     ...(S.mine.tameroom ? [["Village things in the hut", S.mine.tameroom, S.mine.tameroom, true]] : []),
     ["Sat in your chair", S.mine.chair || 0, CFG.humanHalf.chair, true],
+    ...(S.mine.city ? [["Worked in the city", S.mine.city, CFG.city.work, true]] : []),
     ...(S.slept === "den"
       ? [
           ["Slept indoors", S.mine.room, CFG.denHalf.room, true],
@@ -8546,13 +8958,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (down) walkDen(vx, vy, dt);
       if (hutIn) walkHut(vx, vy, dt);
     }
-    if (me.mv && !down && !hutIn) {
+    if (shop) workShift(vx, vy, dt);
+    if (talking) return;
+    if (me.mv && !down && !hutIn && !shop) {
       const d = Math.hypot(vx, vy),
         s = CFG.speed.boy * strength() * dt,
         nx = me.x + (vx / d) * s,
         ny = me.y + (vy / d) * s;
-      if (!wet(nx, me.y)) me.x = nx;
-      if (!wet(me.x, ny)) me.y = ny;
+      if (!wet(nx, me.y) && !(inStream(nx, me.y) && !inStream(me.x, me.y))) me.x = nx;
+      if (!wet(me.x, ny) && !(ny < me.y && inStream(me.x, ny))) me.y = ny;
       if (Math.abs(vx) > 0.01) me.f = Math.sign(vx);
       faceY = Math.abs(vx) >= Math.abs(vy) * 0.9 ? "s" : vy < 0 ? "u" : "d";
       const bx = me.x,
@@ -8563,7 +8977,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         const side = vx * (me.y - by0) - vy * (me.x - bx) >= 0 ? 1 : -1;
         const sx = me.x - (vy / d) * s * 0.7 * side,
           sy = me.y + (vx / d) * s * 0.7 * side;
-        if (!wet(sx, sy)) {
+        if (!wet(sx, sy) && !inStream(sx, sy)) {
           me.x = sx;
           me.y = sy;
         }
@@ -8580,6 +8994,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
           toast("There's nothing over there you need.");
         }
       }
+    }
+    if (S.stage === "play" && !shop && me.y < 23 && inVillage(me) && onBridge(me.x)) return northRoad();
+    if (S.shift && !shop && (S.shift.day < S.day || (S.shift.day === S.day && S.t > CFG.city.late))) {
+      S.shift = null;
+      note("You didn't show up at the weaving shop, so somebody else got the job today.");
     }
     if (S.stage === "play") {
       S.t += dt;
@@ -8636,7 +9055,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // Walking into the village with raw meat gets everybody's attention
     if (S.stage === "play" && !S.seenMeat && pocket("meat") && inVillage(me) && dist(me, FIRE) < 105)
       return meatTalk();
-    if (S.farm?.scene && sky() === "light" && me.x > riverX(me.y) + RW + 14) return farmScene();
+    if (S.farm?.scene && !shop && sky() === "light" && me.x > riverX(me.y) + RW + 14) return farmScene();
     // Every second or so: late breakfasts, and what's filling up the storehouse
     if ((tick += dt) > 1) {
       tick = 0;
@@ -8792,6 +9211,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       h = hunter(),
       trader = person("trader"),
       farmer = person("farmer");
+    // Somebody's waiting for him
+    if (S.shift?.day === S.day)
+      add(
+        "Be at work",
+        `Go over the bridge at the top of the village. You have ${Math.max(0, Math.ceil(CFG.city.late - S.t))} seconds.`,
+      );
     // ----- The story, in order -----
     if (deaf())
       add(
@@ -9213,6 +9638,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
       );
     if (S.mailKnown && !S.mails.length && S.site?.k !== "mailbox")
       side("Write to the city", `Press C to build a mailbox in the village. You have ${needs("mailbox")}.`);
+    if (S.shift?.day === S.day + 1)
+      side(
+        "Work tomorrow",
+        `Be on the bridge at the top of the village within ${CFG.city.late} seconds of waking up. ${me.wild > CFG.city.wild ? `You have to be ${CFG.city.wild} wild or less, and you're ${Math.round(me.wild)}.` : "It takes all day, until dusk."}`,
+      );
+    else if (S.mailSeen && !S.shifts && !S.shift)
+      side("Get a job in the city", "There's one in the mailbox. They only take you if you show up early.");
     if (S.mails.length && !S.mailSeen) side("Check the mailbox", "See what the city wants to buy.");
     const carver = [...wolves(), ...workers()].sort((a, b) => b.wood - a.wood)[0];
     if (S.axe && S.benches.length && carver && carver.wood < 1)
@@ -9672,6 +10104,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
             ? "One whole night at a guard post gets you to 1."
             : "Deer get scared of you from farther away with every level.",
         farm: `Whoever follows you while you pick or plant learns it. Somebody with the Farm job picks ${CFG.farmEach} carrots a day for every level.`,
+        weave:
+          me.weave < 1
+            ? "At 1, you get your own loom at the weaving shop."
+            : me.weave < 2
+              ? "You can weave towels. At 2, you get orders for striped blankets."
+              : me.weave < 3
+                ? "You can weave towels and striped blankets. At 3, you get orders for shirts."
+                : "You can weave towels, striped blankets and shirts.",
         wood: `One log makes ${boards(me)} boards. You chop, saw and build faster with every level, and whoever follows you learns it.`,
         haul: "Whoever follows you can learn it. Haulers walk faster with every level.",
         teach:
@@ -9715,6 +10155,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ...(me.guard ? [["Guarding", "guard"]] : []),
           ...(S.farming ? [["Farming", "farm"]] : []),
           ...(S.axe ? [["Woodworking", "wood"]] : []),
+          ...(me.weave ? [["Weaving", "weave"]] : []),
           ...(me.teach ? [["Teaching", "teach"]] : []),
         ].map(([n, k]) => [n, fmt(me[k]), levels[k]]),
         carry: [
@@ -9886,7 +10327,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       copper: S.coin ? S.copper % CFG.silver : null,
       silver: S.coin ? Math.floor(S.copper / CFG.silver) : 0,
       pocket:
-        S.stage === "wake"
+        S.stage === "wake" || shop
           ? null
           : {
               max: slots(),
@@ -9914,8 +10355,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
             ? { name: "Wolf", n: Math.round(boy().wild), low: deaf() }
             : null
           : { name: "Latin", n: S.lang, low: false },
-      goals: talking || placing ? null : quests(),
-      today: !talking && !placing && todayOn() ? today() : null,
+      goals: talking || placing || shop ? null : quests(),
+      today: !talking && !placing && !shop && todayOn() ? today() : null,
       // Until he counts himself, the list is just for whichever side he's on
       view: goalsOn()
         ? { ...S.view }
@@ -10528,6 +10969,160 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ])
       g.drawImage(BED, x + a - (BED.width >> 1), y + b - (BED.height >> 1));
   }
+  // ---------- The weaving shop ----------
+  // A towel, a blanket or a shirt, in its own colors
+  function drawGood(k, steps, x, y) {
+    const box = (c, ...b) => {
+        g.fillStyle = c;
+        g.fillRect(x + b[0], y + b[1], b[2], b[3]);
+      },
+      col = (i) => DYE[steps[i]] || DYE.red;
+    if (k === "towel") {
+      box("#22302d", 0, 0, 12, 14);
+      box(col(0)[0], 1, 1, 10, 12);
+      box(col(0)[1], 1, 10, 10, 1);
+    } else if (k === "blanket") {
+      box("#22302d", 0, 0, 16, 14);
+      for (let i = 0; i < 4; i++) box(col(i % 2)[0], 1, 1 + i * 3, 14, 3);
+    } else {
+      box("#22302d", 3, 0, 12, 15);
+      box("#22302d", 0, 1, 18, 7);
+      box(col(0)[0], 4, 1, 10, 13);
+      box(col(1)[0], 1, 2, 3, 5);
+      box(col(1)[0], 14, 2, 3, 5);
+      for (let i = 0; i < 3; i++) box(col(2)[0], 8, 4 + i * 3, 2, 2);
+    }
+  }
+  function drawThread(c, x, y) {
+    g.fillStyle = "#22302d";
+    g.fillRect(x - 5, y - 5, 10, 10);
+    g.fillStyle = DYE[c][0];
+    g.fillRect(x - 4, y - 4, 8, 8);
+    g.fillStyle = DYE[c][1];
+    g.fillRect(x - 4, y - 1, 8, 1);
+    g.fillRect(x - 4, y + 2, 8, 1);
+  }
+  function drawShop() {
+    const vw = cv.width,
+      vh = cv.height,
+      me = boy(),
+      R = SHOP,
+      rx = Math.round((R.w - vw) / 2),
+      ry = cv.width * sc < 640 ? -Math.min(Math.max(8, vh - R.h - 100), 40) : Math.round((R.h - vh) / 2),
+      L = [];
+    cam.x = AWAY + rx;
+    cam.y = ry;
+    const X = (x) => Math.round(x - rx),
+      Y = (y) => Math.round(y - ry),
+      bar = (x, y, w, part, c = "#8fd07a") => {
+        g.fillStyle = "#0a1613";
+        g.fillRect(X(x), Y(y), w, 4);
+        g.fillStyle = part < 0.3 ? "#e2512f" : c;
+        g.fillRect(X(x) + 1, Y(y) + 1, Math.round((w - 2) * Math.max(0, Math.min(1, part))), 2);
+      };
+    g.fillStyle = "#0b1110";
+    g.fillRect(0, 0, vw, vh);
+    g.drawImage(SHOPPIC, X(0), Y(0));
+    // How long until dusk
+    bar(3, 0, R.w - 6, (CFG.evening - S.t) / (CFG.evening - shop.from), "#ffe27a");
+    R.seats.forEach((q, i) => {
+      const his = shop.own && i === 1,
+        seat = shop.seats[i],
+        m = his ? shop.loom : null;
+      L.push([
+        q.y - 8,
+        () => {
+          g.drawImage(LOOM, X(q.x - 19), Y(q.y - 40));
+          // What's on the loom so far
+          const rows = his
+            ? [...(m?.done || []), ...(m?.c ? [m.c] : [])]
+            : [COLORS[(i + ((clock / 9) | 0)) % 3]];
+          rows.forEach((c, n) => {
+            const full = his && n === rows.length - 1 && m?.c ? m.work / CFG.city.weave : his ? 1 : 0.7;
+            g.fillStyle = DYE[c][0];
+            g.fillRect(X(q.x - 13), Y(q.y - 34 + n * 6), Math.round(26 * full), 6);
+          });
+        },
+      ]);
+      if (!his)
+        L.push([
+          q.y,
+          () => {
+            const p = inShop(q);
+            spr(
+              seat.c
+                ? sprites("weaver" + i, false).d[0]
+                : sprites("weaver" + i, false).u[((clock * 3 + i) | 0) % 2],
+              p.x,
+              p.y,
+            );
+          },
+        ]);
+      if (!shop.own && seat.c)
+        L.push([
+          999,
+          () => {
+            const x = X(q.x),
+              y = Y(q.y - 50);
+            g.fillStyle = "#22302d";
+            g.fillRect(x - 10, y - 9, 20, 18);
+            g.fillRect(x - 2, y + 9, 4, 3);
+            g.fillStyle = "#fffdf6";
+            g.fillRect(x - 9, y - 8, 18, 16);
+            drawThread(seat.c, x, y - 1);
+            bar(q.x - 10, q.y - 66, 20, seat.left / CFG.city.call);
+          },
+        ]);
+    });
+    for (const q of R.baskets) L.push([q.y, () => g.drawImage(BASKETS[q.c], X(q.x - 12), Y(q.y - 10))]);
+    // The orders on the wall
+    if (shop.own)
+      shop.orders.forEach((o, i) => {
+        const x = 6 + i * 60,
+          m = shop.loom?.id === o.id ? shop.loom : null;
+        L.push([
+          998,
+          () => {
+            g.globalAlpha = o.other ? 0.45 : 1;
+            g.fillStyle = m ? "#ffe27a" : "#22302d";
+            g.fillRect(X(x), Y(5), 56, 34);
+            g.fillStyle = "#fffdf6";
+            g.fillRect(X(x + 1), Y(6), 54, 32);
+            drawGood(o.k, o.steps, X(x + 5), Y(10));
+            o.steps.forEach((c, n) => {
+              drawThread(c, X(x + 31 + (n % 3) * 9), Y(17));
+              if (m && n < m.done.length) {
+                g.fillStyle = "#22302d";
+                g.fillRect(X(x + 28 + n * 9), Y(24), 7, 2);
+              }
+            });
+            if (!o.made) bar(x + 3, 32, 50, o.left / o.of);
+            g.globalAlpha = 1;
+          },
+        ]);
+      });
+    const at = inShop(shop);
+    L.push([
+      shop.y,
+      () => {
+        drawBoy({ ...me, ...at });
+        const h = shop.hand;
+        if (h?.c) drawThread(h.c, X(shop.x + me.f * 9), Y(shop.y - 12));
+        else if (h) drawGood(h.k, h.steps, X(shop.x - 8), Y(shop.y - 44));
+        if (shop.loom?.c && !me.mv && byShop(R.seats[1], 34))
+          drawBar(at.x, at.y, 40, shop.loom.work / CFG.city.weave);
+      },
+    ]);
+    for (const [, paint] of L.sort((a, b) => a[0] - b[0]))
+      try {
+        paint();
+      } catch (e) {
+        g.globalAlpha = 1;
+        oops(e);
+      }
+    if (touch && !talking && !menu && !fading) drawStick(vh);
+    drawFloats();
+  }
   // ---------- Inside a hut ----------
   // Whoever lives here, as a place on the map
   const hostAt = () => ({
@@ -10750,6 +11345,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function draw() {
     if (down) return drawDen();
     if (hutIn) return drawHut();
+    if (shop) return drawShop();
     const me = boy(),
       vw = cv.width,
       vh = cv.height;
@@ -10762,6 +11358,23 @@ export function createGame(canvas, onUi, saveNo = 1) {
     g.drawImage(ground, -cam.x, -cam.y);
     for (const s of strips)
       if (s.x < cam.x + vw && s.x + STRIP > cam.x) g.drawImage(s.c, s.x - cam.x, -cam.y);
+    // The stream at the top. It runs into the river, so it starts there.
+    if (cam.y < BROOK.h) {
+      const from = Math.max(riverX(8) + RW - 5, cam.x),
+        to2 = Math.min(cam.x + vw, X1);
+      if (to2 > from)
+        g.drawImage(
+          BROOKPIC,
+          from - BROOK.x,
+          0,
+          to2 - from,
+          BROOK.h,
+          from - cam.x,
+          -cam.y,
+          to2 - from,
+          BROOK.h,
+        );
+    }
     g.fillStyle = "#7fc0e6";
     for (let i = 0; i < 60; i++) {
       const y = ((i * 37 + clock * 9) % HH) | 0;
@@ -11143,7 +11756,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     t.strokeStyle = "#0a1613";
     for (const f of words) {
       // Whatever happens outside stays outside
-      if ((down && dist(f, DOOR) > 160) || (hutIn && dist(f, boy()) > 90)) continue;
+      if ((down && dist(f, DOOR) > 160) || (hutIn && dist(f, boy()) > 90) || !!shop !== f.x > AWAY / 2)
+        continue;
       const x = (f.x - cam.x) * sc,
         y = (f.y - cam.y) * sc;
       t.font = `700 ${f.big ? 20 : 15}px 'Atkinson Hyperlegible',system-ui,sans-serif`;
@@ -11267,15 +11881,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
         y > b.y - tall - room && { b, d: dist(b, { x, y: y + tall / 2 }) };
     return (
       [
-        ...(hutIn ? [] : down ? roomies() : wolves().filter((b) => !denned(b))).map((b) => {
+        ...(hutIn || shop ? [] : down ? roomies() : wolves().filter((b) => !denned(b))).map((b) => {
           const q = hit({ ...b, ...seenAt(b) }, 13, 17);
           return q && { b, d: q.d };
         }),
-        ...(down || hutIn ? [] : S.kin).map((b) => (b.human ? hit(b, 9, 24) : hit(b, 13, 17))),
+        ...(down || hutIn || shop ? [] : S.kin).map((b) => (b.human ? hit(b, 9, 24) : hit(b, 13, 17))),
         ...(hutIn && host() ? [hit({ ...host(), ...hostAt() }, 9, 24)] : [])
           .filter(Boolean)
           .map((q) => ({ b: host(), d: q.d })),
-        ...(S.village && !down && !hutIn
+        ...(S.village && !down && !hutIn && !shop
           ? S.people.map((b) => hit(b.id === "man" ? { ...b, ...MAN } : b, 9, 24))
           : []),
       ]
@@ -11369,7 +11983,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     lying = sitting = working = false;
     rocking = null;
     lesson = shoo = cooking = sawing = sewing = carving = grab = null;
-    told = placing = report = afterReport = scene = chop = inside = down = hutIn = lessonAt = null;
+    told = placing = report = afterReport = scene = chop = inside = down = hutIn = shop = lessonAt = null;
     setLand([]);
     seeTrees();
     raid = [];
@@ -11784,6 +12398,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
     get down() {
       return down;
     },
+    get keys() {
+      return keys;
+    },
+    get shop() {
+      return shop;
+    },
+    SHOP,
+    wanted: (c) => wanted(c),
     get hutIn() {
       return hutIn;
     },
@@ -11869,6 +12491,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     sell,
     buy,
     send,
+    takeJob,
     takeApart,
     place: () => place(true),
     cancel: () => place(false),
