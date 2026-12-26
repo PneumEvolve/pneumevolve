@@ -1236,6 +1236,10 @@
   border-color: var(--cu-leaf);
   color: var(--cu-ink);
 }
+.cu-spot .cu-wrong {
+  margin: 8px 0 4px;
+  color: #ffb08c;
+}
 .cu-undo {
   margin-top: 6px;
 }

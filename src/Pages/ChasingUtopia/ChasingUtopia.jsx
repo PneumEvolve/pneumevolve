@@ -1066,6 +1066,7 @@ function Store({ menu, onMove, onAll, onKeep, onUnbuild, onOpen, onClose }) {
             </button>
           ))}
         </div>
+        {menu.wrong && <p className="cu-wrong">{menu.wrong}</p>}
         {menu.built && (
           <button className="cu-undo" onClick={() => onUnbuild(menu.open)}>
             Take it apart
