@@ -623,6 +623,9 @@ export const CFG = {
     bell: 2, // with the bell. Howling is worth the same
   },
   // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats, collars, beds, jobs and the den are extra.
+  // Everybody who's in the middle takes up to this much extra food to the other side every night, if it has less.
+  // They always leave this many days of food at home.
+  share: { each: 5, keep: 2, low: 2 }, // low: how many days of food are left when it says so on the list
   goodNight: 0.8, // how much of that makes a good night
   goodRow: 3, // good nights in a row that bring somebody new
   maxPack: 7, // including the boy. Every new piece of forest makes room for 2 more
@@ -1460,6 +1463,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     townShirt: 0,
     vest: 0,
     townVest: 0,
+    shared: null, // who took food to the other side last night
+    shareSeen: false,
     coming: {}, // what he bought from the city today
     clothKnown: false, // he learned to weave
     vestKnown: false, // the pup tried on a shirt
@@ -8655,6 +8660,82 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (p.hungry && feedPerson(p))
         pop(p.id === "man" ? MAN.x : p.x, (p.id === "man" ? MAN.y : p.y) - 28, "ate", "#ffd0b8");
   }
+  // ---------- Sharing ----------
+  // Being in the middle is what makes somebody think of the other side. How much food each side has, and for how many.
+  const mouths = (side) => livesIn(side).length,
+    foodOf = (side) =>
+      side === "forest"
+        ? packMeat() + S.meat + S.cooked
+        : S.town + S.townCooked + Math.floor(S.townBerries / CFG.berryMeal),
+    daysOf = (side) => foodOf(side) / Math.max(1, mouths(side)),
+    // Dogs and wildlings already live on the other side, so they eat there instead
+    sharers = (side) => (side === "forest" ? wolves() : S.people).filter((b) => middle(b.wild));
+  // One meat at a time, so nobody ends up with less than the side they're helping
+  function shareFood() {
+    for (const [from, to] of [
+      ["forest", "village"],
+      ["village", "forest"],
+    ]) {
+      const who = sharers(from),
+        gave = [];
+      for (const b of who) {
+        let n = 0;
+        while (n < CFG.share.each && daysOf(from) > Math.max(CFG.share.keep, daysOf(to) + 0.5)) {
+          const k = from === "forest" ? "meat" : S.town >= 1 ? "meat" : "cooked";
+          // It fits even when storage is full, like anything else somebody carries home
+          if (from === "forest") {
+            const w = [...wolves()].sort((a, c) => c.meat - a.meat)[0];
+            if (S.meat >= 1) S.meat--;
+            else if (w?.meat) w.meat--;
+            else break;
+          } else {
+            const at = key("village", k);
+            if (S[at] < 1) break;
+            S[at]--;
+          }
+          stash(to, k, 1, true);
+          n++;
+        }
+        if (n) gave.push([b, n]);
+      }
+      if (!gave.length) continue;
+      const total = gave.reduce((a, [, n]) => a + n, 0);
+      S.news.push(
+        from === "forest"
+          ? `${gave.length === 1 ? gave[0][0].name : `${gave.length} wolves`} took ${total} extra meat to the village.`
+          : `${gave.length === 1 ? gave[0][0].name : `${gave.length} people`} took ${total} extra food to the forest.`,
+      );
+      // They're still on the way home when he wakes up
+      gave.forEach(([b], i) => {
+        if (from === "forest") Object.assign(b, { x: STORE.x - 6 + i * 16, y: STORE.y + 26, lie: false });
+        else if (!b.with) Object.assign(b, { x: riverX(BR) - 22 - i * 12, y: BR });
+      });
+      S.shared = { day: S.day + 1, from, name: gave[0][0].name, n: total };
+    }
+  }
+  // The first time it happens
+  function shareTalk() {
+    const { from, name, n } = S.shared,
+      wolf = from === "forest";
+    S.shareSeen = true;
+    talk(
+      name,
+      wolf
+        ? `It isn't in the pile this morning. It's coming back over the bridge, and it looks very pleased with itself.\n\nThere's ${n} more meat in the village's storehouse than there was last night.`
+        : `There's food at the edge of the forest that wasn't there last night. ${name} is walking back over the bridge, very fast, and trying to look like nothing happened.`,
+      [
+        [
+          "Nobody asked them to",
+          () =>
+            talk(
+              "This is what the middle is for",
+              `Anybody who's between ${CFG.deaf} and ${CFG.feral} wild thinks about both sides. When their own side has plenty, they take up to ${CFG.share.each} food a night to the side that has less.\n\nAnybody who's too wild or too tame keeps everything at home. So the more of them you keep in the middle, the less you have to carry.`,
+              [["Keep going", save]],
+            ),
+        ],
+      ],
+    );
+  }
   // Morning comes whether or not you slept. The pile only comforts you if you were in it.
   function dawn(slept) {
     const pack = wolves(),
@@ -8744,6 +8825,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ...(heaped[p.id] ? {} : roomFor(bedroom(p))),
       };
     });
+    if (goalsOn()) shareFood();
     // Breakfast. A wolf eats what it's carrying first. If it has nothing, it gets some from whoever has the most,
     // then from storage, and then from what the boy is carrying. He always feeds himself.
     let fed = 0,
@@ -8819,7 +8901,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ["forest", "village"]
           .map((side) => {
             const all = livesIn(side);
-            return `${all.filter((b) => middle(b.wild)).length} of ${all.length} in the ${side} get along with both sides.`;
+            return `${all.filter((b) => middle(b.wild)).length} of ${all.length} in the ${side} are in the middle.`;
           })
           .join(" "),
       );
@@ -9187,6 +9269,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (talking || menu || fading || placing) return;
     if (S.denAsk) return clawTalk();
     if (S.floorAsk) return outsideTalk();
+    if (S.shared?.day === S.day && !S.shareSeen && !shop && !hutIn && S.stage === "play") return shareTalk();
     if (villageIdeas() || forestIdeas()) return;
     if (comfortStory()) return;
     const me = boy();
@@ -9491,6 +9574,20 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "Be at work",
         `Go over the bridge at the top of the village. You have ${Math.max(0, Math.ceil(CFG.city.late - S.t))} seconds.`,
       );
+    for (const side2 of goalsOn() ? ["village", "forest"] : []) {
+      const d = daysOf(side2),
+        other = side2 === "village" ? "forest" : "village",
+        n = sharers(other).length;
+      if (d >= CFG.share.low) continue;
+      side(
+        side2 === "village" ? "The village is running out of food" : "The pack is running out of food",
+        `There's enough for ${Math.floor(d)} more ${Math.floor(d) === 1 ? "day" : "days"}. ${
+          daysOf(other) > CFG.share.keep
+            ? `The ${other} has plenty. ${n ? `${n} of them ${n === 1 ? "is" : "are"} bringing some over every night` : "But nobody over there is in the middle, so nobody shares"}. You can carry some yourself, too.`
+            : `The ${other} doesn't have any extra. Somebody has to hunt more.`
+        }`,
+      );
+    }
     // ----- The story, in order -----
     if (deaf())
       add(
@@ -9993,6 +10090,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
 
   // Everything the React side needs to draw. It only hears about it when something changed.
   let lastUi = "";
+  const SHELF = Object.fromEntries(
+    Object.entries({
+      "Clothes and bags": ["bag", "pelt", "cloth", "shirt", "vest"],
+      "Homes and beds": "den floor bunk bed heap hut chair fire lamp furbed woodbed tree table".split(" "),
+      Growing: ["patch", "cotton", "post"],
+      Work: ["bench", "stock", "stall", "mailbox", "bell"],
+    }).flatMap(([name, ids]) => ids.map((id) => [id, name])),
+  );
   const craftMenu = () => ({
     kind: "craft",
     title: "Crafting",
@@ -10020,6 +10125,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         need: n,
       })),
       cannot: cannot(id),
+      group: SHELF[id] || "Work",
       gives: !!RECIPES[id].gives,
     })),
   });
@@ -10532,7 +10638,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const whoseGoal = (title) =>
     /live in the forest|turning into a wildling/.test(title)
       ? "village"
-      : /can't understand you|Make a bag|Try out your hut|Make yourself at home|Grow your own|You did it all|Finish your (bag|bed|rocking)/.test(
+      : /can't understand you|Make a bag|Be at work|Work tomorrow|in the city|to the city|the mailbox|cotton|Weave at home|Try out your hut|Make yourself at home|Grow your own|You did it all|Finish your (bag|bed|rocking)/.test(
             title,
           )
         ? "you"
@@ -10558,7 +10664,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
           name,
           all,
           n: `${all.length - wild - tame}/${all.length}`,
-          state: [wild && `${wild} too wild`, tame && `${tame} too tame`].filter(Boolean).join(", "),
+          state: [
+            all.length - wild - tame && `${all.length - wild - tame} sharing`,
+            wild && `${wild} too wild`,
+            tame && `${tame} too tame`,
+          ]
+            .filter(Boolean)
+            .join(", "),
+          note: goalsOn()
+            ? `Food for ${Math.floor(daysOf(id))} ${Math.floor(daysOf(id)) === 1 ? "day" : "days"}`
+            : "",
           how,
         };
       },
@@ -10591,27 +10706,56 @@ export function createGame(canvas, onUi, saveNo = 1) {
       },
       side("forest", "Forest", [
         "What changes the wolves",
-        `Every night. Wilder: howling ${c.howl}, and the pack catching something ${c.hunt}. Tamer: ${S.bellKnown ? `the bell ${c.bell}, ` : ""}a fire ${c.fire}, a village job ${c.job}, a treat ${c.treat}, a collar ${c.collar}, ${S.vestKnown ? `little clothes ${c.vest}, ` : ""}its own bed ${c.bed}, and being petted ${c.pet}. Eating and sleeping with the pack are just home. At ${CFG.feral} or less, a wolf gets along with people. At 0, it turns into a dog.`,
+        `Every wolf in the middle takes extra food to the village when the village has less.\n\nEvery night. Wilder: howling ${c.howl}, and the pack catching something ${c.hunt}. Tamer: ${S.bellKnown ? `the bell ${c.bell}, ` : ""}a fire ${c.fire}, a village job ${c.job}, a treat ${c.treat}, a collar ${c.collar}, ${S.vestKnown ? `little clothes ${c.vest}, ` : ""}its own bed ${c.bed}, and being petted ${c.pet}. Eating and sleeping with the pack are just home. At ${CFG.feral} or less, a wolf gets along with people. At 0, it turns into a dog.`,
       ]),
       side("village", "Village", [
         "What changes the people",
-        `Every night. Wilder: a day in the forest ${v.forest}, howling back ${v.howl}, ${S.peltKnown ? `fur clothes ${v.pelt}, ` : ""}${S.heapKnown ? `the village pile ${v.heap}, ` : ""}and a wolf guarding the carrots ${v.guard}. Tamer: ${S.bellKnown ? `the bell ${v.bell}, ` : ""}${S.clothKnown ? `human clothes ${v.shirt}, ` : ""}${CFG.storeNight} meat in the storehouse ${v.store}, and a carrot with dinner ${v.carrot}. Forest or village things in somebody's hut count too. Eating and having a home don't change anybody. At ${CFG.deaf} or more, a person gets along with wolves. At 100, they want to live in the forest.`,
+        `Everybody in the middle takes extra food to the forest when the forest has less.\n\nEvery night. Wilder: a day in the forest ${v.forest}, howling back ${v.howl}, ${S.peltKnown ? `fur clothes ${v.pelt}, ` : ""}${S.heapKnown ? `the village pile ${v.heap}, ` : ""}and a wolf guarding the carrots ${v.guard}. Tamer: ${S.bellKnown ? `the bell ${v.bell}, ` : ""}${S.clothKnown ? `human clothes ${v.shirt}, ` : ""}${CFG.storeNight} meat in the storehouse ${v.store}, and a carrot with dinner ${v.carrot}. Forest or village things in somebody's hut count too. Eating and having a home don't change anybody. At ${CFG.deaf} or more, a person gets along with wolves. At 100, they want to live in the forest.`,
       ]),
     ];
   }
+  // What matters most comes first: trouble, then things he already started, then new things to try, then teaching,
+  // and then growing.
+  const RANK = [
+      /running out of food|sleeping outside|waiting for orders|Keep the deer|Protect your|too far away/,
+      /^Finish your|^Work tomorrow|^Check the mailbox|turning into|wants to (move|live)/,
+      /^Teach /,
+      /comfortable$|is full$|^Room to grow|sign in the forest|People learn by watching/,
+    ],
+    rank = ([title]) => {
+      const i = RANK.findIndex((x) => x.test(title));
+      return i < 0 ? 1.5 : i;
+    },
+    // How close somebody is to learning it
+    nearly = ([, text]) => +(text.match(/ is at ([\d.]+)(?: of 1)?/)?.[1] || 0);
+  function shortList(list) {
+    const lessons = list.filter(([t]) => /^Teach /.test(t)).sort((a, b) => nearly(b) - nearly(a)),
+      rest = list.filter((q) => !lessons.includes(q));
+    // One lesson at a time: whichever is the closest to done
+    return [...rest, ...lessons.slice(0, 1)]
+      .map((q, i) => ({ q, i }))
+      .sort((a, b) => rank(a.q) - rank(b.q) || a.i - b.i)
+      .map((o) => o.q);
+  }
   const quests = () => {
-    const { main, also } = goals(),
+    const { main, also: every } = goals(),
+      also = every.filter(([t], i) => t !== main?.[0] && every.findIndex((q) => q[0] === t) === i),
       tell = ([title, text]) => [title, say(text)];
     if (!goalsOn())
       return {
         main: main && tell(main),
-        also: also.map(tell),
+        also: shortList(also).slice(0, 2).map(tell),
         bars: sides().filter((g) => (g.id === "forest" && S.wildWolf) || (g.id === "village" && S.wildTown)),
       };
     // Once he knows what comfort is, everything on the list belongs to one of the three goals
     const all = [main, ...also].filter(Boolean),
       three = sides().map((g) => {
-        const [step, ...more] = all.filter((q) => whoseGoal(q[0]) === g.id);
+        const mine = all.filter((q) => whoseGoal(q[0]) === g.id),
+          // Running out of food comes before anything. After that, the story.
+          story = mine.filter((q) => q === main),
+          others = shortList(mine.filter((q) => q !== main)),
+          hungry = others.filter((q) => /running out of food/.test(q[0])),
+          [step, ...more] = [...hungry, ...story, ...others.filter((q) => !hungry.includes(q))].slice(0, 3);
         return { ...g, step: step ? tell(step) : null, more: [...more, g.how].map(tell) };
       });
     return { main: null, also: [], three, first: main?.[0] || null };
@@ -12338,6 +12482,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const snap = () =>
     JSON.parse(
       JSON.stringify(S, (k, v) =>
+        // cut is how far along somebody's harvest is, but also which trees are down today, and those stay
+        (k !== "cut" || typeof v === "number") &&
         ["tr", "goal", "skip", "near", "nearAt", "bite", "cut", "wait", "held", "crop"].includes(k)
           ? undefined
           : v,
@@ -12787,6 +12933,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     get keys() {
       return keys;
     },
+    daysOf,
+    sharers,
     get shop() {
       return shop;
     },

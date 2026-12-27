@@ -1069,12 +1069,66 @@ function Log({ log, onClose }) {
 }
 
 // Pick something to make. The game then asks where to put it.
+let lastShelf = null; // which pile of recipes was open last time
+const SHELF = {
+  width: "100%",
+  marginTop: 8,
+  padding: "10px 12px",
+  border: "2px solid var(--cu-leaf)",
+  background: "var(--cu-black)",
+  color: "var(--cu-leaf)",
+  font: "inherit",
+  fontWeight: 700,
+  textAlign: "left",
+  cursor: "pointer",
+};
 function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
     (find(".cu-recipe button:not(:disabled)") || find("button"))?.focus({ preventScroll: true });
   }, []);
+  // A short list is just a list. A long one gets folded up, and remembers what was open last time.
+  const groups = [...new Set(menu.recipes.map((r) => r.group))],
+    fold = menu.recipes.length > 6 && groups.length > 1,
+    [shelf, setShelf] = useState(lastShelf),
+    pickShelf = (name) => setShelf((lastShelf = shelf === name ? null : name));
+  const recipe = (r) => (
+    <div className="cu-recipe" key={r.id}>
+      <div>
+        <h3>{r.name}</h3>
+        <p>{r.about}</p>
+        <p className="cu-carry">
+          {r.needs.map((m) => (
+            <span key={m.id} className={m.have < m.need ? "cu-short" : undefined}>
+              <img src={ICONS[m.id]} alt={m.name} />
+              <b>
+                {m.have}/{m.need}
+              </b>
+            </span>
+          ))}
+        </p>
+        {r.cannot && <p>{r.cannot}</p>}
+        {!r.gives && !r.cannot && r.needs.some((m) => m.have < m.need) && (
+          <p>You can pick a spot now, and bring the rest a little at a time.</p>
+        )}
+      </div>
+      {r.gives ? (
+        <span className="cu-two">
+          <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
+            Make
+          </button>
+          <button disabled={!!r.cannot} onClick={() => onMake(r.id, true)}>
+            Make all
+          </button>
+        </span>
+      ) : (
+        <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
+          Choose a spot
+        </button>
+      )}
+    </div>
+  );
   return (
     <div className="cu-menu cu-craft" role="dialog" aria-label={menu.title} ref={box}>
       <MenuTop title={menu.title} hotkey="C" onClose={onClose} />
@@ -1095,42 +1149,21 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
           <button onClick={onTakeApart}>Take it apart</button>
         </div>
       )}
-      {menu.recipes.map((r) => (
-        <div className="cu-recipe" key={r.id}>
-          <div>
-            <h3>{r.name}</h3>
-            <p>{r.about}</p>
-            <p className="cu-carry">
-              {r.needs.map((m) => (
-                <span key={m.id} className={m.have < m.need ? "cu-short" : undefined}>
-                  <img src={ICONS[m.id]} alt={m.name} />
-                  <b>
-                    {m.have}/{m.need}
-                  </b>
-                </span>
-              ))}
-            </p>
-            {r.cannot && <p>{r.cannot}</p>}
-            {!r.gives && !r.cannot && r.needs.some((m) => m.have < m.need) && (
-              <p>You can pick a spot now, and bring the rest a little at a time.</p>
-            )}
-          </div>
-          {r.gives ? (
-            <span className="cu-two">
-              <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
-                Make
+      {!fold && menu.recipes.map(recipe)}
+      {fold &&
+        groups.map((name) => {
+          const list = menu.recipes.filter((r) => r.group === name),
+            ready = list.filter((r) => !r.cannot && r.needs.every((m) => m.have >= m.need)).length;
+          return (
+            <div key={name}>
+              <button aria-expanded={shelf === name} onClick={() => pickShelf(name)} style={SHELF}>
+                {shelf === name ? "−" : "+"} {name} ({list.length})
+                {ready > 0 && shelf !== name && `, ${ready} ready`}
               </button>
-              <button disabled={!!r.cannot} onClick={() => onMake(r.id, true)}>
-                Make all
-              </button>
-            </span>
-          ) : (
-            <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
-              Choose a spot
-            </button>
-          )}
-        </div>
-      ))}
+              {shelf === name && list.map(recipe)}
+            </div>
+          );
+        })}
       {menu.recipes.length === 0 && <p className="cu-note">You don't know how to make anything yet.</p>}
     </div>
   );
