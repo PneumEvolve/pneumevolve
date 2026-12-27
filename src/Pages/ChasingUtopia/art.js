@@ -1026,34 +1026,11 @@ const furry = (im, pose) => {
               : "#7c5229",
       );
     }
-  // A fluffy collar, and a tail
+  // A fluffy collar
   if (pose === "s") {
     for (const [x, y] of [
       [4, 9],
       [8, 9],
-    ])
-      put(x, y, "#f0dfbd");
-    for (const [x, y] of [
-      [2, 11],
-      [1, 12],
-      [0, 13],
-      [0, 14],
-      [1, 15],
-      [2, 15],
-      [3, 14],
-      [3, 13],
-    ])
-      put(x, y, "#162220");
-    for (const [x, y] of [
-      [3, 12],
-      [2, 12],
-      [1, 13],
-      [2, 13],
-    ])
-      put(x, y, "#a3713f");
-    for (const [x, y] of [
-      [1, 14],
-      [2, 14],
     ])
       put(x, y, "#f0dfbd");
   } else {
@@ -1064,11 +1041,6 @@ const furry = (im, pose) => {
       [7, 9],
     ])
       put(x, y, "#f0dfbd");
-    if (pose === "u") {
-      for (const y of [11, 12, 13]) (put(6, y, "#c98a4f"), put(7, y, "#a3713f"));
-      for (const y of [11, 12, 13, 14]) (put(5, y, "#162220"), put(8, y, "#162220"));
-      for (const x of [6, 7]) (put(x, 14, "#f0dfbd"), put(x, 15, "#162220"));
-    }
   }
   return c;
 };
