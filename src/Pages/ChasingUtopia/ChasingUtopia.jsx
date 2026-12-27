@@ -4,11 +4,11 @@ import { createGame, lastSlot, listSaves, setSlot, wipeSave } from "./game.js";
 import { ICONS, MOONS, portrait } from "./art.js";
 import "./ChasingUtopia.css";
 
-function Bar({ value, max, className = "" }) {
+function Bar({ value, max, className = "", color }) {
   const width = max ? Math.min(100, (value / max) * 100) : 100;
   return (
     <span className={`cu-bar ${className}`}>
-      <i style={{ width: `${width}%` }} />
+      <i style={{ width: `${width}%`, background: color }} />
     </span>
   );
 }
@@ -17,12 +17,53 @@ const SKY = { light: "Light", dusk: "Getting dark", dark: "Dark", dawn: "Getting
 // One moon for each of the 6 days, and then it starts over
 const MOON = ["Full moon", "Half moon", "Crescent moon", "New moon", "Crescent moon", "Half moon"];
 
+// Green is wilder and purple is tamer, everywhere
+const TINT = { 1: "var(--cu-leaf)", [-1]: "#c9a9ff" };
+const Way = ({ way, children }) => (
+  <b style={way ? { color: TINT[way] } : undefined}>
+    {children}
+    {way ? <span className="cu-hide">{way > 0 ? " wilder" : " tamer"}</span> : null}
+  </b>
+);
+// Finds the comfort in a sentence and colors it. "+3 comfort every day, and 3 wilder" is all one color.
+function Tint({ children }) {
+  if (typeof children !== "string") return children;
+  const w = /wilder/.test(children),
+    m = /tamer/.test(children),
+    whole = w === m ? 0 : w ? 1 : -1;
+  return children.split(/(?<=[.!?\n])/).map((part, i) => {
+    const both = /\d+ wilder/.test(part) && /\d+ tamer/.test(part),
+      all = both ? 0 : /\d+ wilder/.test(part) ? 1 : /\d+ tamer/.test(part) ? -1 : whole;
+    return part
+      .split(/(\{[wt]:[^}]*\}|\d+ wilder|\d+ tamer|\+\d+ for your (?:wolf|human) half|\+\d+ comfort)/)
+      .map((x, j) => {
+        const mark = x.match(/^\{([wt]):(.*)\}$/),
+          way = mark
+            ? { w: 1, t: -1 }[mark[1]]
+            : j % 2 === 0
+              ? 0
+              : /wilder|wolf/.test(x)
+                ? 1
+                : /tamer|human/.test(x)
+                  ? -1
+                  : all;
+        return way ? (
+          <span key={`${i}-${j}`} style={{ color: TINT[way], fontWeight: 700 }}>
+            {mark ? mark[2] : x}
+          </span>
+        ) : (
+          x
+        );
+      });
+  });
+}
+
 // The boy's comfort, with a half for each side
 function Halves({ wolf, human, most = 10 }) {
   return (
     <>
       <Bar value={wolf} max={10} className="cu-half" />
-      <Bar value={human} max={most} className="cu-half cu-human" />
+      <Bar value={human} max={most} className="cu-half cu-human" color={TINT[-1]} />
       <b>
         {wolf + human}/{10 + most}
       </b>
@@ -122,35 +163,33 @@ function Header({ ui, slot, onSaves }) {
           title={`${ui.land.name} comfort last night. ${ui.land.need} or more is a good night.`}
         >
           {ui.land.name}{" "}
-          <Bar
-            value={ui.land.have}
-            max={ui.land.best}
-            className={ui.side === "forest" ? "cu-leaf" : "cu-town"}
-          />
+          <Bar value={ui.land.have} max={ui.land.best} color={ui.side === "forest" ? TINT[1] : TINT[-1]} />
           <b>
             {ui.land.have}/{ui.land.best}
           </b>
           <Nights n={ui.land.nights} of={ui.land.of} />
         </span>
       )}
-      {ui.lang && (
+      {ui.langs.map(({ name, n, low }) => (
         <span
+          key={name}
           className="cu-stat cu-lang"
           title={
-            ui.lang.name === "Wolf"
-              ? "How well you understand the wolves. It's as high as you are wild. Below 30, they're just noise."
+            name === "Wolf"
+              ? "How wild you are, and how well you understand the wolves. Below 30, they're just noise. Above 70, the village is."
               : "How well you understand the village"
           }
         >
-          {ui.lang.name}{" "}
+          {name}{" "}
           <Bar
-            value={ui.lang.n}
+            value={n}
             max={100}
-            className={ui.lang.name === "Latin" ? "cu-words" : ui.lang.low ? "cu-wild cu-tame" : "cu-wild"}
+            className={name === "Latin" ? "cu-words" : low ? "cu-wild cu-tame" : "cu-wild"}
+            color={name === "Wolf" && !low ? TINT[1] : undefined}
           />
-          <b>{ui.lang.n}</b>
+          <b>{n}</b>
         </span>
-      )}
+      ))}
     </header>
   );
 }
@@ -187,7 +226,7 @@ function Quests({ main, also, bars = [] }) {
       {main && (
         <div className="cu-goal">
           <b>{main[0]}</b>
-          {main[1]}
+          <Tint>{main[1]}</Tint>
         </div>
       )}
       {/* How wild each side is, once he knows about it */}
@@ -203,7 +242,11 @@ function Quests({ main, also, bars = [] }) {
               <button aria-expanded={open === title} onClick={() => setOpen(open === title ? null : title)}>
                 {title}
               </button>
-              {open === title && <p>{text}</p>}
+              {open === title && (
+                <p>
+                  <Tint>{text}</Tint>
+                </p>
+              )}
             </li>
           ))}
         </ul>
@@ -290,7 +333,7 @@ function Middle({ all }) {
 }
 const WildBar = ({ name, all, n }) => (
   <div className="cu-row">
-    <strong style={{ fontSize: 17, color: "var(--cu-leaf)" }}>{name}</strong>
+    <strong style={{ fontSize: 17, color: { Village: TINT[-1], Forest: TINT[1] }[name] }}>{name}</strong>
     <Middle all={all} />
     <strong style={{ minWidth: 26, textAlign: "right" }}>{n}</strong>
   </div>
@@ -308,7 +351,11 @@ function Goals({ three, first }) {
         <button aria-expanded={on} onClick={flip(title, on)}>
           {title}
         </button>
-        {on && <p>{text}</p>}
+        {on && (
+          <p>
+            <Tint>{text}</Tint>
+          </p>
+        )}
       </li>
     );
   };
@@ -391,7 +438,7 @@ function Today({ today, page }) {
             <span>
               {x.label} {x.more && <small>{x.more}</small>}
             </span>
-            <b>+{x.worth}</b>
+            <Way way={x.way ?? (x.human ? -1 : 1)}>+{x.worth}</Way>
           </li>
         ))}
       </ul>
@@ -401,7 +448,7 @@ function Today({ today, page }) {
     <>
       {today.mine.length > 0 &&
         list(
-          page === "human" ? "You: makes you tamer" : "You: makes you wilder",
+          page === "human" ? "You (purple is tamer)" : "You (green is wilder)",
           today.mine.filter((x) => !!x.human === (page === "human")),
         )}
       {page === "wolf" && today.pack.length > 0 && list("The pack", today.pack)}
@@ -464,7 +511,11 @@ function Dialogue({ talk, onChoose, onAsk }) {
     <div className="cu-talk" role="dialog" aria-label={talk.title} ref={box} onKeyDown={onKeyDown}>
       <h2>{talk.title}</h2>
       {talk.line.length > 0 && <Speech talk={talk} onAsk={onAsk} />}
-      {talk.text && <p>{talk.text}</p>}
+      {talk.text && (
+        <p>
+          <Tint>{talk.text}</Tint>
+        </p>
+      )}
       {talk.learned && (
         <p className="cu-learned">
           <b>{talk.learned.la}</b> means <b>{talk.learned.en}</b>
@@ -604,14 +655,14 @@ function MenuTop({ title, hotkey, onClose }) {
   );
 }
 
-// Where comfort came from: [label, got, worth, human half?]
+// Where comfort came from: [label, got, worth, wilder (1) or tamer (-1)]
 function Parts({ parts }) {
   return (
     <ul className="cu-parts">
-      {parts.map(([label, got, worth]) => (
+      {parts.map(([label, got, worth, way]) => (
         <li key={label} className={got ? undefined : "cu-none"}>
           <span>{label}</span>
-          <b>{got ? `+${got}` : `0 of ${worth}`}</b>
+          <Way way={got ? way : 0}>{got ? `+${got}` : `0 of ${worth}`}</Way>
         </li>
       ))}
     </ul>
@@ -623,7 +674,7 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
   return (
     <li className="cu-card">
       <button className="cu-name" aria-expanded={open} onClick={onOpen}>
-        <img src={portrait(who.id)} alt="" />
+        <img src={portrait(who.id, who.pelt)} alt="" />
         <span>
           <strong>{who.name}</strong>
           <small>{who.doing}</small>
@@ -841,7 +892,7 @@ function Panel({ menu, onTab, onJob, onClose }) {
             <section>
               <h3>How wild you are</h3>
               <p className="cu-row">
-                <Bar value={you.wild.n} max={100} className="cu-wild" /> <b>{you.wild.n}</b>
+                <Bar value={you.wild.n} max={100} className="cu-wild" color={TINT[1]} /> <b>{you.wild.n}</b>
               </p>
               <p>{you.wild.text}</p>
               <p>
@@ -1010,7 +1061,9 @@ function Report({ menu, onClose }) {
                 <li key={w.name}>
                   <span>
                     {w.name}
-                    <small>{w.why}</small>
+                    <small>
+                      <Tint>{w.why}</Tint>
+                    </small>
                   </span>
                   <b>{w.have}</b>
                 </li>
@@ -1045,7 +1098,9 @@ function Report({ menu, onClose }) {
                 <li key={p.name}>
                   <span>
                     {p.name}
-                    <small>{p.why}</small>
+                    <small>
+                      <Tint>{p.why}</Tint>
+                    </small>
                   </span>
                   <b>{p.have}</b>
                 </li>
@@ -1088,7 +1143,9 @@ function Report({ menu, onClose }) {
             <h3>What happened</h3>
             <ul className="cu-news">
               {menu.news.map((t, i) => (
-                <li key={i}>{t}</li>
+                <li key={i}>
+                  <Tint>{t}</Tint>
+                </li>
               ))}
             </ul>
           </section>
@@ -1134,6 +1191,23 @@ const SHELF = {
   textAlign: "left",
   cursor: "pointer",
 };
+// Pick how many, and make them. Each one takes a few seconds.
+function HowMany({ r, onMake }) {
+  const [want, setWant] = useState(1),
+    n = Math.max(1, Math.min(want, r.most));
+  return (
+    <span style={{ display: "grid", gap: 6, justifyItems: "stretch", minWidth: 120 }}>
+      {r.most > 1 && (
+        <Slider label={`How many: ${r.name}`} min={1} max={r.most} value={n} onChange={setWant} />
+      )}
+      <button disabled={!!r.cannot} onClick={() => onMake(r.id, n)}>
+        Make {r.most > 1 ? n : ""}
+      </button>
+      <small style={{ textAlign: "center" }}>{r.time * n} seconds</small>
+    </span>
+  );
+}
+
 function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
   const box = useRef(null);
   useEffect(() => {
@@ -1149,7 +1223,9 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
     <div className="cu-recipe" key={r.id}>
       <div>
         <h3>{r.name}</h3>
-        <p>{r.about}</p>
+        <p>
+          <Tint>{r.about}</Tint>
+        </p>
         <p className="cu-carry">
           {r.needs.map((m) => (
             <span key={m.id} className={m.have < m.need ? "cu-short" : undefined}>
@@ -1166,14 +1242,7 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
         )}
       </div>
       {r.gives ? (
-        <span className="cu-two">
-          <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
-            Make
-          </button>
-          <button disabled={!!r.cannot} onClick={() => onMake(r.id, true)}>
-            Make all
-          </button>
-        </span>
+        <HowMany r={r} onMake={onMake} />
       ) : (
         <button disabled={!!r.cannot} onClick={() => onMake(r.id)}>
           Choose a spot
@@ -1192,15 +1261,17 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
           </span>
         ))}
       </p>
-      {menu.site && (
-        <div className="cu-recipe">
+      {menu.sites.map((q) => (
+        <div className="cu-recipe" key={q.id}>
           <div>
-            <h3>{menu.site}, half built</h3>
-            <p>Taking it apart gives everything back.</p>
+            <h3>
+              {q.name}, half built {q.where}
+            </h3>
+            <p>{q.needs ? `It still needs ${q.needs}. ` : ""}Taking it apart gives everything back.</p>
           </div>
-          <button onClick={onTakeApart}>Take it apart</button>
+          <button onClick={() => onTakeApart(q.id)}>Take it apart</button>
         </div>
-      )}
+      ))}
       {!fold && menu.recipes.map(recipe)}
       {fold &&
         groups.map((name) => {
@@ -1326,15 +1397,17 @@ function Sell({ thing, onSell }) {
         <span>
           <img src={ICONS[thing.id]} alt="" /> {thing.name} <b>{thing.n}</b>
         </span>
-        <small>{thing.price} copper each</small>
+        <small>
+          {thing.lot > 1 ? `${thing.lot} for ${thing.price} copper` : `${thing.price} copper each`}
+        </small>
       </p>
       {thing.most < 1 ? (
-        <small>He's out of copper</small>
+        <small>{thing.poor ? "He's out of copper" : `He only wants ${thing.lot} at a time`}</small>
       ) : (
         <span className="cu-two">
           <Slider label={`${thing.name} to sell`} min={1} max={thing.most} value={n} onChange={setWant} />
           <button onClick={() => onSell(thing.id, n)}>
-            Sell {n} for {n * thing.price}
+            Sell {n * thing.lot} for {n * thing.price}
           </button>
         </span>
       )}
@@ -1366,9 +1439,49 @@ function Letter({ thing, text, children, onSend }) {
   );
 }
 
+// Something the haulers send by themselves. He picks how much stays home on each side.
+function Standing({ thing, onStanding }) {
+  return (
+    <div className="cu-recipe">
+      <div>
+        <p className="cu-carry">
+          <span>
+            <img src={ICONS[thing.icon]} alt="" /> {thing.name}
+          </span>
+          <small>{thing.price}</small>
+        </p>
+        <p>
+          Keep <b>{thing.keep}</b> on each side. The village has {thing.there[0]}, and the forest has{" "}
+          {thing.there[1]}.
+        </p>
+        <Slider
+          label={`${thing.name} to keep`}
+          max={thing.top}
+          value={thing.keep}
+          onChange={(n) => onStanding(thing.id, n)}
+        />
+      </div>
+      <button aria-pressed={thing.on} onClick={() => onStanding(thing.id)}>
+        {thing.on ? "✓ On" : "Turn on"}
+      </button>
+    </div>
+  );
+}
+
 // Contracts from the city
-function Mail({ menu, onSend, onJob, onBuy, onClose }) {
-  const { open, job } = menu;
+function Mail({ menu, onSend, onStanding, onJob, onBuy, onClose }) {
+  const { job } = menu,
+    [person, wolf, scary] = menu.haulers,
+    post = [
+      person ? "" : "Nobody in the village has the Haul job.",
+      wolf
+        ? ""
+        : scary
+          ? "The wolf who hauls needs a collar, or to be 70 wild or less, to come into the village."
+          : "No wolf has the Haul job.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   return (
     <div className="cu-menu cu-craft cu-shop" role="dialog" aria-label="The mailbox">
       <MenuTop title="The mailbox" hotkey="E" onClose={onClose} />
@@ -1391,9 +1504,16 @@ function Mail({ menu, onSend, onJob, onBuy, onClose }) {
         </Letter>
       ))}
       <h3>Always open</h3>
-      <Letter thing={open} text={`${menu.price} copper each`} onSend={onSend}>
-        {open.name}, as much as you want{open.sent > 0 && `. ${open.sent} sent today`}
-      </Letter>
+      {menu.open.map((o) => (
+        <Letter key={o.id} thing={o} text={o.price} onSend={onSend}>
+          {o.name}, as much as you want{o.sent > 0 && `. ${o.sent} sent today`}
+        </Letter>
+      ))}
+      <h3>Standing orders</h3>
+      <p>Whoever hauls brings these to the mailbox every day, without you. {post}</p>
+      {menu.open.map((o) => (
+        <Standing key={o.id} thing={o} onStanding={onStanding} />
+      ))}
       <h3>From far away</h3>
       {menu.goods.map((x) => (
         <div className="cu-recipe" key={x.id}>
@@ -1457,7 +1577,6 @@ function Shop({ menu, onSell, onBuy, onClose }) {
       {menu.sell.map((x) => (
         <Sell key={x.id} thing={x} onSell={onSell} />
       ))}
-      {menu.furs && <p>He doesn't know what to do with a fur. He'd buy a bag, though.</p>}
       <h3>He sells</h3>
       {menu.buy.map((x) => (
         <div className="cu-recipe" key={x.id}>
@@ -1467,7 +1586,9 @@ function Shop({ menu, onSell, onBuy, onClose }) {
               {x.own > 0 && ` (you have ${x.own})`}
               {x.full && ". You need a free slot to carry it"}
             </h3>
-            <p>{x.about}</p>
+            <p>
+              <Tint>{x.about}</Tint>
+            </p>
           </div>
           <button disabled={!x.can} onClick={() => onBuy(x.id)}>
             Buy for {x.price}
@@ -1652,8 +1773,8 @@ export default function ChasingUtopia() {
         {ui?.menu?.kind === "craft" && (
           <CraftMenu
             menu={ui.menu}
-            onMake={(id, all) => game.current?.make(id, all)}
-            onTakeApart={() => game.current?.takeApart()}
+            onMake={(id, n) => game.current?.make(id, n)}
+            onTakeApart={(id) => game.current?.takeApart(id)}
             onClose={() => game.current?.closeMenu()}
           />
         )}
@@ -1668,6 +1789,7 @@ export default function ChasingUtopia() {
           <Mail
             menu={ui.menu}
             onSend={(id, n) => game.current?.send(id, n)}
+            onStanding={(id, n) => game.current?.standing(id, n)}
             onJob={() => game.current?.takeJob()}
             onBuy={(id) => game.current?.mailBuy(id)}
             onClose={() => game.current?.closeMenu()}

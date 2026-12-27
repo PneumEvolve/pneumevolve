@@ -979,10 +979,14 @@ export const BOYBAG = wearing(BOY);
 const HAULER = human("#1f1f28", "#8d8a52", "#64613a");
 // What each person looks like. Newcomers get dressed as they arrive: [hair, shirt, shirt in the shade]
 const LOOKS = { boy: BOY, cook: FOLK[0], hunter: FOLK[1], man: FOLK[2], hauler: HAULER };
+const FURRED = {}, // and in fur clothes
+  FURBAG = {};
 const BAGGED = {}; // the same people, once somebody has given them a bag
 export const dress = (id, look) => {
   LOOKS[id] = human(...look);
   delete BAGGED[id];
+  delete FURRED[id];
+  delete FURBAG[id];
 };
 // Wild people wear furs. Taking them off again brings back whatever they used to wear.
 const TOWN_LOOKS = { ...LOOKS };
@@ -990,10 +994,98 @@ export const undress = (id, look) => {
   if (look) return dress(id, look);
   LOOKS[id] = TOWN_LOOKS[id];
   delete BAGGED[id];
+  delete FURRED[id];
+  delete FURBAG[id];
 };
-export const sprites = (id, bag) =>
-  bag ? (BAGGED[id] ||= wearing(sprites(id), id === "hauler")) : LOOKS[id] || FOLK[0];
-export const portrait = (id) => (LOOKS[id]?.d[0] || ART[id]?.a || BOY.d[0]).toDataURL();
+// Fur clothes go on instead of the shirt, so they never cover anybody's face
+const furry = (im, pose) => {
+  const c = mk(im.width, im.height),
+    g = c.getContext("2d"),
+    px = im.getContext("2d").getImageData(0, 0, im.width, im.height).data,
+    put = (x, y, col) => {
+      g.fillStyle = col;
+      g.fillRect(x, y, 1, 1);
+    };
+  g.drawImage(im, 0, 0);
+  const plain = ["34,34,32", "22,34,32", "34,48,45", "220,160,122"];
+  for (let y = 8; y < 13; y++)
+    for (let x = 0; x < im.width; x++) {
+      const i = (y * im.width + x) * 4;
+      if (px[i + 3] < 9 || plain.includes([px[i], px[i + 1], px[i + 2]].join())) continue;
+      put(
+        x,
+        y,
+        y === 8
+          ? "#f0dfbd"
+          : y === 12
+            ? x % 2
+              ? "#e3c79c"
+              : "#7c5229"
+            : (x + y * 2) % 4
+              ? "#a3713f"
+              : "#7c5229",
+      );
+    }
+  // A fluffy collar, and a tail
+  if (pose === "s") {
+    for (const [x, y] of [
+      [4, 9],
+      [8, 9],
+    ])
+      put(x, y, "#f0dfbd");
+    for (const [x, y] of [
+      [2, 11],
+      [1, 12],
+      [0, 13],
+      [0, 14],
+      [1, 15],
+      [2, 15],
+      [3, 14],
+      [3, 13],
+    ])
+      put(x, y, "#162220");
+    for (const [x, y] of [
+      [3, 12],
+      [2, 12],
+      [1, 13],
+      [2, 13],
+    ])
+      put(x, y, "#a3713f");
+    for (const [x, y] of [
+      [1, 14],
+      [2, 14],
+    ])
+      put(x, y, "#f0dfbd");
+  } else {
+    for (const [x, y] of [
+      [4, 9],
+      [9, 9],
+      [6, 9],
+      [7, 9],
+    ])
+      put(x, y, "#f0dfbd");
+    if (pose === "u") {
+      for (const y of [11, 12, 13]) (put(6, y, "#c98a4f"), put(7, y, "#a3713f"));
+      for (const y of [11, 12, 13, 14]) (put(5, y, "#162220"), put(8, y, "#162220"));
+      for (const x of [6, 7]) (put(x, 14, "#f0dfbd"), put(x, 15, "#162220"));
+    }
+  }
+  return c;
+};
+const furs = (id) =>
+  (FURRED[id] ||= Object.fromEntries(
+    Object.entries(LOOKS[id] || FOLK[0]).map(([pose, list]) => [pose, list.map((im) => furry(im, pose))]),
+  ));
+export const sprites = (id, bag, pelt) =>
+  pelt
+    ? bag
+      ? (FURBAG[id] ||= wearing(furs(id), id === "hauler"))
+      : furs(id)
+    : bag
+      ? (BAGGED[id] ||= wearing(sprites(id), id === "hauler"))
+      : LOOKS[id] || FOLK[0];
+export const portrait = (id, pelt) =>
+  ((pelt && furs(id).d[0]) || LOOKS[id]?.d[0] || ART[id]?.a || BOY.d[0]).toDataURL();
 
 // What the sky is doing
 const SUN = [
