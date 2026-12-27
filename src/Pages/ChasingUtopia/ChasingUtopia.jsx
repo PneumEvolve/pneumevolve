@@ -212,32 +212,82 @@ function Quests({ main, also, bars = [] }) {
   );
 }
 
-// A bar from tame to wild, with the middle filled in and one mark for everybody on it
+// A bar from tame to wild, with the middle filled in and one mark for everybody on it.
+// Point at a mark, or tap it, to see whose it is.
 function Middle({ all }) {
+  const [at, setAt] = useState(null), // where on the bar he's pointing, from 0 to 100
+    timer = useRef(0);
+  const near = at === null ? null : Math.min(...all.map((o) => Math.abs(o.n - at))),
+    // Everybody whose marks are on top of each other, so nobody is hidden behind somebody else
+    spot = near !== null && near <= 6 ? all.find((o) => Math.abs(o.n - at) === near).n : null,
+    who = spot === null ? [] : all.filter((o) => Math.abs(o.n - spot) <= 2);
+  const point = (e) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    clearTimeout(timer.current);
+    setAt(((e.clientX - box.left) / box.width) * 100);
+    // There's nothing to move away on a touch screen
+    if (e.pointerType !== "mouse") timer.current = setTimeout(() => setAt(null), 3000);
+  };
   return (
     <span
-      aria-hidden="true"
-      style={{ position: "relative", flex: 1, height: 12, background: "var(--cu-black)" }}
+      role="img"
+      aria-label={all.map((o) => `${o.name}: ${o.n} wild`).join(", ")}
+      onPointerMove={point}
+      onPointerDown={point}
+      onPointerLeave={(e) => e.pointerType === "mouse" && setAt(null)}
+      style={{
+        position: "relative",
+        flex: 1,
+        height: 12,
+        margin: "-8px 0",
+        padding: "8px 0",
+        boxSizing: "content-box",
+        background: "var(--cu-black) content-box",
+        pointerEvents: "auto",
+      }}
     >
-      <i style={{ position: "absolute", inset: "2px 30%", background: "var(--cu-line)" }} />
-      {all.map((n, i) => (
+      <i style={{ position: "absolute", inset: "10px 30%", background: "var(--cu-line)" }} />
+      {all.map(({ name, n }, i) => (
         <i
           key={i}
           style={{
             position: "absolute",
-            top: -2,
-            bottom: -2,
+            top: 6,
+            bottom: 6,
             left: `calc(${Math.max(0, Math.min(100, n))}% - 2px)`,
             width: 5,
-            border: "1px solid var(--cu-black)",
+            border: `1px solid ${who.some((o) => o.name === name) ? "var(--cu-ink)" : "var(--cu-black)"}`,
             background: n >= 30 && n <= 70 ? "var(--cu-leaf)" : "var(--cu-warm)",
           }}
         />
       ))}
+      {who.length > 0 && (
+        <span
+          style={{
+            position: "absolute",
+            top: 26,
+            left: spot < 50 ? 0 : "auto",
+            right: spot < 50 ? "auto" : 0,
+            zIndex: 5,
+            padding: "4px 8px",
+            border: "2px solid var(--cu-leaf)",
+            background: "var(--cu-black)",
+            color: "#fff",
+            fontSize: 14,
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          {who.map((o, i) => (
+            <span key={i} style={{ display: "block" }}>
+              {o.name}, {o.n} wild
+            </span>
+          ))}
+        </span>
+      )}
     </span>
   );
 }
-
 const WildBar = ({ name, all, n }) => (
   <div className="cu-row">
     <strong style={{ fontSize: 17, color: "var(--cu-leaf)" }}>{name}</strong>
@@ -275,11 +325,13 @@ function Goals({ three, first }) {
           {/* The story starts out open, unless the screen is small */}
           {step && item(step, step[0] === first && !small)}
           {all && more.map((q) => item(q))}
-          <li>
-            <button aria-expanded={all} onClick={flip(id, all)}>
-              {all ? "Show less" : `${more.length} more`}
-            </button>
-          </li>
+          {more.length > 0 && (
+            <li>
+              <button aria-expanded={all} onClick={flip(id, all)}>
+                {all ? "Show less" : `${more.length} more`}
+              </button>
+            </li>
+          )}
         </ul>
       </div>
     );
