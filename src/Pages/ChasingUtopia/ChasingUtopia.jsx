@@ -946,8 +946,8 @@ function Panel({ menu, onTab, onJob, onClose }) {
           )}
           {menu.forest && (
             <p className="cu-note">
-              The forest was at <b>{menu.forest.have}</b> of {menu.forest.best} last night. That's every wolf
-              added up{menu.forest.mine ? `, plus your wolf half (${menu.forest.mine})` : ""}.{" "}
+              The forest was at <b>{menu.forest.have}</b> of {menu.forest.best} last night. That's everybody
+              who lives there added up{menu.forest.mine ? `, plus your wolf half (${menu.forest.mine})` : ""}.{" "}
               <Good side={menu.forest} />
             </p>
           )}
@@ -961,7 +961,7 @@ function Panel({ menu, onTab, onJob, onClose }) {
           {menu.stock?.comfort && (
             <p className="cu-note">
               The village was at <b>{menu.stock.comfort.have}</b> of {menu.stock.comfort.best} last night.
-              That's every person added up
+              That's everybody who lives there added up
               {menu.stock.comfort.mine ? `, plus your human half (${menu.stock.comfort.mine})` : ""}.{" "}
               <Good side={menu.stock.comfort} />
             </p>
