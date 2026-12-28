@@ -725,15 +725,20 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
 }
 
 // A row of slots. Clicking one moves what's in it to the other side.
-function Slots({ label, slots, off, onPick }) {
+function Slots({ label, slots, off, onPick, tall }) {
   return (
-    <div className="cu-swap">
+    <div className="cu-swap" style={tall && { flexDirection: "column", alignItems: "flex-start" }}>
       <span>{label}</span>
-      <div className="cu-pocket" role="group" aria-label={label}>
+      <div
+        className="cu-pocket"
+        style={tall && { flexWrap: "wrap", justifyContent: "flex-start", gap: 3 }}
+        role="group"
+        aria-label={label}
+      >
         {slots.map((s, i) => (
           <button key={i} disabled={!s || off} title={s?.[1]} onClick={() => onPick(s[0], s[2])}>
             {s && <img src={ICONS[s[0]]} alt={s[1]} />}
-            {s && <b>{s[2]}</b>}
+            {s?.[2] > 0 && <b>{s[2]}</b>}
           </button>
         ))}
       </div>
@@ -1080,7 +1085,7 @@ function Report({ menu, onClose }) {
         </section>
         {menu.village && (
           <section>
-            <h3>The village storehouse</h3>
+            <h3>The village's storage</h3>
             <Things rows={menu.village.things} />
             <p>{menu.village.text}</p>
           </section>
@@ -1293,7 +1298,7 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
 }
 
 // What's in storage on this side of the river: one page for each stockpile, with its own things in it
-function Store({ menu, onMove, onAll, onKeep, onUnbuild, onOpen, onClose }) {
+function Store({ menu, onMove, onSlot, onAll, onKeep, onUnbuild, onOpen, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
@@ -1333,6 +1338,10 @@ function Store({ menu, onMove, onAll, onKeep, onUnbuild, onOpen, onClose }) {
             </small>
           </button>
         ))}
+      </div>
+      <div className="cu-swaps" style={{ marginBottom: 12 }}>
+        <Slots tall label="In here" slots={menu.boxes} onPick={(id, n) => onSlot(id, n || 1, false)} />
+        <Slots tall label="You" slots={menu.pocket} onPick={(id, n) => onSlot(id, n || 1, true)} />
       </div>
       {menu.rows.length === 0 && <p>It's empty, and you aren't carrying anything.</p>}
       {menu.rows.length > 0 && (
@@ -1807,6 +1816,7 @@ export default function ChasingUtopia() {
           <Store
             menu={ui.menu}
             onMove={(id, n) => game.current?.move(id, n)}
+            onSlot={(id, n, put) => game.current?.moveSlot(id, n, put)}
             onAll={(put) => game.current?.moveAll(put)}
             onKeep={(id, group) => game.current?.keep(id, group)}
             onUnbuild={(id) => game.current?.unbuild(id)}

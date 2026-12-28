@@ -35,7 +35,7 @@ export const WORDS = {
   sede: ["sit", 20],
   solacium: ["comfort", 50],
   crescet: ["will grow", 80],
-  horreum: ["the storehouse", 50],
+  horreum: ["the storage", 50],
   imple: ["fill", 50],
   casam: ["a hut", 50],
   volo: ["I want", 50],
@@ -210,10 +210,10 @@ export const PHRASES = {
   },
   fillIt: {
     la: "Horreum imple.",
-    en: "Fill the storehouse.",
+    en: "Fill the storage.",
     level: 80,
     teaches: ["horreum", "imple"],
-    show: "He points at the storehouse and pretends to carry something very heavy into it.",
+    show: "He points at where the meat goes, and pretends to carry something very heavy into it.",
   },
   makeHut: {
     la: "Casam fac.",
