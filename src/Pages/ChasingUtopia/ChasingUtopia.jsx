@@ -1213,11 +1213,51 @@ function HowMany({ r, onMake }) {
   );
 }
 
-function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
+const ASK = {
+  minWidth: 44,
+  minHeight: 44,
+  padding: "0 10px",
+  background: "#0f211c",
+  color: "var(--cu-ink)",
+  borderColor: "var(--cu-line)",
+};
+// How many of something a crafter should make: any number, or as many as they can
+function Ask({ r, onAsk }) {
+  const n = r.order,
+    from = Math.max(0, n);
+  return (
+    <div
+      className="cu-count"
+      style={{ justifyContent: "flex-start", alignItems: "center", margin: "8px 0 0" }}
+      role="group"
+      aria-label={`${r.name}: how many a crafter should make`}
+    >
+      <small>Ask a crafter for</small>
+      <button style={ASK} aria-label="One less" disabled={n < 1} onClick={() => onAsk(r.id, from - 1)}>
+        −
+      </button>
+      <b style={{ minWidth: 24, textAlign: "center" }}>{n < 0 ? "∞" : n}</b>
+      <button style={ASK} aria-label="One more" onClick={() => onAsk(r.id, from + 1)}>
+        +
+      </button>
+      <button
+        style={n < 0 ? { ...ASK, borderColor: "var(--cu-leaf)" } : ASK}
+        aria-pressed={n < 0}
+        onClick={() => onAsk(r.id, n < 0 ? 0 : -1)}
+      >
+        Forever
+      </button>
+    </div>
+  );
+}
+
+function CraftMenu({ menu, onMake, onAsk, onTakeApart, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
-    (find(".cu-recipe button:not(:disabled)") || find("button"))?.focus({ preventScroll: true });
+    (
+      find(".cu-recipe > button:not(:disabled), .cu-recipe > span button:not(:disabled)") || find("button")
+    )?.focus({ preventScroll: true });
   }, []);
   // A short list is just a list. A long one gets folded up, and remembers what was open last time.
   const groups = [...new Set(menu.recipes.map((r) => r.group))],
@@ -1245,6 +1285,7 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
         {!r.gives && !r.cannot && r.needs.some((m) => m.have < m.need) && (
           <p>You can pick a spot now, and bring the rest a little at a time.</p>
         )}
+        {menu.asking && <Ask r={r} onAsk={onAsk} />}
       </div>
       {r.gives ? (
         <HowMany r={r} onMake={onMake} />
@@ -1257,7 +1298,7 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
   );
   return (
     <div className="cu-menu cu-craft" role="dialog" aria-label={menu.title} ref={box}>
-      <MenuTop title={menu.title} hotkey="C" onClose={onClose} />
+      <MenuTop title={menu.title} hotkey={menu.hotkey} onClose={onClose} />
       <p className="cu-carry">
         You have
         {menu.have.map((m) => (
@@ -1266,6 +1307,7 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
           </span>
         ))}
       </p>
+      {menu.note && <p className="cu-note">{menu.note}</p>}
       {menu.sites.map((q) => (
         <div className="cu-recipe" key={q.id}>
           <div>
@@ -1292,7 +1334,7 @@ function CraftMenu({ menu, onMake, onTakeApart, onClose }) {
             </div>
           );
         })}
-      {menu.recipes.length === 0 && <p className="cu-note">You don't know how to make anything yet.</p>}
+      {menu.recipes.length === 0 && <p className="cu-note">You don't know how to build anything yet.</p>}
     </div>
   );
 }
@@ -1759,7 +1801,7 @@ export default function ChasingUtopia() {
               <div className={ui.behind === "keys" ? "cu-keys cu-behind" : "cu-keys"}>
                 {ui.canCraft && (
                   <button onClick={press("craft")}>
-                    Craft <kbd>C</kbd>
+                    Build <kbd>C</kbd>
                   </button>
                 )}
                 {ui.canMenu && (
@@ -1779,10 +1821,12 @@ export default function ChasingUtopia() {
 
         {saving && <Saves slot={run.slot} onPlay={playSave} onWipe={wipe} onClose={() => showSaves(false)} />}
         <div className="cu-fade" style={{ opacity: ui?.fading ? 1 : 0 }} />
-        {ui?.menu?.kind === "craft" && (
+        {(ui?.menu?.kind === "craft" || ui?.menu?.kind === "station") && (
           <CraftMenu
             menu={ui.menu}
+            key={ui.menu.kind}
             onMake={(id, n) => game.current?.make(id, n)}
+            onAsk={(id, n) => game.current?.askFor(id, n)}
             onTakeApart={(id) => game.current?.takeApart(id)}
             onClose={() => game.current?.closeMenu()}
           />
