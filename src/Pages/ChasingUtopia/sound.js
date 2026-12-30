@@ -270,7 +270,9 @@ export const SOUNDS = {
   cricket: (c, o, t) => {
     for (let i = 0; i < 4; i++) tone(c, o, t + i * 0.055, { f: 4300, dur: 0.035, gain: 0.022, type: "sine" });
   },
-  crackle: (c, o, t) => puff(c, o, t, { f: 1200 + Math.random() * 2600, dur: 0.03, gain: 0.5, q: 3 }),
+  // A soft pop, low enough that it isn't a click
+  crackle: (c, o, t) =>
+    puff(c, o, t, { f: 500 + Math.random() * 700, dur: 0.06, gain: 0.16, q: 1.2, attack: 0.008 }),
   // The river comes over the bridge
   flood: (c, o, t) => {
     puff(c, o, t, { f: 160, to: 420, dur: 3.2, gain: 0.7, q: 0.5, attack: 1.4 });

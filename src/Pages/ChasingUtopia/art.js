@@ -1141,3 +1141,168 @@ export const ICONS = {
   collar: COLLAR.toDataURL(),
   lantern: LAMP.toDataURL(),
 };
+
+// ---------- One little emblem for each skill ----------
+// They all have the same outline color, so they read as a set.
+const EMBLEM_INK = {
+  o: "#0a1613",
+  w: "#f1f7e8",
+  g: "#8fd07a",
+  d: "#4f9a55",
+  r: "#e5484d",
+  y: "#ffd97a",
+  f: "#ff9466",
+  b: "#a9794b",
+  k: "#6b4a2c",
+  s: "#b9c4c4",
+  p: "#b79bff",
+};
+const emblem = (rows) => {
+  const c = mk(rows[0].length, rows.length),
+    g = c.getContext("2d");
+  rows.forEach((row, y) =>
+    [...row].forEach((k, x) => {
+      if (!EMBLEM_INK[k]) return;
+      g.fillStyle = EMBLEM_INK[k];
+      g.fillRect(x, y, 1, 1);
+    }),
+  );
+  return c.toDataURL();
+};
+export const EMBLEMS = {
+  // A paw print
+  track: emblem([
+    "............",
+    "...ww.ww....",
+    "...ww.ww....",
+    ".ww.....ww..",
+    ".ww.....ww..",
+    ".....ww.....",
+    "...wwwwww...",
+    "..wwwwwwww..",
+    "..wwwwwwww..",
+    "..www..www..",
+    "............",
+    "............",
+  ]),
+  // Teeth
+  kill: emblem([
+    "............",
+    ".rrrrrrrrrr.",
+    ".rwwrwwrwwr.",
+    ".rwwrwwrwwr.",
+    "..w..w..w...",
+    "............",
+    "...w..w..w..",
+    ".rwwrwwrwwr.",
+    ".rwwrwwrwwr.",
+    ".rrrrrrrrrr.",
+    "............",
+    "............",
+  ]),
+  // Berries
+  scav: emblem([
+    "......dd....",
+    ".....dggd...",
+    "....d.dd....",
+    "...d...d....",
+    "..rrr..rrr..",
+    ".rrwrrrrwrr.",
+    ".rrrrrrrrrr.",
+    "..rrrrrrrr..",
+    "....rwrr....",
+    "....rrrr....",
+    ".....rr.....",
+    "............",
+  ]),
+  // A flame
+  cook: emblem([
+    ".....f......",
+    ".....ff.....",
+    "....fff.....",
+    "...ffff.f...",
+    "..fffyfff...",
+    "..ffyyyff...",
+    ".ffyyyyyff..",
+    ".ffyywyyff..",
+    ".ffyywwyff..",
+    "..ffywyff...",
+    "...fffff....",
+    "............",
+  ]),
+  // A box with a strap
+  haul: emblem([
+    "............",
+    "....kkkk....",
+    "...k....k...",
+    ".bbbbbbbbbb.",
+    ".bbbbyybbbb.",
+    ".kkkkyykkkk.",
+    ".bbbbyybbbb.",
+    ".bbbbyybbbb.",
+    ".bbbbbbbbbb.",
+    ".kkkkkkkkkk.",
+    "............",
+    "............",
+  ]),
+  // An eye that doesn't close
+  guard: emblem([
+    "............",
+    "............",
+    "....yyyy....",
+    "..yywwwwyy..",
+    ".ywwwppwwwy.",
+    "ywwwpoopwwwy",
+    "ywwwpoopwwwy",
+    ".ywwwppwwwy.",
+    "..yywwwwyy..",
+    "....yyyy....",
+    "............",
+    "............",
+  ]),
+  // A carrot
+  farm: emblem([
+    ".......g.g..",
+    "......ggg.g.",
+    ".......dgg..",
+    "......ffdg..",
+    ".....ffff...",
+    "....fffyf...",
+    "...ffyff....",
+    "...ffff.....",
+    "..ffyf......",
+    "..fff.......",
+    ".ff.........",
+    "............",
+  ]),
+  // A hammer
+  craft: emblem([
+    "............",
+    "..sssssss...",
+    ".ssssssssw..",
+    ".ssssssssw..",
+    "..sssssss...",
+    ".....bb.....",
+    ".....bk.....",
+    ".....bk.....",
+    ".....bk.....",
+    ".....bk.....",
+    ".....bk.....",
+    "............",
+  ]),
+  // A coin
+  trade: emblem([
+    "............",
+    "....ffff....",
+    "..ffyyyyff..",
+    "..fyywwyyf..",
+    ".fyywffyyyf.",
+    ".fyyywwyyyf.",
+    ".fyyyyffwyf.",
+    ".fyyywwyyyf.",
+    "..fyyyyyyf..",
+    "..ffyyyyff..",
+    "....ffff....",
+    "............",
+  ]),
+};

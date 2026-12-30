@@ -835,7 +835,7 @@ export const CFG = {
     post: { guard: 1 },
     shop: { trade: 1 },
     ground: { hunt: 2 },
-    store: { haul: 2, scav: 2 },
+    store: { haul: 2, scav: 2 }, // for a whole side, and one more for every storage after the first
   },
   whistle: { most: 3, wait: 40 }, // how many come running, and how long they stay
   boneHunt: 2, // how well he hunts before he hears about bones
@@ -3396,9 +3396,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const w = workOf(b);
     return !!w && w.side !== mySide(b);
   };
+  // The old man has something to say about the river, so he stays in his chair until the boy comes by
+  const saving = (b) =>
+    b.id === "man" && S.manUp && S.flood?.told === 1 && !S.flood.up && !b.with && !tooWild(b);
   function task(b) {
     let job = b.job;
     if (!WORK.includes(job)) return job;
+    if (saving(b)) return "rest";
     if (cutOff(b)) {
       if (b.human) return mySide(b) === "village" && b.scav >= 1 && canStore("village") ? "scav" : "rest";
       return !tooTame(b) && canHunt(b) ? "hunt" : null;
@@ -4131,11 +4135,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
       setPlace({
         river: river * (wet1 ? 0.16 : 0.07) * quiet,
         deep: river * (wet1 ? 0.5 : 0.06) * quiet,
-        fire: fire * 0.22 * quiet,
+        fire: fire * 0.09 * quiet,
         rain: (raining() ? 0.022 : 0) * walls * quiet,
         wind: (inForest(me) ? 0.05 : 0.03) * walls * quiet,
       });
-    if (fire > 0.05 && Math.random() < 0.06) sfx("crackle", { gain: fire });
+    if (fire > 0.05 && every("crackle", beats.pop || 1)) {
+      beats.pop = rnd(0.5, 2.6);
+      sfx("crackle", { gain: fire });
+    }
     if (inside1 || raining()) return;
     if (sky() === "light" && every("bird", beats.wait || 5)) {
       beats.wait = rnd(3, inForest(me) ? 9 : 16);
@@ -6533,12 +6540,25 @@ export function createGame(canvas, onUi, saveNo = 1) {
       post: (k) => S.posts.find((q) => q.id === k),
       ground: (k) => S.grounds.find((q) => q.id === k),
       shop: (k) => shopOf(k),
-      store: (k) => (k === "house" ? STORE : S.stores.find((q) => q.id === k)),
+      // One team for each side of the river, and it's the same at every stockpile. This is the closest one to him.
+      store: (side) =>
+        SIDES.includes(side) && places(side).length
+          ? places(side)
+              .map((q) => (q.id === "house" ? STORE : S.stores.find((o) => o.id === q.id)))
+              .filter(Boolean)
+              .sort((a, b) => dist(a, boy()) - dist(b, boy()))[0]
+          : null,
+    },
+    teamRoom = (side) => {
+      const more = places(side).length - 1;
+      return Object.fromEntries(Object.entries(CFG.crew.store).map(([job, n]) => [job, n + more]));
     },
     findWork = (id) => {
       const [kind, k] = (id || "").split("|"),
         q = WORKS[kind]?.(k);
-      return q ? { id, kind, k, q, side: sideOf(q), jobs: CFG.crew[kind] } : null;
+      return q
+        ? { id, kind, k, q, side: sideOf(q), jobs: kind === "store" ? teamRoom(k) : CFG.crew[kind] }
+        : null;
     },
     workOf = (b) => (b.work ? findWork(b.work.id) : null),
     crewOf = (id, job) => hands().filter((b) => b.work?.id === id && (!job || b.work.job === job)),
@@ -6553,7 +6573,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         post: "the guard post",
         ground: "the hunting spot",
         shop: w.side === "village" ? "the shop" : "the trading hut",
-        store: (w.k === "house" ? S.shed : w.q.shed) ? "the storehouse" : "the stockpile",
+        store: `the ${w.side}'s storage`,
       })[w.kind],
     // Every station where somebody could do one kind of work
     worksFor = (job) =>
@@ -6565,8 +6585,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ...S.looms.map((q) => `loom|${flat(q)}`),
         ],
         farm: () => [...(S.farm && S.farming ? ["field|"] : []), ...S.patches.map((q) => `patch|${flat(q)}`)],
-        haul: () => ["store|house", ...S.stores.map((q) => `store|${q.id}`)],
-        scav: () => ["store|house", ...S.stores.map((q) => `store|${q.id}`)],
+        haul: () => SIDES.map((side) => `store|${side}`).filter(findWork),
+        scav: () => SIDES.map((side) => `store|${side}`).filter(findWork),
       })[job];
   const sitesFor = (job) => (worksFor(job)?.() || []).map(findWork);
   function belong(b, id, job) {
@@ -6585,7 +6605,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       own = job === ownJob(b);
     if (w && b.work.job === job && mySides(b).includes(w.side)) return;
     b.work = null;
-    if (own && ["haul", "scav", "farm"].includes(job)) return;
+    if (own && job === "farm") return;
     const free = (q) => crewOf(q.id, job).length < q.jobs[job],
       home = mySide(b),
       best = sitesFor(job)
@@ -6685,7 +6705,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const { job } = b.work,
       own = ownJob(b);
     Object.assign(b, { work: null, pair: null, post: null });
-    setJob(b.id, own && (own !== job || ["hunt", "haul", "scav", "farm"].includes(own)) ? own : "rest");
+    setJob(b.id, own && (own !== job || ["hunt", "farm"].includes(own)) ? own : "rest");
     save();
     talking?.redo?.();
     emit();
@@ -6773,14 +6793,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
       post: () => postTalk(w.q),
       ground: () => groundTalk(w.q),
       shop: () => shopTalk(w.k),
-      store: () => openStore(w.k),
+      store: () => openStore(storeId),
     })[w.kind]();
   }
   const crewId = () =>
     menu === "station" && station
       ? `${stationKind(station)}|${flat(station)}`
       : menu === "store"
-        ? `store|${openPlace(here())?.id}`
+        ? `store|${here()}`
         : null;
   const WORKING = {
     cook: "Cooking",
@@ -6800,6 +6820,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (rally?.id === id && near.some(called1)) rally.seen = true;
     return {
       id,
+      note:
+        w.kind === "store" && places(w.side).length > 1
+          ? `Everybody here works for all of the ${w.side}'s storage. Each one you build makes room for one more hauler and scavenger.`
+          : "",
       jobs: Object.entries(w.jobs).map(([job, most]) => {
         const here1 = crewOf(id, job),
           full = here1.length >= most,
@@ -10125,7 +10149,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
         side1 === "forest"
           ? errandSpot(p, "store", k, side1)
           : { x: STORE.x + 8 - (at % 4) * 8, y: STORE.y + 15 + (at >> 2) * 8 };
-    let t = (!day && heapSpots()[p.id]) || (inn ? doorOf(inn) : homeOf(p)),
+    let t =
+        (!day && heapSpots()[p.id]) ||
+        (inn ? doorOf(inn) : saving(p) ? { x: MAN.x, y: MAN.y + 12 } : homeOf(p)),
       stop = p.id === "man" ? 12 : 2, // close enough to sit down
       quick = 1,
       then = null; // what to do on arriving
@@ -13446,6 +13472,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const day = () => sky() === "light";
   function doing(b) {
     if (called1(b)) return "Heard your whistle";
+    if (saving(b)) return "Waiting for you by his chair";
     if (cutOff(b) && !b.with && day())
       return task(b) === "scav"
         ? "Looking for berries until the water goes down"
@@ -13660,7 +13687,32 @@ export function createGame(canvas, onUi, saveNo = 1) {
   };
   // What doesn't show up anymore, because they forgot it
   const LOST_NAMES = { wild: ["Cooking", "Farming", "Crafting"], dog: ["Tracking", "Hunting"] };
+  // The job somebody has, even while they follow him or take a break
+  const jobOf = (b) => (workOf(b) ? b.work.job : WORK.includes(b.job) ? b.job : ownJob(b)),
+    workLine = (b) => {
+      const job = jobOf(b),
+        w = workOf(b);
+      return WORK.includes(job) ? `${WORKING[job]}${w ? ` at ${workName(w)}` : ""}` : "Nothing yet";
+    },
+    costOf = (b) => {
+      const job = jobOf(b);
+      if (!WORK.includes(job)) return "";
+      if (!extra(b, job)) return "free";
+      if (job === "guard" && forHens(b)) return "1 chicken a night";
+      return `${price(b)} a day${isPaid(b, job) ? ", paid today" : ""}`;
+    };
+  // Every skill somebody has at least started on: [the skill, its number, learned or not, is it their job right now]
+  const emblems = (b) =>
+    ["track", "kill", "scav", "cook", "haul", "guard", "farm", "craft", "trade"]
+      .filter((k) => b[k] > 0 && !b.forgot?.[k])
+      .map((k) => [
+        k,
+        fmt(lv(b, k)),
+        b[k] >= 1,
+        WORK.includes(b.job) && (k === b.job || (b.job === "hunt" && ["track", "kill"].includes(k))),
+      ]);
   const card = (b) => ({
+    emblems: retired(b) || merchant(b) ? [] : emblems(b),
     id: b.id,
     name: b.name,
     pelt: !!b.pelt,
@@ -13679,13 +13731,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
             [
               "work",
               "Work",
-              b.work && extra(b, b.work.job)
-                ? b.work.job === "guard" && forHens(b)
-                  ? "1 chicken a night"
-                  : isPaid(b, b.work.job)
-                    ? "paid today"
-                    : `${price(b)} a day`
-                : "",
+              costOf(b),
+              // What pressing it sends them to do
+              workLine(b),
             ],
             ["follow", "Follow"],
             ["rest", b.human ? "Home" : "Rest"],
@@ -13694,15 +13742,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
       retired(b) || merchant(b)
         ? []
         : [
-            ["Tracking", plus(b, "track")],
-            ["Hunting", plus(b, "kill")],
-            ["Scavenging", plus(b, "scav")],
-            ...(b.human || b.cook ? [["Cooking", plus(b, "cook")]] : []),
-            ...(S.haulKnown || b.haul ? [["Hauling", plus(b, "haul")]] : []),
-            ...(S.farm?.seen || b.guard ? [["Guarding", plus(b, "guard")]] : []),
-            ...(S.farming || b.farm ? [["Farming", plus(b, "farm")]] : []),
-            ...(S.furKnown || b.craft ? [["Crafting", plus(b, "craft")]] : []),
-            ...(S.tradeKnown || b.trade ? [["Trading", plus(b, "trade")]] : []),
+            ["Tracking", plus(b, "track"), "track"],
+            ["Hunting", plus(b, "kill"), "kill"],
+            ["Scavenging", plus(b, "scav"), "scav"],
+            ...(b.human || b.cook ? [["Cooking", plus(b, "cook"), "cook"]] : []),
+            ...(S.haulKnown || b.haul ? [["Hauling", plus(b, "haul"), "haul"]] : []),
+            ...(S.farm?.seen || b.guard ? [["Guarding", plus(b, "guard"), "guard"]] : []),
+            ...(S.farming || b.farm ? [["Farming", plus(b, "farm"), "farm"]] : []),
+            ...(S.furKnown || b.craft ? [["Crafting", plus(b, "craft"), "craft"]] : []),
+            ...(S.tradeKnown || b.trade ? [["Trading", plus(b, "trade"), "trade"]] : []),
           ].filter(([name]) => !b.forgot || !LOST_NAMES[b.human ? "wild" : "dog"].includes(name)),
     place: workOf(b) ? workName(workOf(b)) : "",
     facts: S.kin.includes(b)
@@ -15519,14 +15567,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
           g.globalAlpha = 1;
         },
       ]);
-    for (const h of S.huts) L.push([h.y, () => spr(HUT, h.x, h.y)]);
+    // A building goes see-through when somebody is behind it, the same as a tree
+    const building = (im, q) => {
+      const hides = folk2.some(
+        (o) => o.y < q.y - 5 && o.y > q.y - im.height - 2 && Math.abs(o.x - q.x) < im.width / 2 + 3,
+      );
+      g.globalAlpha = hides ? 0.5 : 1;
+      spr(im, q.x, q.y);
+      g.globalAlpha = 1;
+    };
+    for (const h of S.huts) L.push([h.y, () => building(HUT, h)]);
     for (const p of S.people)
-      if (p.tent !== null && !hutOf(p))
-        L.push([tents[p.tent].y, () => spr(TENT, tents[p.tent].x, tents[p.tent].y)]);
+      if (p.tent !== null && !hutOf(p)) L.push([tents[p.tent].y, () => building(TENT, tents[p.tent])]);
     if (S.stall) L.push([S.stall.y, () => spr(STALL, S.stall.x, S.stall.y)]);
     if (S.stand) L.push([S.stand.y, () => spr(STAND, S.stand.x, S.stand.y)]);
     for (const l of S.lamps) L.push([l.y, () => spr(LAMP, l.x, l.y)]);
-    for (const h of homes) L.push([h.y, () => spr(HOUSES[h.i], h.x, h.y)]);
+    for (const h of homes) L.push([h.y, () => building(HOUSES[h.i], h)]);
     // What he's cooking, or what the cook is
     const drawPot = (at, mine, st) => {
       const f = mine.n || mine.ready || !(st.n || st.ready) ? mine : st;
@@ -15731,7 +15787,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ["old", by("old"), 20],
       ["hunter", hunter(), 30],
       ["cook", person("cook"), 30],
-      ["man", MAN, 27],
+      // He isn't always in his chair
+      ["man", person("man") && whereIs(person("man")), person("man") && seated(person("man")) ? 27 : 30],
       ["trader", person("trader"), 30],
       ["farmer", person("farmer"), 30],
       ["hauler", person("hauler"), 30],
@@ -16344,6 +16401,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
         b.post = "g" + S.posts.length;
         S.posts.push({ id: b.post, x: spot.x, y: spot.y });
       }
+    // Everybody used to belong to one stockpile. Now there's a team for each side.
+    for (const b of [...S.beings, ...S.people, ...S.kin]) {
+      const [kind, k] = (b.work?.id || "").split("|");
+      if (kind !== "store" || SIDES.includes(k)) continue;
+      const q = k === "house" ? STORE : S.stores.find((o) => o.id === k);
+      b.work = q ? { ...b.work, id: `store|${sideOf(q)}` } : null;
+    }
     setWater(flooded() ? CFG.flood.high : 0);
     S.start ||= snapshot();
     fillSticks();

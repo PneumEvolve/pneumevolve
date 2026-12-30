@@ -1,7 +1,7 @@
 // Chasing Utopia: the page. React draws the menus, game.js runs everything on the canvas.
 import { useEffect, useRef, useState } from "react";
 import { createGame, lastSlot, listSaves, setSlot, wipeSave } from "./game.js";
-import { ICONS, MOONS, portrait } from "./art.js";
+import { EMBLEMS, ICONS, MOONS, portrait } from "./art.js";
 import "./ChasingUtopia.css";
 
 function Bar({ value, max, className = "", color }) {
@@ -423,7 +423,6 @@ const FACE = { width: 34, height: 34, objectFit: "contain", imageRendering: "pix
 function Crew({ crew, act, fold }) {
   const near = crew.jobs.some((j) => j.near.length);
   const [open, setOpen] = useState(!fold || near);
-  const here = crew.jobs.flatMap((j) => j.here.map((b) => b[1]));
   if (!open)
     return (
       <button
@@ -431,7 +430,10 @@ function Crew({ crew, act, fold }) {
         onClick={() => setOpen(true)}
       >
         <span style={{ flex: 1 }}>
-          Who works here <small>{here.join(", ") || "Nobody yet"}</small>
+          Who works here{" "}
+          <small>
+            {crew.jobs.map((j) => `${j.name}: ${j.here.map((b) => b[1]).join(", ") || "nobody"}`).join(". ")}
+          </small>
         </span>
         <span aria-hidden="true">+</span>
       </button>
@@ -496,6 +498,7 @@ function Crew({ crew, act, fold }) {
         </div>
       ))}
       {crew.hint && <p>{crew.hint}</p>}
+      {crew.note && <p>{crew.note}</p>}
     </section>
   );
 }
@@ -783,26 +786,84 @@ function Parts({ parts }) {
 }
 
 // One wolf or person. Tap the name for the details.
+// Every skill has an emblem. The bright ones are learned, and the faded ones are still being learned.
+const SKILL = {
+  track: "Tracking",
+  kill: "Hunting",
+  scav: "Scavenging",
+  cook: "Cooking",
+  haul: "Hauling",
+  guard: "Guarding",
+  farm: "Farming",
+  craft: "Crafting",
+  trade: "Trading",
+};
+const BADGE = { width: 24, height: 24, imageRendering: "pixelated", objectFit: "contain", flex: "0 0 24px" };
+function Emblems({ list, name }) {
+  if (!list.length) return null;
+  return (
+    <ul
+      aria-label={`What ${name} knows`}
+      style={{
+        margin: "6px 0 0",
+        display: "flex",
+        flexWrap: "wrap",
+        gap: 6,
+        listStyle: "none",
+        padding: 0,
+      }}
+    >
+      {list.map(([k, n, learned, now]) => (
+        <li
+          key={k}
+          title={`${SKILL[k]} ${n}${learned ? "" : ", still learning"}${now ? ", working on it now" : ""}`}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            padding: "2px 6px 2px 3px",
+            background: "#0f211c",
+            border: `2px ${learned ? "solid" : "dashed"} ${now ? "var(--cu-leaf)" : "var(--cu-line)"}`,
+            fontSize: 14,
+            lineHeight: 1,
+          }}
+        >
+          <img src={EMBLEMS[k]} alt={SKILL[k]} style={{ ...BADGE, opacity: learned ? 1 : 0.4 }} />
+          <b style={{ color: learned ? "var(--cu-ink)" : "var(--cu-soft)" }}>{n}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
 function Card({ who, open, onOpen, onJob, corner, children }) {
   return (
     <li className="cu-card">
-      <button className="cu-name" aria-expanded={open} onClick={onOpen}>
-        <img src={portrait(who.id, who.pelt)} alt="" />
-        <span>
-          <strong>{who.name}</strong>
-          <small>{who.doing}</small>
-          {who.hungry && <small className="cu-warn">Hungry</small>}
-        </span>
-        <span aria-hidden="true">{open ? "−" : "+"}</span>
-      </button>
+      <div style={{ minWidth: 0 }}>
+        <button className="cu-name" style={{ width: "100%" }} aria-expanded={open} onClick={onOpen}>
+          <img src={portrait(who.id, who.pelt)} alt="" />
+          <span>
+            <strong>{who.name}</strong>
+            <small>{who.doing}</small>
+            {who.hungry && <small className="cu-warn">Hungry</small>}
+          </span>
+          <span aria-hidden="true">{open ? "−" : "+"}</span>
+        </button>
+        <Emblems list={who.emblems} name={who.name} />
+      </div>
       {corner}
       {children}
       {who.jobs.length > 0 && (
         <div className="cu-jobs" role="group" aria-label={`Job for ${who.name}`}>
-          {who.jobs.map(([job, label, price]) => (
-            <button key={job} aria-pressed={who.job === job} onClick={() => onJob(who.id, job)}>
+          {who.jobs.map(([job, label, price, line]) => (
+            <button
+              key={job}
+              style={line && { flex: "2 1 130px", padding: "5px 8px" }}
+              aria-pressed={who.job === job}
+              onClick={() => onJob(who.id, job)}
+            >
               {label}
-              {price && <small>{price}</small>}
+              {line && <small style={{ fontSize: 13, opacity: 1 }}>{line}</small>}
+              {price && <small style={{ fontSize: 13 }}>{price}</small>}
             </button>
           ))}
         </div>
@@ -810,12 +871,23 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
       {open && (
         <div className="cu-more">
           <dl>
-            {[...(who.place ? [["Works at", who.place]] : []), ...who.skills, ...who.facts].map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
+            {[...(who.place ? [["Works at", who.place]] : []), ...who.skills, ...who.facts].map(
+              ([k, v, icon]) => (
+                <div key={k}>
+                  <dt>
+                    {icon && (
+                      <img
+                        src={EMBLEMS[icon]}
+                        alt=""
+                        style={{ ...BADGE, width: 18, height: 18, marginRight: 6, verticalAlign: "-4px" }}
+                      />
+                    )}
+                    {k}
+                  </dt>
+                  <dd>{v}</dd>
+                </div>
+              ),
+            )}
             {who.bars.map(([name, n]) => (
               <div key={name}>
                 <dt>{name}</dt>
