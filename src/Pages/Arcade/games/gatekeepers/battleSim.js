@@ -284,6 +284,11 @@ function attack(st, u, o) {
   if (D.special === "pike" && CREATURES[o.type].size >= 14) dmg *= 1.6;
   damage(st, o, dmg, u);
   if (D.special === "web") o.slowT = 2;
+  if (D.special === "slam") {                                   // the Stone Giant's slam hits everyone around its target
+    for (const e of st.units) if (e !== o && e.side !== u.side && Math.hypot(e.x - o.x, e.y - o.y) < 60) damage(st, e, D.dmg * 0.6 * mul, u);
+    st.fx.push({ k: "slam", x: o.x, y: o.y, t: 0 });
+    st.events.push({ type: "sfx", s: "boom" });
+  }
   if (D.special === "breath") {                                 // the Bone Dragon's breath hits everyone in front of it
     for (const e of st.units) if (e !== o && e.side !== u.side && (e.x - u.x) * u.f > -10 && Math.hypot(e.x - u.x, e.y - u.y) < 110) damage(st, e, D.dmg * 0.55 * mul, u);
     st.fx.push({ k: "breath", x: u.x, y: u.y, f: u.f, t: 0 });

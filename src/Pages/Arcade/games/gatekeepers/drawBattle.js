@@ -148,6 +148,18 @@ const ART = {
     ell(ctx, 8, -10, 1.2, 1.2, "#ff3a3a"); ell(ctx, 10, -9, 1, 1, "#ff3a3a");
     ell(ctx, -6, -12, 3, 2, "#a02a2a");
   },
+  stonegiant(ctx) {
+    line(ctx, -6, -16, -8, 0, "#6a6e78", 7); line(ctx, 6, -16, 9, 0, "#5a5e68", 7);            // legs
+    ell(ctx, 0, -28, 14, 15, "#8a8e98", INK, 1.5);                                             // body
+    for (const [x, y, r] of [[-6, -32, 3], [5, -24, 2.5], [-2, -20, 2]]) ell(ctx, x, y, r, r * 0.8, "#6a6e78");   // cracks and lumps
+    ell(ctx, -1, -27, 6, 4, "#7fb06a");                                                         // moss
+    line(ctx, -12, -34, -18, -16, "#7a7e88", 6);                                                // back arm
+    line(ctx, 11, -34, 20, -22, "#7a7e88", 6);                                                  // front arm
+    ell(ctx, 24, -28, 8, 7, "#6a6e78", INK, 1.5);                                               // the rock it slams with
+    ell(ctx, 4, -46, 8, 7, "#9a9ea8", INK, 1.5);                                                // head
+    line(ctx, 3, -49, 11, -48, INK, 2);                                                        // frown
+    ell(ctx, 8, -45, 1.8, 1.8, "#ffb03a");
+  },
   troll(ctx) {
     line(ctx, -5, -14, -6, 0, "#4a6a5a", 6); line(ctx, 5, -14, 7, 0, "#4a6a5a", 6);
     ell(ctx, 0, -26, 13, 14, "#6a8a7a", INK, 1.5);
@@ -284,6 +296,7 @@ export function drawBattle(ctx, st, t, view = {}) {
     else if (SPELLS[f.k]) { ctx.globalAlpha = 1 - k; ell(ctx, f.x, f.y, f.r, f.r / 1.3, null, f.k === "heal" ? "#7fe07a" : f.k === "haste" ? "#7fe0ff" : f.k === "raise" ? "#9fe07a" : "#ffb040", 4); ctx.globalAlpha = 1; }
     else if (f.k === "raise") { ctx.globalAlpha = 1 - k; ell(ctx, f.x, f.y - 10 - k * 20, 8, 12, "rgba(160,255,140,0.6)"); ctx.globalAlpha = 1; }
     else if (f.k === "breath") { ctx.globalAlpha = Math.max(0, 1 - k * 3); for (let i = 0; i < 5; i++) ell(ctx, f.x + f.f * (40 + i * 16), f.y - 40 + (i % 2) * 8, 10 + i * 3, 7 + i * 2, "rgba(150,255,130,0.55)"); ctx.globalAlpha = 1; }
+    else if (f.k === "slam") { ctx.globalAlpha = Math.max(0, 1 - k * 2); ell(ctx, f.x, f.y, 30 + k * 60, 10 + k * 20, null, "#d8c8a8", 4); ctx.globalAlpha = 1; }
     else if (f.k === "miss") { ctx.globalAlpha = Math.max(0, 1 - k * 2); ctx.font = "800 11px system-ui"; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText("miss", f.x, f.y - 20 - k * 20); ctx.globalAlpha = 1; }
   }
   // what you're about to do

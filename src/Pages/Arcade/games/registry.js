@@ -34,7 +34,7 @@ export const GAMES = [
     id: "gatekeepers",
     name: "Gatekeepers",
     icon: GatekeepersIcon,
-    blurb: "Build an army and battle wild camps. Place your troops, cast spells, send reinforcements. (Early test: battles only.)",
+    blurb: "Explore with your hero, win mines, build your town and raise an army. Beat the Gatekeeper to reach the next level.",
     status: "ready",
     dropIn: true,                  // each player has their own camp for now, so nobody waits
     component: lazyGame(() => import("./gatekeepers/Gatekeepers")),

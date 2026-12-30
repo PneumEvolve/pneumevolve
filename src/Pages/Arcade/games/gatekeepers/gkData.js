@@ -13,7 +13,7 @@
 //   regen   health it heals a second
 //   special: "breath" (hits everyone in front), "web" (slows what it bites), "charge" (first hit
 //            does double), "pike" (extra damage on big creatures), "aura" (heals friends nearby),
-//            "lunge" (leaps at the first enemy)
+//            "lunge" (leaps at the first enemy), "slam" (also hits everyone close to its target)
 
 export const FIELD_CAP = 200;              // most power each side can have on the battlefield at once
 export const HP_MUL = 4;                 // everyone's health is multiplied by this: bigger = longer battles
@@ -42,6 +42,8 @@ export const CREATURES = {
   slinger:    { name: "Goblin Slinger", faction: "wild", power: 3, hp: 14, dmg: 6.5, cd: 1.4, speed: 50, size: 8, range: 200 },
   spider:     { name: "Giant Spider", faction: "wild", power: 4,  hp: 44,  dmg: 6,  cd: 1.2, speed: 62, size: 11, special: "web" },
   troll:      { name: "Troll",        faction: "wild", power: 22, hp: 240, dmg: 20, cd: 1.6, speed: 40, size: 18, regen: 3 },
+  // the boss that guards each level's gate ("slam" hits everyone around its target too)
+  stonegiant: { name: "Stone Giant",  faction: "wild", boss: true, power: 60, hp: 330, dmg: 34, cd: 1.9, speed: 36, size: 26, armor: 0.2, special: "slam" },
 };
 export const ids = (faction) => Object.keys(CREATURES).filter(id => CREATURES[id].faction === faction).sort((a, b) => CREATURES[a].tier - CREATURES[b].tier);
 
@@ -65,7 +67,8 @@ export const SPELLS = {
   rally:    { name: "Rally",      cost: 12, radius: 100, secs: 8, desc: "Your creatures in the circle hit harder for a while and heal a little." },
 };
 export const SPELL_CD = 3;                 // seconds before the same spell can be cast again
-export const spellsFor = (faction) => ["fireball", "heal", "haste", FACTIONS[faction]?.spell].filter(Boolean);
+// Every hero knows Heal and their side's own spell. A Mage Tower in any of your towns teaches Fireball and Haste.
+export const spellsFor = (faction, mageTower = true) => [mageTower && "fireball", "heal", mageTower && "haste", FACTIONS[faction]?.spell].filter(Boolean);
 
 // Wild camps to fight in the battle sandbox. Each one is bigger than the last; the last two
 // are over 200 power, so they fight in waves and you'll need reinforcements.
@@ -85,3 +88,54 @@ export function danger(campPower, myPower) {
   if (r < 1.4) return { label: "Hard", color: "#ffa04a" };
   return { label: "Deadly", color: "#ff5d6b" };
 }
+
+// ═══ The overworld ═══════════════════════════════════════════════════════════
+export const STEPS_PER_DAY = 16;                      // tiles your hero can walk each day
+export const START_RES = { gold: 600, wood: 10, stone: 10 };
+export const RES = {
+  gold:  { name: "Gold",  color: "#ffcc4d" },
+  wood:  { name: "Wood",  color: "#b07a3a" },
+  stone: { name: "Stone", color: "#a8adb8" },
+};
+export const TOWN_INCOME = 300;                       // gold a day from every town you own
+export const GROWTH = [12, 8, 7, 4, 2, 1];            // new creatures a week at each dwelling (tier 1..6)
+export const LEVEL_MUL = (level) => 1 + 0.6 * (level - 1);   // how much tougher each new level's guards are
+
+// Town buildings. You can build ONE thing per town per day.
+// Dwellings (d1..d6) let you recruit that tier; new creatures arrive there every week.
+export const DWELLING_NAMES = {
+  decaying: ["Bone Yard", "Rotting Pit", "Ossuary", "Haunted Tower", "Grave Hall", "Dragon Tomb"],
+  kingdom:  ["Huts", "Barracks", "Archery Range", "Griffin Roost", "Stables", "Sky Temple"],
+};
+export const BUILDINGS = [
+  { id: "d1", tier: 1, cost: { gold: 0 } },
+  { id: "d2", tier: 2, cost: { gold: 300, wood: 5 },               needs: "d1" },
+  { id: "d3", tier: 3, cost: { gold: 500, wood: 5, stone: 5 },     needs: "d2" },
+  { id: "d4", tier: 4, cost: { gold: 900, stone: 10 },             needs: "d3" },
+  { id: "d5", tier: 5, cost: { gold: 1500, wood: 10, stone: 10 },  needs: "d4" },
+  { id: "d6", tier: 6, cost: { gold: 3000, wood: 15, stone: 15 },  needs: "d5" },
+  { id: "hall",     name: "Town Hall",  cost: { gold: 800, wood: 5, stone: 5 },   income: 250, desc: "+250 gold a day." },
+  { id: "city",     name: "City Hall",  cost: { gold: 2000, wood: 10, stone: 10 }, income: 500, needs: "hall", desc: "+500 more gold a day." },
+  { id: "hospital", name: "Hospital",   cost: { gold: 1000, wood: 5, stone: 5 },  desc: "Half of the creatures that fall in your battles are saved. They wait for you in this town." },
+  { id: "mage",     name: "Mage Tower", cost: { gold: 600, stone: 5 },             desc: "Your hero learns Fireball and Haste." },
+];
+export const MARKET = { sell: 25, buy: 100 };          // gold for 1 wood/stone, both ways
+
+// Things on the map.
+export const MINES = {
+  goldmine: { name: "Gold Mine", income: { gold: 250 }, guardMul: 1.2 },
+  sawmill:  { name: "Sawmill",   income: { wood: 2 },   guardMul: 0.8 },
+  quarry:   { name: "Quarry",    income: { stone: 2 },  guardMul: 0.8 },
+};
+export const DENS = {
+  camp:     { name: "Recruit Camp",    tier: 1, n: 6, desc: "6 free tier-1 creatures every week" },
+  training: { name: "Training Ground", tier: 3, n: 3, desc: "3 free tier-3 creatures every week" },
+};
+// Wild armies are made from these mixes (by how strong they need to be).
+export const GUARD_MIXES = [
+  { min: 0,   mix: { wolf: 1 } },
+  { min: 0,   mix: { slinger: 0.5, wolf: 0.5 } },
+  { min: 60,  mix: { spider: 0.75, wolf: 0.25 } },
+  { min: 140, mix: { troll: 0.45, slinger: 0.3, wolf: 0.25 } },
+  { min: 250, mix: { troll: 0.3, spider: 0.35, slinger: 0.2, wolf: 0.15 } },
+];
