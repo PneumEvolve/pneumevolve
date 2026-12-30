@@ -6,6 +6,7 @@ import React, { useEffect, useRef } from "react";
 import { drawCreature } from "./creature-farm/drawFarm";
 import { drawSignpost } from "./creature-farm/drawFarm";
 import { drawKnight, drawCreatureForm } from "./creature-crashers/drawCrashers";
+import { drawCreatureIcon } from "./gatekeepers/drawBattle";
 
 export default function GameIcon({ icon, size = 34 }) {
   if (!icon) return null;
@@ -55,3 +56,15 @@ const drawCrashersIcon = (ctx) => {
   ctx.save(); ctx.translate(22, 62); ctx.scale(0.62, 0.62); drawKnight(ctx, { f: 1, walk: 0 }, 0, 0, 0, "#e2453c", { noStars: true }); ctx.restore();
 };
 export function CreatureCrashersIcon({ size = 34 }) { return <CanvasIcon size={size} draw={drawCrashersIcon} />; }
+
+// Gatekeepers: a stone gate with a skeleton and a knight facing off in front of it.
+const drawGatekeepersIcon = (ctx) => {
+  ctx.fillStyle = "#6aaa4a"; ctx.beginPath(); ctx.ellipse(32, 58, 30, 6, 0, 0, Math.PI * 2); ctx.fill();          // grass
+  ctx.fillStyle = "#8a8f9e"; ctx.fillRect(14, 14, 10, 44); ctx.fillRect(40, 14, 10, 44);                          // gate posts
+  ctx.beginPath(); ctx.moveTo(14, 22); ctx.quadraticCurveTo(32, 2, 50, 22); ctx.lineTo(50, 14); ctx.quadraticCurveTo(32, -6, 14, 14); ctx.fill();   // arch
+  ctx.fillStyle = "#2a2340"; ctx.beginPath(); ctx.moveTo(24, 58); ctx.lineTo(24, 26); ctx.quadraticCurveTo(32, 14, 40, 26); ctx.lineTo(40, 58); ctx.fill();   // dark doorway
+  ctx.fillStyle = "#5f6472"; for (let y = 20; y < 58; y += 9) { ctx.fillRect(14, y, 10, 1.5); ctx.fillRect(40, y, 10, 1.5); }   // stone lines
+  drawCreatureIcon(ctx, "skeleton", 15, 60, 0.95, 1);
+  drawCreatureIcon(ctx, "knight", 47, 61, 0.5, -1);
+};
+export function GatekeepersIcon({ size = 34 }) { return <CanvasIcon size={size} draw={drawGatekeepersIcon} />; }
