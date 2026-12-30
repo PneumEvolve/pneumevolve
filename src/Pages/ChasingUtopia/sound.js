@@ -221,6 +221,21 @@ export const SOUNDS = {
     tone(c, o, t, { f: 130, to: 60, dur: 0.18, gain: 0.45 });
     puff(c, o, t, { f: 800, dur: 0.12, gain: 0.25 });
   },
+  // Fishing
+  cast: (c, o, t) => puff(c, o, t, { f: 900, to: 3200, dur: 0.32, gain: 0.16, attack: 0.12 }),
+  plop: (c, o, t) => tone(c, o, t, { f: 260, to: 620, dur: 0.11, gain: 0.2, type: "sine" }),
+  bite: (c, o, t) => {
+    tone(c, o, t, { f: 200, to: 700, dur: 0.14, gain: 0.35, type: "sine" });
+    puff(c, o, t, { f: 1400, to: 600, dur: 0.45, gain: 0.5, q: 0.6 });
+    notes(c, o, t + 0.03, [988, 1319], 0.08, { dur: 0.2, gain: 0.12 });
+  },
+  hook: (c, o, t) => tone(c, o, t, { f: 330, to: 495, dur: 0.12, gain: 0.18 }),
+  // It ticks higher as the line gets redder
+  reel: (c, o, t, { red = 0 }) => tone(c, o, t, { f: 420 + red * 620, dur: 0.03, gain: 0.09 + red * 0.05 }),
+  snap: (c, o, t) => {
+    puff(c, o, t, { f: 2600, dur: 0.05, gain: 0.7 });
+    tone(c, o, t, { f: 900, to: 120, dur: 0.22, gain: 0.2 });
+  },
   // Calling
   howl: (c, o, t) => {
     howl(c, o, t, 520, 2.3, 0.2);

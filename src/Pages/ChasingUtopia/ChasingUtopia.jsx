@@ -1097,6 +1097,53 @@ function Panel({ menu, onTab, onJob, onClose }) {
             {you.slow && <p className="cu-warn">{you.slow}</p>}
             <p>{you.ate ? `You ate ${you.ate} today.` : "You haven't eaten today."}</p>
           </section>
+          {you.gear.length > 0 && (
+            <section>
+              <h3>Equipped</h3>
+              <ul style={{ display: "flex", flexWrap: "wrap", gap: 8, listStyle: "none", padding: 0 }}>
+                {you.gear.map(([use, icon, name]) => (
+                  <li key={use} style={{ width: 92, textAlign: "center", lineHeight: 1.2 }}>
+                    <span
+                      style={{
+                        display: "grid",
+                        placeItems: "center",
+                        height: 58,
+                        marginBottom: 4,
+                        background: "#0f211c",
+                        border: `3px ${name ? "solid" : "dashed"} var(--cu-line)`,
+                      }}
+                    >
+                      {name && (
+                        <img
+                          src={ICONS[icon]}
+                          alt=""
+                          style={{ width: 42, height: 42, objectFit: "contain", imageRendering: "pixelated" }}
+                        />
+                      )}
+                    </span>
+                    <strong style={{ fontSize: 14 }}>{name || "Nothing yet"}</strong>
+                    <small style={{ display: "block", color: "var(--cu-soft)" }}>{use}</small>
+                  </li>
+                ))}
+              </ul>
+              <p>Tools don&apos;t take up a slot, and you use the right one by yourself.</p>
+            </section>
+          )}
+          {you.fish.length > 0 && (
+            <section>
+              <h3>Fish you&apos;ve caught</h3>
+              <ul className="cu-parts">
+                {you.fish.map(([name, n, best]) => (
+                  <li key={name}>
+                    <span>
+                      {name} <b>{n}</b>
+                    </span>
+                    <span>longest {best} cm</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section>
             <h3>You&apos;re carrying</h3>
             <p>{you.slots}</p>
@@ -1758,15 +1805,23 @@ function Mail({ menu, onSend, onStanding, onJob, onBuy, onClose }) {
           <div>
             <h3>
               <img src={ICONS[x.id]} alt="" /> {x.name}
+              {x.own > 0 && ` (${x.own} in storage)`}
               {x.coming > 0 && ` (${x.coming} coming tomorrow)`}
             </h3>
             <p>
               {x.about} You have {menu.copper} copper.
             </p>
           </div>
-          <button disabled={!x.can} onClick={() => onBuy(x.id)}>
-            Buy for {x.price}
-          </button>
+          <span style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
+            <button disabled={!x.can} onClick={() => onBuy(x.id)}>
+              Buy for {x.price}
+            </button>
+            {x.many > 0 && (
+              <button onClick={() => onBuy(x.id, x.many)}>
+                {x.many} for {x.price * x.many}
+              </button>
+            )}
+          </span>
         </div>
       ))}
       <h3>A job in the city</h3>
@@ -1828,9 +1883,16 @@ function Shop({ menu, onSell, onBuy, onClose }) {
               <Tint>{x.about}</Tint>
             </p>
           </div>
-          <button disabled={!x.can} onClick={() => onBuy(x.id)}>
-            Buy for {x.price}
-          </button>
+          <span style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
+            <button disabled={!x.can} onClick={() => onBuy(x.id)}>
+              Buy for {x.price}
+            </button>
+            {x.many > 0 && (
+              <button onClick={() => onBuy(x.id, x.many)}>
+                {x.many} for {x.price * x.many}
+              </button>
+            )}
+          </span>
         </div>
       ))}
     </div>
@@ -1915,7 +1977,9 @@ export default function ChasingUtopia() {
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
 
+        {/* On a small screen the lists would cover the fishing line */}
         {ui &&
+          !(ui.fishing && window.innerWidth <= 640) &&
           (!ui.menu || ui.pocket?.open) &&
           ui.goals &&
           (ui.goals.three || ui.goals.main || ui.goals.also.length > 0) && (
@@ -1930,7 +1994,7 @@ export default function ChasingUtopia() {
               {ui.goals.three ? <Goals {...ui.goals} /> : <Quests {...ui.goals} />}
             </Side>
           )}
-        {ui?.today && (!ui.menu || ui.pocket?.open) && (
+        {ui?.today && !(ui.fishing && window.innerWidth <= 640) && (!ui.menu || ui.pocket?.open) && (
           <Side
             id="today"
             title={ui.view.today && !ui.view.one ? `Today: ${ui.view.today} half` : "Today"}
@@ -1984,7 +2048,14 @@ export default function ChasingUtopia() {
                       </button>
                     )}
                     {ui.action && (
-                      <button className="cu-main" onClick={press("act")}>
+                      <button
+                        className="cu-main"
+                        // Reeling in a fish is holding it down, not clicking
+                        onPointerDown={ui.fishing ? () => game.current?.reel(true) : undefined}
+                        style={ui.fishing ? { touchAction: "none", userSelect: "none" } : undefined}
+                        onContextMenu={(e) => e.preventDefault()}
+                        onClick={press("act")}
+                      >
                         {ui.action} <kbd>Space</kbd>
                       </button>
                     )}
@@ -2045,7 +2116,7 @@ export default function ChasingUtopia() {
             onSend={(id, n) => game.current?.send(id, n)}
             onStanding={(id, n) => game.current?.standing(id, n)}
             onJob={() => game.current?.takeJob()}
-            onBuy={(id) => game.current?.mailBuy(id)}
+            onBuy={(id, n) => game.current?.mailBuy(id, n)}
             onClose={() => game.current?.closeMenu()}
           />
         )}
@@ -2053,7 +2124,7 @@ export default function ChasingUtopia() {
           <Shop
             menu={ui.menu}
             onSell={(id, n) => game.current?.sell(id, n)}
-            onBuy={(id) => game.current?.buy(id)}
+            onBuy={(id, n) => game.current?.buy(id, n)}
             onClose={() => game.current?.closeMenu()}
           />
         )}
