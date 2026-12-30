@@ -103,12 +103,28 @@ function Slider({ label, value, min = 0, max, onChange }) {
   );
 }
 
-function Header({ ui, slot, onSaves }) {
+function Header({ ui, slot, onSaves, onSound }) {
   return (
     <header className="cu-header">
       <h1>Chasing Utopia</h1>
-      <button className="cu-slot" onClick={onSaves} aria-label={`Save ${slot}. Open your saves`}>
+      <button
+        className="cu-slot"
+        style={{ marginRight: 0 }}
+        onClick={onSaves}
+        aria-label={`Save ${slot}. Open your saves`}
+      >
         Save {slot}
+      </button>
+      <button
+        className="cu-slot"
+        onClick={(e) => {
+          e.currentTarget.blur(); // or Space would press it again
+          onSound();
+        }}
+        aria-pressed={ui.sound}
+        title="M turns the sound on and off"
+      >
+        Sound {ui.sound ? "on" : "off"}
       </button>
       <span className="cu-stat">
         Day <b>{ui.day}</b> <img src={MOONS[ui.moon]} alt={MOON[ui.moon]} title={MOON[ui.moon]} />
@@ -387,6 +403,102 @@ function Goals({ three, first }) {
 
 // What he's carrying: one box for each slot, and a double one for a log.
 // Clicking on something opens a little menu right above it.
+// Who works at a station. Only somebody who's following him can be put to work there.
+const HAND = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  width: "100%",
+  textAlign: "left",
+  marginTop: 6,
+};
+const PLACE = {
+  ...HAND,
+  padding: "4px 10px",
+  background: "#0f211c",
+  color: "var(--cu-ink)",
+  border: "2px solid var(--cu-leaf)",
+};
+const FACE = { width: 34, height: 34, objectFit: "contain", imageRendering: "pixelated", flex: "0 0 34px" };
+function Crew({ crew, act, fold }) {
+  const near = crew.jobs.some((j) => j.near.length);
+  const [open, setOpen] = useState(!fold || near);
+  const here = crew.jobs.flatMap((j) => j.here.map((b) => b[1]));
+  if (!open)
+    return (
+      <button
+        style={{ ...PLACE, margin: "0 0 12px", padding: "8px 12px", border: "2px solid var(--cu-line)" }}
+        onClick={() => setOpen(true)}
+      >
+        <span style={{ flex: 1 }}>
+          Who works here <small>{here.join(", ") || "Nobody yet"}</small>
+        </span>
+        <span aria-hidden="true">+</span>
+      </button>
+    );
+  return (
+    <section className="cu-spot" aria-label="Who works here">
+      {crew.jobs.map((j) => (
+        <div key={j.job} role="group" aria-label={j.name} style={{ margin: "10px 0" }}>
+          <h3>
+            {crew.jobs.length > 1 ? j.name : "Who works here"}
+            <b>
+              {j.here.length} of {j.most}
+            </b>
+          </h3>
+          {j.here.map(([id, name, n, note, pelt]) => (
+            <div key={id} style={HAND}>
+              <img src={portrait(id, pelt)} alt="" style={FACE} />
+              <span style={{ flex: 1 }}>
+                <strong>{name}</strong>{" "}
+                <small>
+                  {n} {j.name.toLowerCase()}
+                  {note && `. ${note}`}
+                </small>
+              </span>
+              <button
+                style={{ ...PLACE, width: "auto", marginTop: 0, border: "2px solid var(--cu-line)" }}
+                onClick={() => act.letGo(id)}
+              >
+                Let go
+              </button>
+            </div>
+          ))}
+          {j.near.map(([id, name, n, why, price, pelt]) =>
+            why ? (
+              <div key={id} style={{ ...HAND, opacity: 0.75 }}>
+                <img src={portrait(id, pelt)} alt="" style={FACE} />
+                <span style={{ flex: 1 }}>
+                  <strong>{name}</strong> <small>{why}</small>
+                </span>
+              </div>
+            ) : (
+              <button key={id} style={PLACE} onClick={() => act.assign(crew.id, j.job, id)}>
+                <img src={portrait(id, pelt)} alt="" style={FACE} />
+                <span>
+                  Put {name.replace(/^The /, "the ")} to work{" "}
+                  <small>
+                    {n} {j.name.toLowerCase()}
+                    {price && `, ${price}`}
+                  </small>
+                </span>
+              </button>
+            ),
+          )}
+          {j.whistle && (
+            <button style={PLACE} disabled={!j.whistle[0]} onClick={() => act.blow(crew.id, j.job)}>
+              <img src={ICONS.bones} alt="" style={{ ...FACE, height: 24 }} />
+              <span>
+                Blow the whistle <small>{j.whistle[1]}</small>
+              </span>
+            </button>
+          )}
+        </div>
+      ))}
+      {crew.hint && <p>{crew.hint}</p>}
+    </section>
+  );
+}
 const PLAIN = { margin: 0, padding: 0, border: 0 }; // the save button's styles have the same class name
 function Pocket({ pocket, onSlot, onDo }) {
   const { open } = pocket,
@@ -488,7 +600,7 @@ function Speech({ talk, onAsk }) {
   );
 }
 
-function Dialogue({ talk, onChoose, onAsk }) {
+function Dialogue({ talk, onChoose, onAsk, act }) {
   const box = useRef(null);
   const first = useRef(null);
   const [n, setN] = useState(talk.slider?.start || 1);
@@ -527,6 +639,7 @@ function Dialogue({ talk, onChoose, onAsk }) {
           <b>{n}</b>
         </p>
       )}
+      {talk.crew && <Crew crew={talk.crew} act={act} />}
       <div className="cu-choices">
         {talk.choices.map((label, i) => (
           <button key={label} ref={i === 0 ? first : null} onClick={() => onChoose(i, n)}>
@@ -697,7 +810,7 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
       {open && (
         <div className="cu-more">
           <dl>
-            {[...who.skills, ...who.facts].map(([k, v]) => (
+            {[...(who.place ? [["Works at", who.place]] : []), ...who.skills, ...who.facts].map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
                 <dd>{v}</dd>
@@ -1251,7 +1364,7 @@ function Ask({ r, onAsk }) {
   );
 }
 
-function CraftMenu({ menu, onMake, onAsk, onTakeApart, onClose }) {
+function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
@@ -1285,7 +1398,7 @@ function CraftMenu({ menu, onMake, onAsk, onTakeApart, onClose }) {
         {!r.gives && !r.cannot && r.needs.some((m) => m.have < m.need) && (
           <p>You can pick a spot now, and bring the rest a little at a time.</p>
         )}
-        {menu.asking && <Ask r={r} onAsk={onAsk} />}
+        {menu.asking && r.order !== null && <Ask r={r} onAsk={onAsk} />}
       </div>
       {r.gives ? (
         <HowMany r={r} onMake={onMake} />
@@ -1308,6 +1421,7 @@ function CraftMenu({ menu, onMake, onAsk, onTakeApart, onClose }) {
         ))}
       </p>
       {menu.note && <p className="cu-note">{menu.note}</p>}
+      {menu.crew && <Crew key={menu.crew.id} crew={menu.crew} act={act} fold />}
       {menu.sites.map((q) => (
         <div className="cu-recipe" key={q.id}>
           <div>
@@ -1340,7 +1454,7 @@ function CraftMenu({ menu, onMake, onAsk, onTakeApart, onClose }) {
 }
 
 // What's in storage on this side of the river: one page for each stockpile, with its own things in it
-function Store({ menu, onMove, onSlot, onAll, onKeep, onUnbuild, onOpen, onClose }) {
+function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onOpen, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
@@ -1385,6 +1499,7 @@ function Store({ menu, onMove, onSlot, onAll, onKeep, onUnbuild, onOpen, onClose
         <Slots tall label="In here" slots={menu.boxes} onPick={(id, n) => onSlot(id, n || 1, false)} />
         <Slots tall label="You" slots={menu.pocket} onPick={(id, n) => onSlot(id, n || 1, true)} />
       </div>
+      {menu.crew && <Crew key={menu.crew.id} crew={menu.crew} act={act} fold />}
       {menu.rows.length === 0 && <p>It's empty, and you aren't carrying anything.</p>}
       {menu.rows.length > 0 && (
         <div className="cu-all">
@@ -1668,6 +1783,12 @@ export default function ChasingUtopia() {
       game.current = null;
     };
   }, [run]);
+  // What the buttons for who works at a station do
+  const act = {
+    assign: (id, job, who) => game.current?.assign(id, job, who),
+    letGo: (who) => game.current?.letGo(who),
+    blow: (id, job) => game.current?.blow(id, job),
+  };
   const showSaves = (on) => {
     game.current?.hold(on);
     setSaving(on);
@@ -1711,7 +1832,14 @@ export default function ChasingUtopia() {
 
   return (
     <div className={ui?.touch ? "cu-root cu-touch" : "cu-root"} ref={root}>
-      {ui && <Header ui={ui} slot={run.slot} onSaves={() => showSaves(!saving)} />}
+      {ui && (
+        <Header
+          ui={ui}
+          slot={run.slot}
+          onSaves={() => showSaves(!saving)}
+          onSound={() => game.current?.switchSound()}
+        />
+      )}
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
 
@@ -1823,6 +1951,7 @@ export default function ChasingUtopia() {
         <div className="cu-fade" style={{ opacity: ui?.fading ? 1 : 0 }} />
         {(ui?.menu?.kind === "craft" || ui?.menu?.kind === "station") && (
           <CraftMenu
+            act={act}
             menu={ui.menu}
             key={ui.menu.kind}
             onMake={(id, n) => game.current?.make(id, n)}
@@ -1858,6 +1987,7 @@ export default function ChasingUtopia() {
         )}
         {ui?.menu?.kind === "store" && (
           <Store
+            act={act}
             menu={ui.menu}
             onMove={(id, n) => game.current?.move(id, n)}
             onSlot={(id, n, put) => game.current?.moveSlot(id, n, put)}
@@ -1893,6 +2023,7 @@ export default function ChasingUtopia() {
             talk={ui.talk}
             onChoose={(i, n) => game.current?.choose(i, n)}
             onAsk={(id) => game.current?.askAbout(id)}
+            act={act}
           />
         )}
       </div>

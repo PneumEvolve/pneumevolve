@@ -900,9 +900,13 @@ const FIXED = [
 
 setLand([]);
 
+// During a flood the river is wider, and the bridge is under it
+let high = 0;
+export const setWater = (n) => (high = n);
 export const wet = (x, y) => {
-  const r = riverX(y);
-  return x > r - 3 && x < r + RW + 3 && !(y > BR - 9 && y < BR + 10);
+  const r = riverX(y),
+    m = 3 + high;
+  return x > r - m && x < r + RW + m && (high > 0 || !(y > BR - 9 && y < BR + 10));
 };
 // Keeps someone from walking through trees, rocks and fires
 export function push(o, extra = []) {

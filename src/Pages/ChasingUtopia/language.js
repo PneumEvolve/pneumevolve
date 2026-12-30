@@ -306,3 +306,199 @@ export function read(id, S) {
     }),
   };
 }
+
+// ---------- How they talk ----------
+// Everybody sounds like how wild they are. Wolves start out with nothing but wolf, and pick up the village's words as
+// they get tamer. People start out with words, and lose them to growls and howls as they get wilder.
+// Any word below that's also in WORDS turns into English once the boy knows it, just like when a villager says it.
+//
+// say: what you hear, text: what it means or what they do. A tame wolf says whole phrases instead (line).
+export const WOLF_TALK = {
+  wild: {
+    any: [
+      { say: "Hrrm. Wuf.", text: `"The ground smells like rabbit. Go quiet."` },
+      { say: "Awoo-oo.", text: `"Good wind tonight. Good for running."` },
+      { say: "Grrf.", text: `"You smell like smoke again."` },
+      {
+        say: "Hff. Hff.",
+        text: `{He} sniffs your whole head before {he} says anything.\n\n"Still you," {he} says. "Good."`,
+      },
+    ],
+    old: [
+      { say: "Hrrrrm.", text: `"My left leg says rain. My left leg is never wrong."` },
+      {
+        say: "Hrrm. Wuf.",
+        text: `"I was faster than you once. I was faster than everybody. Then I sat down for a minute."`,
+      },
+      { say: "Awoo.", text: `"Listen first. Then smell. Then run. You always start with run."` },
+    ],
+    mid: [
+      { say: "Grrf. Wuf.", text: `"I caught a deer by myself last night. Nobody saw it. It was a big one."` },
+      { say: "Hrrr.", text: `"If the pup bites my ear one more time, we'll have a smaller pack."` },
+      { say: "Wuf. Wuf.", text: `"You run like something that wants to be caught."` },
+    ],
+    pup: [
+      { say: "Yip! Yip yip!", text: `"I found a bug! It was crunchy!"` },
+      { say: "Arf! Awoo? Arf!", text: `"Did you hear the howl last night? That one was me! Was it scary?"` },
+      { say: "Yip. Grrrr.", text: `"That was my growl," says the pup. "I'm still working on it."` },
+    ],
+    hungry: [{ say: "Hrrr.", text: `"Empty. All the way down."` }],
+    soon: [{ say: "Hrrrm. Awoo.", text: `"The river's awake. Don't sleep close to it."` }],
+    up: [
+      { say: "Awooo.", text: `"I can smell them over there. I can't get to them, but I can smell them."` },
+    ],
+  },
+  middle: {
+    any: [
+      {
+        say: "Hrrm. Bene. Carnem bene.",
+        text: "{He} looks very proud. {He} learned that from somebody in the village.",
+      },
+      {
+        say: "Wuf. Ignem. Hrrm. Ignem.",
+        text: "{He} looks at the fire every time {he} says it, so you know which one it means.",
+      },
+      {
+        say: "Grrf. Salve.",
+        text: `"That's what they say over there," {he} tells you. "Then they just stand there."`,
+      },
+    ],
+    old: [
+      {
+        say: "Hrrrm. Sede, puer. Hrrm.",
+        text: "It pats the ground next to it with one paw, exactly the way the old man does.",
+      },
+      {
+        say: "Wuf. Solacium.",
+        text: `"We never had a word for that," says the old wolf. "We just had the pile."`,
+      },
+    ],
+    mid: [
+      {
+        say: "Grrf. Iterum? Iterum?",
+        text: `"They say that when I catch something," says the middle wolf. "I think it means I'm amazing."`,
+      },
+      { say: "Hrrr. Nondum.", text: "You ask if it's ready to go. Now it can say no in two languages." },
+    ],
+    pup: [
+      { say: "Yip! Salve! Yip! Salve!", text: "He's been saying it to everybody. He said it to a tree." },
+      { say: "Arf! Ede! Ede!", text: "He learned one word, so he could eat twice." },
+    ],
+    hungry: [{ say: "Grrf. Carnem. Carnem?", text: "{His} stomach says it too." }],
+    soon: [{ say: "Hrrm. Cave. Cave.", text: "{He} won't stop looking at the river." }],
+    up: [{ say: "Hrrr. Mane. Mane.", text: "Somebody taught it that word yesterday. {He} hates it." }],
+  },
+  tame: {
+    any: [
+      {
+        line: ["hello", "thanks"],
+        text: "{He} sits up very straight while {he} talks. {He} wipes {his} feet before {he} leaves.",
+      },
+      {
+        line: ["hello", "good"],
+        text: "{He} asks how you slept. Then {he} tells you how {he} slept. {He} takes a while.",
+      },
+      {
+        line: ["villageNeeds"],
+        text: "{He}'s worried. {He} wants to know if anybody has counted the storage today.",
+      },
+    ],
+    old: [
+      { line: ["sit", "comfort"], text: "It wants to know what a chair costs." },
+      { line: ["waited"], text: "It says you're late. You didn't know you were supposed to be anywhere." },
+    ],
+    mid: [
+      { line: ["alwaysCook"], text: "It has never cooked anything. It just likes how it sounds." },
+      { line: ["hello", "money"], text: "It heard about money. It thinks it should be getting some." },
+    ],
+    pup: [
+      { line: ["hello"], text: "He shakes your hand. He doesn't give it back." },
+      { line: ["thanks"], text: "You didn't do anything. He's just practicing." },
+    ],
+    hungry: [{ line: ["haveMeat"], text: "{He} asks very politely. {His} stomach doesn't." }],
+    soon: [{ line: ["fillIt"], text: "{He}'s been telling everybody about the river, one house at a time." }],
+    up: [
+      {
+        line: ["wait"],
+        text: "{He}'s standing at the edge of the water with {his} arms crossed. {He} doesn't have arms.",
+      },
+    ],
+  },
+  dog: {
+    any: [
+      {
+        say: "Woof! Salve! Salve! Salve!",
+        text: "{He} saw you an hour ago. {He} can't believe you're back.",
+      },
+      {
+        say: "Woof! Ecce! Ecce!",
+        text: "{He} brought you a stick. {He}'s the best stick. You can look at it, but you can't have it.",
+      },
+      {
+        say: "Woof? Mane?",
+        text: "You tell it you'll be right back. {He} sits down to wait, right there, right now.",
+      },
+    ],
+    hungry: [
+      { say: "Woof. Carnem? Carnem? Carnem?", text: "{He} hasn't eaten in {his} whole life. {He} says so." },
+    ],
+  },
+};
+// What the villagers who don't have a story of their own do while they talk. {He} and {his} fit whoever it is.
+export const PEOPLE_TALK = {
+  tame: [
+    "{He} looks settled in.",
+    "{He} tells you all about {his} back. You don't know the word for back, but {he} keeps pointing at it.",
+    "{He}'s folding something. {He} unfolds it, and folds it better.",
+  ],
+  middle: [
+    "{He} sniffs your sleeve before {he} says anything.",
+    "{He} isn't wearing any shoes. You don't think {he} noticed.",
+    "{He} stops in the middle of a word to listen to something in the trees.",
+  ],
+  wild: [
+    "{He} shows you {his} teeth. You're pretty sure it's a smile.",
+    "{He} turns around three times before {he} sits down.",
+    "{He} says something long and low. It's better wolf than yours.",
+  ],
+  // They live with the wolves for good
+  wildling: [
+    { say: "Hrrm.", text: `"I used to have a door," says {name}. "Why?"` },
+    { say: "Awoo. Grrf.", text: `"Cold water. Warm pile. Good day."` },
+    { say: "Hff.", text: "{He} smells your hair, and sneezes. Then {he} offers you half a rabbit." },
+  ],
+  hungry: "{He} keeps looking at the storage. {He} hasn't eaten today.",
+};
+const GROWLS = ["Hrrm.", "Grrf.", "Awoo.", "Rrrf.", "Hff."];
+// Wolf sounds with some of the village's words in them
+export const readMixed = (text, S) => ({
+  id: "mixed",
+  known: true, // nothing to ask about
+  parts: text
+    .split(/([A-Za-z]+)/)
+    .filter(Boolean)
+    .map((t) => {
+      const w = t.toLowerCase();
+      if (!WORDS[w] || !knowsWord(w, S)) return { text: t, known: false };
+      const en = WORDS[w][0];
+      return { text: t[0] === w[0] ? en : en[0].toUpperCase() + en.slice(1), known: true };
+    }),
+});
+// How a phrase sounds from somebody who's getting wilder: a growl after it, and later one in the middle too
+export function growly(p, how, n = 0) {
+  const g = GROWLS[n % GROWLS.length];
+  if (how === "tame") return p;
+  if (how === "middle") return { ...p, parts: [...p.parts, { text: " " + g, known: false }] };
+  // Split it after the first word that has something behind it
+  const all = p.parts.flatMap((q) =>
+      q.text
+        .split(/(\s+)/)
+        .filter(Boolean)
+        .map((text) => ({ ...q, text })),
+    ),
+    at = all.findIndex((q) => /^\s+$/.test(q.text));
+  if (at > 0) all[at - 1] = { ...all[at - 1], text: all[at - 1].text.replace(/,$/, "") };
+  const cut =
+    at < 0 ? all : [...all.slice(0, at), { text: "... grrr... ", known: false }, ...all.slice(at + 1)];
+  return { ...p, parts: [{ text: g + " ", known: false }, ...cut] };
+}
