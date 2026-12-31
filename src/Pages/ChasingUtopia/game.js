@@ -2749,7 +2749,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const seeTrees = () => {
     // Nothing grows in the stream, or on the path to the bridge
     const stream = (t) => inVillage(t) && (t.y < 40 || (Math.abs(t.x - CFG.city.bridge) < 22 && t.y < 230));
-    trees.forEach((t, i) => (t.gone = !!t.thin || S.gone.includes(i) || stream(t)));
+    // Nothing grows right in front of a door
+    const door = (t) => homes.some((h) => Math.abs(t.x - h.x) < 18 && t.y > h.y && t.y < h.y + 34);
+    trees.forEach((t, i) => (t.gone = !!t.thin || S.gone.includes(i) || stream(t) || door(t)));
     // The ones he planted remember it themselves
     bushes.forEach((q, i) => q.day === undefined && (q.gone = S.goneBush.includes(i)));
   };
@@ -10941,6 +10943,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
           : { x: t.x > p.x ? p.x + 30 : p.x - 30, y: BR };
       stop = 1;
       then = null;
+    }
+    // Something is standing right on top of where they're going, so as close as they can get is close enough. Without
+    // this they'd walk around it all night.
+    for (const o of [...trees, ...rocks, ...bushes, ...blocks()]) {
+      if (o.gone || Math.abs(o.x - t.x) > 24 || Math.abs(o.y - t.y) > 24) continue;
+      const over = o.r + 5 - dist(o, t);
+      if (over > 0) stop = Math.max(stop, over + 3);
     }
     const dx = t.x - p.x,
       dy = t.y - p.y,
