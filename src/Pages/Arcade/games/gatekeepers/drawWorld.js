@@ -251,8 +251,10 @@ export function drawWorld(ctx, w, view) {
   const near = (x, y, r) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < map.w && ny < map.h && seen(w, lv, nx, ny)) return true; } return false; };
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     if (seen(w, lv, x, y)) continue;
-    ctx.fillStyle = near(x, y, 1) ? "rgba(13,11,26,0.6)" : near(x, y, 2) ? "rgba(13,11,26,0.86)" : "#0d0b1a";
-    ctx.fillRect(x * TS - 0.5, y * TS - 0.5, TS + 1, TS + 1);
+    const soft = near(x, y, 1) ? "rgba(13,11,26,0.6)" : near(x, y, 2) ? "rgba(13,11,26,0.86)" : null;
+    ctx.fillStyle = soft || "#0d0b1a";
+    if (soft) ctx.fillRect(x * TS, y * TS, TS, TS);
+    else ctx.fillRect(x * TS - 1.5, y * TS - 1.5, TS + 3, TS + 3);       // solid fog overlaps a bit so no lines show when zoomed out
   }
   ctx.restore();
 }

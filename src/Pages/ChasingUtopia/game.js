@@ -815,10 +815,11 @@ export const CFG = {
   worn: [0.75, 0.15, 0.4], // speed with no energy, how much worse each day without food makes it, and the slowest it gets
 
   // Carrying. A slot holds one kind of thing.
+  reachCrew: 125, // how close somebody has to be for him to give them things, when they're following him
   slots: { boy: 2, person: 2, wolf: 1 }, // without a bag. A wolf without one only carries raw meat for itself
   bag: 4, // how many more slots a bag gives anybody who wears one
   stack: 5, // how many fit in one slot
-  tiny: { berries: 10 }, // unless they're really small
+  tiny: { berries: 10, seeds: 20, cseeds: 20 }, // unless they're really small
   huge: { log: 2 }, // or so big that one takes this many slots, and this much room in storage
   // Harvesting and hauling
   harvHunt: 0.06, // the little bit of hunting anybody learns from harvesting
@@ -830,7 +831,7 @@ export const CFG = {
   haulMeat: 3, // raw meat to carry home for the hauler. A new hunter leaves 2 or 3 a day
   rots: 2, // mornings an animal can lie out there before it's gone
   // Storing. Each side of the river only uses its own.
-  // How many slots each one has. They work like his pockets: 5 of one thing in each, 10 berries, or half a log.
+  // How many slots each one has. They work like his pockets: 5 of one thing in each, 10 berries, 20 bags of seeds, or half a log.
   house: 10, // a stockpile
   shed: 20, // a storehouse
   shedWood: 2, // the crafting he needs before he can build one
@@ -943,7 +944,7 @@ export const CFG = {
   tend: 1.1, // seconds for the farmer to pick or plant one plot
   // His own carrots
   patch: 6, // plants in one plot, and how many one bag of seeds is enough for
-  bringSeeds: 5, // bags the farmer brings with her
+  bringSeeds: 15, // bags the farmer brings with her: enough to plant her whole field 6 times
   // Four deer come out every night, and come back until morning unless somebody keeps them away. They split up between
   // every place with carrots, and every two patches of his own bring one more.
   deer: 4,
@@ -1876,7 +1877,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // his own plots: { x, y, plots: how grown each one is (0 to 3), grow: what each one is, seed: what gets planted next,
     // open and left: the bag they're using and how many seeds are left in it, eaten }
     patches: [],
-    seedRule: true, // every plant uses up a seed
+    seedRule: 2, // every plant uses up a seed
     posts: [], // guard posts: { id, x, y }
     grounds: [], // hunting spots: { id, x, y }
     groundKnown: false,
@@ -2161,7 +2162,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     held = (side, k) => S[key(side, k)] || 0;
   const pocket = (k) => S.pocket[k] || 0,
     slots = () => CFG.slots.boy + (S.bag ? CFG.bag : 0),
-    // Most things are 5 to a slot. Berries are tiny, and one log is so big that it takes two.
+    // Most things are 5 to a slot. Berries and seeds are tiny, and one log is so big that it takes two.
     stackOf = (k) => CFG.tiny[k] || CFG.stack,
     slotsFor = (k, n) => (CFG.huge[k] ? CFG.huge[k] * n : Math.ceil(n / stackOf(k))),
     // How much more of something fits next to what's already there
@@ -4355,7 +4356,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     );
   }
   // What you can do with someone who's right next to you
-  const beside = (b) => dist(seated(b) ? MAN : seenAt(b), boy()) < (b.human ? 36 : 40);
+  // Whoever is following him doesn't have to be as close, so he can reach all of them without walking around
+  const beside = (b) =>
+    dist(seated(b) ? MAN : seenAt(b), boy()) < (withHim(b) ? CFG.reachCrew : b.human ? 36 : 40);
   function gestures(b) {
     const bag =
       b.human && pocket("bags") && !b.bag && !retired(b) && !merchant(b)
@@ -5768,7 +5771,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         side === "village"
           ? [
               `The village eats ${S.people.length} cooked meat a day. When there isn't any, a meal is ${S.farming ? `${CFG.carrotMeal} carrots or ` : ""}${CFG.berryMeal} berries.`,
-              `A slot holds ${CFG.stack} of one thing, or ${CFG.tiny.berries} berries.`,
+              `A slot holds ${CFG.stack} of one thing, or ${CFG.tiny.berries} berries.${S.farming ? ` Seeds are tiny, so ${CFG.tiny.seeds} bags fit.` : ""}`,
               S.full ? `People sleep better when there's ${CFG.storeNight} meat in here.` : "",
             ]
               .filter(Boolean)
@@ -9255,6 +9258,125 @@ export function createGame(canvas, onUi, saveNo = 1) {
     } else b.blocked = 0;
     return false;
   }
+  // ---------- Where everybody stands when he stops ----------
+  // Whoever is with him gathers around him, each in their own spot: next to him first, and then behind him. Not in the
+  // river, and not behind a tree or a button if there's anywhere else to stand.
+  const withHim = (b) =>
+      b.id !== "boy" && (called1(b) || (b.human ? !!b.with : b.job === "follow" && !waiting(b))),
+    // From the best spots to the worst: next to him, then rows behind him, and in front of him last
+    AROUND = [2, -18, -40, -60, -80, -100, 24]
+      .flatMap((y, row) =>
+        [0, -24, 24, -47, 47, -70, 70].map((x) => [x, y, Math.hypot(x, y) + (row === 6) * 200]),
+      )
+      .filter(([x, y]) => (x || y < -30) && Math.hypot(x, y) < 112)
+      .sort((a, b) => a[2] - b[2]);
+  let covered = { t: -9, list: [] }, // every button and list on the screen, in the game's own pixels
+    crowd = { t: -9, at: new Map() };
+  function onScreen() {
+    if (clock - covered.t < 0.25 && clock >= covered.t) return covered.list;
+    const o = cv.getBoundingClientRect(),
+      me = boy(),
+      find = (q, bad) =>
+        [...cv.parentElement.querySelectorAll(q)]
+          .map((e) => e.getBoundingClientRect())
+          .filter((e) => e.width && e.height)
+          .map((e) => ({
+            bad,
+            l: (e.left - o.left) / sc,
+            r: (e.right - o.left) / sc,
+            t: (e.top - o.top) / sc,
+            b: (e.bottom - o.top) / sc,
+          }));
+    // Some buttons come and go with whoever is close. Until he walks again, nobody steps back under one of those.
+    const now = [
+        // He can still click on somebody through a list, but not through a button
+        ...find(".cu-actions button, .cu-toasts, .cu-side > button", 8),
+        ...find(".cu-side", 4),
+      ],
+      same = (p, q) => ["bad", "l", "r", "t", "b"].every((k) => Math.abs(p[k] - q[k]) < 1),
+      kept =
+        covered.at === `${me.x},${me.y}`
+          ? covered.list
+              .filter((q) => !now.some((p) => same(p, q)))
+              .map((q) => ({ ...q, bad: Math.min(q.bad, 5) }))
+          : [];
+    covered = {
+      t: clock,
+      at: `${me.x},${me.y}`,
+      list: [...now, ...kept],
+    };
+    return covered.list;
+  }
+  // How bad a spot is: 8 for behind a button or off the screen, 4 for behind a list, and 2 for behind a tree
+  function hides(p) {
+    const x = p.x - cam.x,
+      y = p.y - cam.y;
+    if (x < 12 || x > cv.width - 12 || y < 26 || y > cv.height - 6) return 8;
+    return Math.max(
+      0,
+      ...onScreen()
+        .filter((q) => x + 11 > q.l && x - 11 < q.r && y + 3 > q.t && y - 24 < q.b)
+        .map((q) => q.bad),
+      trees.some((t) => !t.gone && Math.abs(t.x - p.x) < 15 && t.y > p.y && t.y - p.y < 44) ? 2 : 0,
+    );
+  }
+  const standable = (p) =>
+    p.x > X0 + 14 &&
+    p.x < X1 - 14 &&
+    p.y > 34 &&
+    p.y < HH - 10 &&
+    (p.x < riverX(p.y) - 6 || p.x > riverX(p.y) + RW + 6) &&
+    (bank(boy()) === 1 || bank(p) === bank(boy())) && // on his side of the river
+    !blocks().some((o) => dist(o, p) < o.r + 7);
+  function gatherCrew() {
+    const me = boy(),
+      was = crowd.at,
+      at = new Map(),
+      spots = AROUND.map(([x, y, far], i) => ({ i, far, x: me.x + x, y: me.y + y }))
+        .filter(standable)
+        .map((p) => ({ ...p, bad: hides(p) })),
+      // Some wolves won't go near a fire or somebody they don't know, so they get to pick first
+      list = hands()
+        .filter(withHim)
+        .map((b) => ({ b, ok: b.human ? spots : spots.filter((p) => safe(b, p) === p) }))
+        .sort((p, q) => p.ok.length - q.ok.length),
+      taken = new Set(),
+      take = (b, p) => (taken.add(p.i), at.set(b.id, p)),
+      best = (ok) => Math.min(...ok.filter((p) => !taken.has(p.i)).map((p) => p.bad));
+    // Whoever already has a good spot keeps it
+    for (const { b, ok } of list) {
+      const p = ok.find((q) => q.i === was.get(b.id)?.i);
+      if (p && !taken.has(p.i) && p.bad <= best(ok) + 2) take(b, p);
+    }
+    // The rest take one that's out in the open, close to him, and on their way
+    for (const { b, ok } of list) {
+      if (at.has(b.id)) continue;
+      const [p] = ok
+        .filter((q) => !taken.has(q.i))
+        .sort(
+          (p, q) =>
+            p.bad - q.bad || Math.floor(p.far / 26) - Math.floor(q.far / 26) || dist(p, b) - dist(q, b),
+        );
+      if (p) take(b, p);
+    }
+    crowd = { t: clock, at, x: me.x, y: me.y };
+  }
+  // The spot for one of them, or nothing while he's walking or indoors
+  let stood = 0;
+  function crewSpot(b) {
+    const me = boy();
+    if (me.mv) stood = clock;
+    if (me.mv || clock - stood < 0.15 || down || hutIn || shop) return null;
+    if (
+      clock - crowd.t > 0.3 ||
+      clock < crowd.t ||
+      !crowd.at.has(b.id) ||
+      crowd.x !== me.x ||
+      crowd.y !== me.y
+    )
+      gatherCrew();
+    return crowd.at.get(b.id) || null;
+  }
   // Somebody chased them out of the village once. Now they wait on the other side of the bridge.
   // They stay there until he comes back, or until nobody over there would be scared of them
   const waiting = (b) =>
@@ -9365,7 +9487,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (called1(b)) {
       b.over = true;
       b.lie = false;
-      if (to(b, rallySpot(b), 215, dt, 6)) b.f = me.x < b.x ? -1 : 1;
+      if (to(b, crewSpot(b) || rallySpot(b), 215, dt, 6)) b.f = me.x < b.x ? -1 : 1;
       return;
     }
     if (b.job === "follow") {
@@ -9381,12 +9503,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (p && !resting()) return to(b, p, sp * 1.1, dt, 12);
       const left = bite(b);
       if (left) return void (to(b, left, sp, dt, 9) && handle(b, left, dt));
-      const beside = {
+      const beside = crewSpot(b) || {
           x: me.x - me.f * (20 + n * 4) + (n % 2 ? 10 : -4),
-          y: me.y + (n % 2 ? 12 : -6) + n * 5,
+          y: me.y + (n % 2 ? 12 : -6) + (n % 4) * 5,
         },
         spot = safe(b, beside),
-        there = to(b, spot, sp, dt, 8);
+        there = to(b, spot, sp, dt, me.mv ? 8 : 3);
       // Too scared to come closer: it stands and watches you
       if (there && spot !== beside) b.f = me.x < b.x ? -1 : 1;
       b.lie = there && resting() && (spot === beside || b.fire > 0.6);
@@ -10234,7 +10356,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // He's holding a bag for them, or walking up to somebody who has something to say. They stop right where they are.
     // If he doesn't say anything for a few seconds, they get back to work.
     if (dist(p, me) > 90) p.held = 0;
-    if (!wanted && (gift(p) || hail(p)) && (p.held || 0) < CFG.patience) {
+    if (!wanted && !p.with && (gift(p) || hail(p)) && (p.held || 0) < CFG.patience) {
       p.held = (p.held || 0) + dt;
       p.mv = false;
       p.f = me.x < p.x ? -1 : 1;
@@ -10318,7 +10440,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const wolfHere = shoo?.p === p && shoo.w,
       meal = !p.with && !p.out && starving(p);
     if (wanted) {
-      t = rallySpot(p);
+      t = crewSpot(p) || rallySpot(p);
       stop = 6;
       quick = 2.2;
       then = () => (p.f = me.x < p.x ? -1 : 1);
@@ -10423,8 +10545,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       t = { x: riverX(BR) + RW - 12 - (at % 4) * 9, y: BR + (at % 2 ? 4 : -2) };
       then = () => (p.f = -1);
     } else if (p.with) {
-      t = { x: me.x - me.f * (22 + (at % 4) * 14), y: me.y + 9 - (at % 3) * 12 };
-      stop = 9;
+      const spot = crewSpot(p);
+      t = spot || { x: me.x - me.f * (22 + (at % 4) * 14), y: me.y + 9 - (at % 3) * 12 };
+      stop = spot ? 3 : 9;
+      then = () => (p.f = me.x < p.x ? -1 : 1);
     } else if (p.out && job === "hunt" && boss !== p) {
       // Right behind whoever is teaching them
       p.tr = null;
@@ -12415,7 +12539,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         : null;
     if (farmer) {
       S.farm = { plots: plots.map(() => 3), hens: CFG.hens, seen: false, came: 0, eaten: 0, first: false };
-      shelve("village", "seeds", CFG.bringSeeds);
+      S.townSeeds += CFG.bringSeeds; // all of it, even if storage is full
       S.farm.scene = "new"; // he sees it the next time he crosses the river
       came.push(farmer);
     }
@@ -14501,7 +14625,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ...KINDS.filter((k) => pocket(k)).map((k) => [k, THINGS[k], pocket(k)]),
           ...["copper"].filter((k) => S[k] > 0).map((k) => [k, THINGS[k], S[k]]),
         ],
-        slots: `${filled()} of ${slots()} slots full. ${CFG.stack} of one thing fit in each, or ${CFG.tiny.berries} berries.${S.axe ? ` A log takes up ${CFG.huge.log}.` : ""}`,
+        slots: `${filled()} of ${slots()} slots full. ${CFG.stack} of one thing fit in each, or ${CFG.tiny.berries} berries${S.farming ? `, or ${CFG.tiny.seeds} bags of seeds` : ""}.${S.axe ? ` A log takes up ${CFG.huge.log}.` : ""}`,
         lang: S.phrases.length ? S.lang : null,
         phrases: S.phrases.map((id) => [PHRASES[id].la, PHRASES[id].en]),
       },
@@ -16828,8 +16952,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       for (const q of old)
         S[key(q === S.farm ? "village" : sideOf(q), seedOf(q))] += 2 * Math.ceil(q.plots.length / CFG.patch);
       newSeeds = old.length > 0;
-      S.seedRule = true;
     }
+    // The farmer brings a lot more than she used to
+    if (saved.seedRule !== 2 && S.farm)
+      S.townSeeds += CFG.bringSeeds - (S.farming ? 6 : saved.seedRule ? 5 : 0);
+    S.seedRule = 2;
     // Berries and carrots used to be one thing
     for (const q of [S.houseKeep, ...S.stores.map((o) => o.keep)]) q.carrot ??= q.food;
     boy().teach ||= 1; // saves from before teaching was a skill
@@ -17034,6 +17161,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   const debug = {
     stop: false,
+    crewSpot: (b) => crewSpot(b),
+    gestures: (b) => gestures(b),
+    newCoat: (id) => dressWolf(id, COATS[0]),
     get S() {
       return S;
     },
@@ -17195,6 +17325,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     howl,
     pick,
     openWho,
+    get sc() {
+      return sc;
+    },
     get cam() {
       return { ...cam, sc };
     },

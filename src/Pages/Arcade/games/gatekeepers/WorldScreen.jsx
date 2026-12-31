@@ -21,9 +21,8 @@ export default function WorldScreen({ w, wref, act, onTown, onFight, onLeave, on
   const [sel, setSel] = useState(null);                  // the square you tapped
   const [path, setPath] = useState(null);                // the walk to it
   const [modal, setModal] = useState(null);              // { k: "fight" | "gate" | "army" | "towns", obj }
-  const [zoomOut, setZoomOut] = useState(false);
   const [, setTick] = useState(0);
-  const V = useRef({ cam: { x: 0, y: 0 }, follow: true, anim: null, queue: [], walking: false, drag: null, zoom: 1, vw: 0, vh: 0, lv: w.hero.lv });
+  const V = useRef({ cam: { x: 0, y: 0 }, follow: true, anim: null, queue: [], walking: false, drag: null, zoom: 1, base: 1, userZoom: 1, pan: null, pointers: new Map(), pinch: null, vw: 0, vh: 0, lv: w.hero.lv });
   const pathRef = useRef(null); pathRef.current = path;
   if (typeof window !== "undefined") window.__gkView = V.current;          // (for testing: the camera)
   const heroP = armyPower(w.hero.army);
@@ -84,16 +83,18 @@ export default function WorldScreen({ w, wref, act, onTown, onFight, onLeave, on
       // the screen
       const vw = cv.clientWidth, vh = cv.clientHeight, dpr = Math.min(touch ? 1.5 : 2, window.devicePixelRatio || 1);
       if (cv.width !== Math.round(vw * dpr) || cv.height !== Math.round(vh * dpr)) { cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr); }
-      const zoom = zoomOutRef.current ? Math.max(0.45, Math.min(0.9, vw / (30 * TS))) : Math.max(0.7, Math.min(1.45, vw / (14 * TS)));
+      v.base = Math.max(0.7, Math.min(1.45, vw / (14 * TS)));          // normal zoom: about 14 squares across
+      const zoom = zoomFor(v, v.userZoom);
       v.zoom = zoom; v.vw = vw; v.vh = vh;
+      // hold an arrow button to look around
+      if (v.pan) { v.follow = false; v.cam.x += v.pan[0] * 700 * dt / zoom; v.cam.y += v.pan[1] * 700 * dt / zoom; }
       // camera: follow the hero unless you're looking around
-      const maxX = Math.max(0, m.w * TS - vw / zoom), maxY = Math.max(0, m.h * TS - vh / zoom);
       if (v.follow) {
-        const tx = Math.max(0, Math.min(maxX, (hp.x + 0.5) * TS - vw / zoom / 2)), ty = Math.max(0, Math.min(maxY, (hp.y + 0.5) * TS - vh / zoom / 2));
+        const tx = (hp.x + 0.5) * TS - vw / zoom / 2, ty = (hp.y + 0.5) * TS - vh / zoom / 2;
         const k = v.snap ? 1 : Math.min(1, dt * 6);
         v.cam.x += (tx - v.cam.x) * k; v.cam.y += (ty - v.cam.y) * k; v.snap = false;
       }
-      v.cam.x = Math.max(0, Math.min(maxX, v.cam.x)); v.cam.y = Math.max(0, Math.min(maxY, v.cam.y));
+      clampCam(v, m);
       if (now - lastDraw < minFrame) return;
       lastDraw = now;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -106,22 +107,71 @@ export default function WorldScreen({ w, wref, act, onTown, onFight, onLeave, on
     return () => cancelAnimationFrame(raf);
   }, []);                                                // eslint-disable-line react-hooks/exhaustive-deps
   const selRef = useRef(null); selRef.current = sel;
-  const zoomOutRef = useRef(false); zoomOutRef.current = zoomOut;
+
+  // zoom in/out, keeping the point at (fx, fy) on the screen in the same place
+  const zoomTo = (mul, fx = V.current.vw / 2, fy = V.current.vh / 2) => {
+    const v = V.current, old = v.zoom;
+    v.userZoom = Math.max(0.3, Math.min(2.2, mul));
+    const z = zoomFor(v, v.userZoom);
+    v.cam.x += fx / old - fx / z; v.cam.y += fy / old - fy / z;
+    v.zoom = z; v.follow = false;
+    if (v.map) clampCam(v, v.map);
+    setTick(n => n + 1);
+  };
+  const wholeMap = () => {                                   // zoom out until the whole level fits
+    const v = V.current, m = v.map; if (!m) return;
+    const fit = Math.min(v.vw / (m.w * TS), (v.vh - 140) / (m.h * TS));
+    v.userZoom = Math.max(0.3, fit / v.base); v.zoom = zoomFor(v, v.userZoom); v.follow = false;
+    v.cam.x = (m.w * TS - v.vw / v.zoom) / 2; v.cam.y = (m.h * TS - v.vh / v.zoom) / 2;
+    setTick(n => n + 1);
+  };
+  // mouse wheel zooms (needs a real listener so the page itself doesn't scroll)
+  useEffect(() => {
+    const cv = canvasRef.current;
+    const onWheel = (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomTo(V.current.userZoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - r.left, e.clientY - r.top); };
+    cv.addEventListener("wheel", onWheel, { passive: false });
+    return () => cv.removeEventListener("wheel", onWheel);
+  }, []);                                                // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── tapping and dragging ──
   const toTile = (e) => {
     const r = canvasRef.current.getBoundingClientRect(), v = V.current;
     return { x: Math.floor(((e.clientX - r.left) / v.zoom + v.cam.x) / TS), y: Math.floor(((e.clientY - r.top) / v.zoom + v.cam.y) / TS) };
   };
-  const onDown = (e) => { V.current.drag = { x: e.clientX, y: e.clientY, cx: V.current.cam.x, cy: V.current.cam.y, moved: false }; e.currentTarget.setPointerCapture?.(e.pointerId); };
+  // one finger (or the mouse) drags the map; two fingers pinch to zoom
+  const pinchInfo = () => {
+    const [a, b] = [...V.current.pointers.values()], r = canvasRef.current.getBoundingClientRect();
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+  };
+  const onDown = (e) => {
+    const v = V.current;
+    v.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not a real pointer */ }
+    if (v.pointers.size === 1) v.drag = { x: e.clientX, y: e.clientY, cx: v.cam.x, cy: v.cam.y, moved: false };
+    if (v.pointers.size === 2) { v.pinch = pinchInfo(); if (v.drag) v.drag.moved = true; v.follow = false; }
+  };
   const onMove = (e) => {
-    const d = V.current.drag; if (!d) return;
+    const v = V.current;
+    if (!v.pointers.has(e.pointerId)) return;
+    v.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (v.pinch && v.pointers.size >= 2) {
+      const p = pinchInfo();
+      v.cam.x -= (p.x - v.pinch.x) / v.zoom; v.cam.y -= (p.y - v.pinch.y) / v.zoom;
+      if (v.pinch.d > 0) zoomTo(v.userZoom * (p.d / v.pinch.d), p.x, p.y);
+      v.pinch = p;
+      return;
+    }
+    const d = v.drag; if (!d) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
-    if (!d.moved && Math.hypot(dx, dy) > 10) { d.moved = true; V.current.follow = false; }
-    if (d.moved) { V.current.cam.x = d.cx - dx / V.current.zoom; V.current.cam.y = d.cy - dy / V.current.zoom; }
+    if (!d.moved && Math.hypot(dx, dy) > 10) { d.moved = true; v.follow = false; }
+    if (d.moved) { v.cam.x = d.cx - dx / v.zoom; v.cam.y = d.cy - dy / v.zoom; }
   };
   const onUp = (e) => {
-    const d = V.current.drag; V.current.drag = null;
+    const vv = V.current;
+    vv.pointers.delete(e.pointerId);
+    if (vv.pointers.size < 2) vv.pinch = null;
+    if (vv.pointers.size > 0) return;
+    const d = vv.drag; vv.drag = null;
     if (!d || d.moved) return;
     const v = V.current;
     if (v.walking) { stopWalking(); setPath(null); return; }      // tap while walking = stop
@@ -165,7 +215,7 @@ export default function WorldScreen({ w, wref, act, onTown, onFight, onLeave, on
 
   return (
     <div ref={wrapRef} style={{ position: "fixed", inset: 0, background: "#0d0b1a", color: C.text, fontFamily: FONT, userSelect: "none", WebkitUserSelect: "none" }}>
-      <canvas ref={canvasRef} data-map onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { V.current.drag = null; }}
+      <canvas ref={canvasRef} data-map onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={(e) => { const v = V.current; v.pointers.delete(e.pointerId); v.pinch = null; v.drag = null; }}
         style={{ position: "absolute", inset: 0, width: "100%", height: "100%", touchAction: "none", cursor: "pointer" }} />
       {/* top bar */}
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "44px 10px 8px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", background: "linear-gradient(rgba(13,11,26,0.92), rgba(13,11,26,0.75) 75%, transparent)", pointerEvents: "none" }}>
@@ -186,11 +236,12 @@ export default function WorldScreen({ w, wref, act, onTown, onFight, onLeave, on
         <div style={{ display: "flex", gap: 6, pointerEvents: "auto" }}>
           <button data-army onClick={() => setModal({ k: "army" })} style={ghostBtn({ background: "rgba(13,11,26,0.6)", color: C.text })}>Army ({heroP})</button>
           <button data-town onClick={() => (town ? onTown(townId(town.lv, town.obj)) : towns.length === 1 ? onTown(towns[0][0]) : setModal({ k: "towns" }))} style={ghostBtn({ background: "rgba(13,11,26,0.6)", color: C.text })}>{town ? "Enter town" : "Towns"}</button>
-          <button onClick={() => setZoomOut(z => !z)} style={ghostBtn({ background: "rgba(13,11,26,0.6)" })}>{zoomOut ? "Zoom in" : "Zoom out"}</button>
-          <button onClick={() => { V.current.follow = true; }} style={ghostBtn({ background: "rgba(13,11,26,0.6)" })}>Find hero</button>
           <button data-endday onClick={endTheDay} style={btn(true, w.steps === 0 ? { boxShadow: "0 0 0 3px rgba(255,204,77,0.45)" } : {})}>End day</button>
         </div>
       </div>
+      {/* map controls: look around and zoom */}
+      <MapControls pan={(d) => { V.current.pan = d; }} zoomIn={() => zoomTo(V.current.userZoom * 1.3)} zoomOut={() => zoomTo(V.current.userZoom / 1.3)}
+        whole={wholeMap} findHero={() => { const v = V.current; v.userZoom = 1; v.follow = true; setTick(n => n + 1); }} />
       {/* what you tapped */}
       {info && (
         <div data-info style={{ position: "absolute", left: 10, right: 10, bottom: 10, margin: "0 auto", maxWidth: 640, background: "rgba(26,22,48,0.94)", border: `1px solid ${C.border}`, borderRadius: 16, padding: 12, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
@@ -213,7 +264,7 @@ export default function WorldScreen({ w, wref, act, onTown, onFight, onLeave, on
       )}
       {!info && (
         <div style={{ position: "absolute", bottom: 12, left: 0, right: 0, textAlign: "center", fontSize: 12, color: C.dim, pointerEvents: "none" }}>
-          Tap a square to see what's there, tap it again to walk. Drag to look around. Tap your hero to see your army.
+          Tap a square to see what's there, tap it again to walk. Drag, pinch, or use the buttons on the right to look around.
         </div>
       )}
       {/* boxes */}
@@ -316,4 +367,50 @@ export function battleName(o, guard) {
   if (o.kind === "den") return `${DENS[o.den].name} guards`;
   if (o.kind === "townsite") return "Ruined Town guards";
   return "wild creatures";
+}
+
+// ── camera helpers ──
+const zoomFor = (v, mul) => Math.max(0.25, Math.min(2.4, v.base * mul));
+// keep the camera on the map (a little room at the top for the bar, and at the bottom for the info box)
+function clampCam(v, m) {
+  const z = v.zoom, viewW = v.vw / z, viewH = v.vh / z, mw = m.w * TS, mh = m.h * TS;
+  const top = 96 / z, bottom = 90 / z, side = 24 / z;
+  if (mw + 2 * side <= viewW) v.cam.x = (mw - viewW) / 2;
+  else v.cam.x = Math.max(-side, Math.min(mw - viewW + side, v.cam.x));
+  if (mh + top + bottom <= viewH) v.cam.y = (mh - viewH) / 2 - (top - bottom) / 2;
+  else v.cam.y = Math.max(-top, Math.min(mh - viewH + bottom, v.cam.y));
+}
+
+// The buttons on the right: hold an arrow to slide the map, + and - to zoom.
+function MapControls({ pan, zoomIn, zoomOut, whole, findHero }) {
+  const round = { width: 46, height: 46, borderRadius: 14, border: `1px solid ${C.border}`, background: "rgba(26,22,48,0.9)", color: C.text, fontFamily: FONT,
+    fontWeight: 900, fontSize: 24, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", touchAction: "none", padding: 0 };
+  const tri = (dir) => {
+    const s = 9, c = C.text;
+    const b = { up: { borderLeft: `${s}px solid transparent`, borderRight: `${s}px solid transparent`, borderBottom: `${s * 1.4}px solid ${c}` },
+      down: { borderLeft: `${s}px solid transparent`, borderRight: `${s}px solid transparent`, borderTop: `${s * 1.4}px solid ${c}` },
+      left: { borderTop: `${s}px solid transparent`, borderBottom: `${s}px solid transparent`, borderRight: `${s * 1.4}px solid ${c}` },
+      right: { borderTop: `${s}px solid transparent`, borderBottom: `${s}px solid transparent`, borderLeft: `${s * 1.4}px solid ${c}` } }[dir];
+    return <span style={{ width: 0, height: 0, ...b }} />;
+  };
+  const hold = (d) => ({
+    onPointerDown: (e) => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not a real pointer */ } pan(d); },
+    onPointerUp: () => pan(null), onPointerCancel: () => pan(null), onLostPointerCapture: () => pan(null),
+  });
+  const small = { ...round, width: "auto", height: 34, fontSize: 12, padding: "0 10px", borderRadius: 10 };
+  return (
+    <div data-mapcontrols style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, userSelect: "none" }}>
+      <button data-zoom-in onClick={zoomIn} style={round} title="Zoom in">+</button>
+      <button data-zoom-out onClick={zoomOut} style={round} title="Zoom out">&minus;</button>
+      <div style={{ display: "grid", gridTemplateColumns: "46px 46px 46px", gap: 4, marginTop: 6 }}>
+        <span /><button data-pan="up" {...hold([0, -1])} style={round} title="Look up">{tri("up")}</button><span />
+        <button data-pan="left" {...hold([-1, 0])} style={round} title="Look left">{tri("left")}</button>
+        <span />
+        <button data-pan="right" {...hold([1, 0])} style={round} title="Look right">{tri("right")}</button>
+        <span /><button data-pan="down" {...hold([0, 1])} style={round} title="Look down">{tri("down")}</button><span />
+      </div>
+      <button data-whole onClick={whole} style={{ ...small, marginTop: 6 }}>Whole map</button>
+      <button data-findhero onClick={findHero} style={small}>Find hero</button>
+    </div>
+  );
 }
