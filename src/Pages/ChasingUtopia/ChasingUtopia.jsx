@@ -59,6 +59,77 @@ function Halves({ up, down, net, short }) {
   );
 }
 
+// Where he's spent his day: the forest is on the left, like on the map. It fills up from the middle.
+function Lean({ n, at, most }) {
+  const small = window.innerWidth <= 640,
+    wide = small ? 110 : 170,
+    spot = (v) => `${50 - (v / most) * 50}%`,
+    end = { height: small ? 18 : 22, imageRendering: "pixelated" };
+  return (
+    <div
+      role="img"
+      aria-label={`Where you've spent your day: ${signed(n)} wildness`}
+      title="Where you spend your day changes your wildness in the morning"
+      style={{
+        position: "absolute",
+        top: small ? 54 : 12,
+        left: "50%",
+        transform: "translateX(-50%)",
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        padding: small ? "3px 8px" : "4px 10px",
+        background: "#12241fe0",
+        border: "3px solid var(--cu-black)",
+        pointerEvents: "none",
+      }}
+    >
+      <img src={ICONS.woods} alt="" style={end} />
+      <span style={{ position: "relative", width: wide, height: 12, background: "#0a1613" }}>
+        <span
+          style={{
+            position: "absolute",
+            top: 2,
+            bottom: 2,
+            left: spot(Math.max(0, n)),
+            right: `calc(100% - ${spot(Math.min(0, n))})`,
+            background: TINT[Math.sign(n) || 1],
+          }}
+        />
+        {Array.from({ length: most * 2 - 1 }, (_, i) => (
+          <span
+            key={i}
+            style={{
+              position: "absolute",
+              top: i === most - 1 ? -3 : 2,
+              bottom: i === most - 1 ? -3 : 2,
+              left: `calc(${((i + 1) / (most * 2)) * 100}% - 1px)`,
+              width: 2,
+              background: i === most - 1 ? "var(--cu-soft)" : "#12241f",
+            }}
+          />
+        ))}
+        <span
+          style={{
+            position: "absolute",
+            top: -4,
+            bottom: -4,
+            left: `calc(${spot(at)} - 3px)`,
+            width: 6,
+            background: "var(--cu-ink)",
+            border: "1px solid var(--cu-black)",
+            transition: "left 0.4s linear",
+          }}
+        />
+      </span>
+      <img src={ICONS.homes} alt="" style={end} />
+      <span style={{ minWidth: 24, textAlign: "center" }}>
+        <Wild n={n} />
+      </span>
+    </div>
+  );
+}
+
 // Good nights in a row: three of them bring somebody new
 function Nights({ n, of }) {
   if (!of) return null;
@@ -122,19 +193,6 @@ function Header({ ui, slot, onSaves, onSound }) {
         {ui.sky !== "dark" && <img src={ICONS[ui.sky]} alt="" />}
         {SKY[ui.sky]}
       </span>
-      {ui.items.length > 0 && (
-        <span
-          className="cu-stat cu-stock"
-          title={ui.side === "forest" ? "What the forest has" : "What the village has"}
-        >
-          {ui.items.map(([id, label, n]) => (
-            <span key={id} title={label}>
-              <img src={ICONS[id]} alt={label} />
-              <b>{n}</b>
-            </span>
-          ))}
-        </span>
-      )}
       {ui.silver > 0 && (
         <span className="cu-stat" title="Silver">
           <img src={ICONS.silver} alt="Silver" />
@@ -1093,7 +1151,7 @@ function Who({ menu, onGesture, onSwap, onJob, onClose }) {
           {menu.swap && (
             <div className="cu-swaps">
               <Slots
-                label="It has"
+                label={`${menu.swap.who} has`}
                 slots={menu.swap.theirs}
                 off={!menu.swap.near}
                 onPick={(id, n) => onSwap(id, n, true)}
@@ -1126,7 +1184,7 @@ function Supplies({ title, things }) {
       {title}
       {things.length === 0 && " nothing right now."}
       {things.map(([id, name, n]) => (
-        <span key={id}>
+        <span key={name}>
           <img src={ICONS[id === "carrot" ? "townCarrot" : id]} alt="" /> {name} <b>{n}</b>
         </span>
       ))}
@@ -1342,7 +1400,7 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
               <Good side={menu.forest} have={menu.forest.have} />
             </p>
           )}
-          {menu.forest && <Supplies title="The forest has" things={menu.forest.things} />}
+          <Supplies title="The forest has" things={menu.woods} />
           {cards(menu.wolves)}
         </>
       )}
@@ -1694,6 +1752,22 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onClose }) {
         ))}
       </p>
       {menu.note && <p className="cu-note">{menu.note}</p>}
+      {menu.made?.length > 0 && (
+        <div
+          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "4px 0 12px" }}
+        >
+          <span>Done</span>
+          {menu.made.map(([id, name]) => (
+            <button key={id} style={PICK} onClick={() => act.takeMade(id)}>
+              <img src={ICONS[id]} alt="" style={PICTURE} />
+              <span>
+                <strong>Take {name}</strong>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {menu.there && <p className="cu-note">Waiting here to be used: {menu.there}.</p>}
       {menu.crew && <Crew key={menu.crew.id} crew={menu.crew} act={act} fold />}
       {menu.sites.map((q) => (
         <div className="cu-recipe" key={q.id}>
@@ -1985,6 +2059,7 @@ function Mail({ menu, onSend, onStanding, onJob, onBuy, onClose }) {
           <p>
             {job.about} Go over the bridge at the top of the village within {job.late} seconds of waking up,
             or somebody else gets it. It takes until dusk.
+            {job.most > 0 && ` A whole day there is −${job.most} wildness.`}
           </p>
           {job.warn && <p className="cu-warn">{job.warn}</p>}
         </div>
@@ -2076,6 +2151,7 @@ export default function ChasingUtopia() {
     assign: (id, job, who) => game.current?.assign(id, job, who),
     letGo: (who) => game.current?.letGo(who),
     blow: (id, job) => game.current?.blow(id, job),
+    takeMade: (id) => game.current?.takeMade(id),
   };
   const showSaves = (on) => {
     game.current?.hold(on);
@@ -2130,6 +2206,13 @@ export default function ChasingUtopia() {
       )}
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
+
+        {ui?.lean &&
+          !ui.fishing &&
+          !ui.placing &&
+          (!ui.menu || ui.pocket?.open) &&
+          // An open list would cover half of it on a phone, and today's list says the same thing
+          !(window.innerWidth <= 640 && (ui.view.today || ui.view.quests)) && <Lean {...ui.lean} />}
 
         {/* On a small screen the lists would cover the fishing line */}
         {ui &&

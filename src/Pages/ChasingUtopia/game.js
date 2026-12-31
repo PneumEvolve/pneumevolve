@@ -329,6 +329,30 @@ const SCULPTURE = paint(24, 28, [
   ["#22302d", 17, 5, 2, 2],
   ["#22302d", 22, 5, 1, 1],
 ]);
+// The two ends of the bar for where he spends his day
+ICONS.woods = paint(12, 14, [
+  ["#0a1613", 4, 0, 4, 4],
+  ["#0a1613", 2, 2, 8, 5],
+  ["#0a1613", 0, 6, 12, 5],
+  ["#0a1613", 4, 10, 4, 4],
+  ["#5f9a55", 5, 1, 2, 3],
+  ["#5f9a55", 3, 4, 6, 3],
+  ["#3f7a4b", 1, 7, 10, 3],
+  ["#7cb86a", 3, 7, 4, 1],
+  ["#8a5f39", 5, 10, 2, 3],
+]).toDataURL();
+ICONS.homes = paint(14, 14, [
+  ["#0a1613", 5, 0, 4, 3],
+  ["#0a1613", 3, 2, 8, 3],
+  ["#0a1613", 0, 4, 14, 4],
+  ["#0a1613", 1, 7, 12, 7],
+  ["#4a6ba8", 6, 1, 2, 2],
+  ["#4a6ba8", 4, 3, 6, 2],
+  ["#4a6ba8", 1, 5, 12, 2],
+  ["#c79a63", 2, 8, 10, 5],
+  ["#ffe27a", 3, 9, 2, 2],
+  ["#7a5238", 7, 9, 3, 4],
+]).toDataURL();
 // What the river carries during a flood
 const CRATE = paint(18, 15, [
   ["#22302d", 0, 0, 18, 15],
@@ -833,6 +857,7 @@ export const CFG = {
   trailRegrow: 12, // seconds before a used trail is replaced
   sniff: 13, // seconds a wolf spends on each set of prints, divided by its tracking skill
   manSniff: 5, // the same, for people. They only have the day
+  townTime: 20, // seconds in the village before it counts
   roam: 360, // how far a wolf goes from home to follow tracks
 
   // Comfort is counted every morning, one wolf at a time. The forest's comfort is everyone's added up.
@@ -848,11 +873,11 @@ export const CFG = {
     vest: 3, // little clothes
     bed: 1,
     den: 4,
-    job: 3, // a day of a village job
+    town: 3, // a day or a night of working in the village, or following him around it. It's the opposite of a day in the forest
     dinner: 2, // somebody called everybody to eat after sunset
     bell: 2, // with the bell. Howling is worth the same
   },
-  // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats, collars, beds, jobs and the den are extra.
+  // Each side has a most it could reach, and it gets bigger as the boy learns. Petting, treats, collars, beds, time in the village and the den are extra.
   // Everybody who's in the middle takes up to this much extra food to the other side every night, if it has less.
   // They always leave this many days of food at home.
   share: { each: 5, keep: 2, low: 2 }, // low: how many days of food are left when it says so on the list
@@ -865,6 +890,8 @@ export const CFG = {
   // Sleeping in the den, on top of what the pile gives him. The human part is small, and adds up.
   denHalf: { den: 3, room: 1, hearth: 1, bunk: 1 }, // the pack all around him, a roof, a fire on that floor, his own bed
   awake: 2, // staying up all night makes him this much wilder. It isn't a comfort
+  // Where he spends his day isn't either: a point for every 20 seconds on one side, and 5 at most
+  lean: { every: 20, most: 5 },
   woodsHalf: 2, // a hut in the forest: this much for each half, so it doesn't change him
   townHalf: 3, // a hut in the village, on top of being indoors. The den's match
   // What the boy wears, every night. Fur clothes and a bone necklace add wildness. Human clothes, a village necklace and a
@@ -891,6 +918,8 @@ export const CFG = {
       howl: 1,
       hunt: 1,
       awake: 1,
+      outside: 1,
+      among: -1,
       cooked: -1,
       fire: -1,
       chair: -1,
@@ -899,7 +928,6 @@ export const CFG = {
       bunk: -1,
       town: -1,
       bell: -1,
-      city: -1,
       wildroom: 1,
       tameroom: -1,
       pelt: 1,
@@ -918,7 +946,7 @@ export const CFG = {
       treat: -1,
       collar: -1,
       vest: -1,
-      job: -1,
+      town: -1,
       bell: -1,
       tamegoods: -1,
       wildwork: 1,
@@ -1000,6 +1028,9 @@ export const CFG = {
     whistle: 0.12,
     pole: 0.12,
     necklace: 0.12,
+    tool: 0.15,
+    clothbag: 0.2,
+    toolbag: 0.2,
     beads: 0.12,
     bag: 0.12,
     pelt: 0.15,
@@ -1024,8 +1055,25 @@ export const CFG = {
   whistle: { most: 3, wait: 40 }, // how many come running, and how long they stay
   boneHunt: 2, // how well he hunts before he hears about bones
   crafter: 0.6, // how fast somebody with the Craft job works, next to the boy
-  makeTime: { whistle: 4, pole: 4, necklace: 4, beads: 4, bag: 3, pelt: 4, cloth: 2, shirt: 4, vest: 4 },
+  makeTime: {
+    tool: 5,
+    clothbag: 5,
+    toolbag: 5,
+    whistle: 4,
+    pole: 4,
+    necklace: 4,
+    beads: 4,
+    bag: 3,
+    pelt: 4,
+    cloth: 2,
+    shirt: 4,
+    vest: 4,
+  },
+  // Nothing, flint and bone. The old man's axe counts as flint, so that's what the boy starts from when he chops.
+  tools: [1, 1.5, 2],
   sawTime: 4, // seconds for each log at the workbench
+  benchHold: 6, // logs haulers leave on one workbench. The rest go in storage
+  logSpare: 4, // and storage always keeps this many slots free of logs
   sawn: 4, // boards from one log
   queue: 20, // meat you can put on a fire at once
   stove: 10, // raw meat somebody else's cook wants next to the fire, if there's anybody to bring it
@@ -1133,7 +1181,15 @@ export const CFG = {
     board: 2,
     carrot: 2,
     bags: 10,
+    clothbag: 32,
+    toolbag: 32,
     necklace: 6,
+    ...Object.fromEntries(
+      ["axe", "hoe", "pole", "spear", "pick"].flatMap((k) => [
+        ["flint" + k, 14],
+        ["bone" + k, 22],
+      ]),
+    ),
     cotton: 2,
     cloth: 6,
     fur: 1,
@@ -1175,7 +1231,6 @@ export const CFG = {
     bridge: NORTH, // the bridge at the top of the village
     late: 20, // seconds after waking up. Later than this, somebody else gets the job
     wild: 50, // they don't let in anybody who's wilder than this
-    work: 3, // comfort for his human half
     pay: { thread: 2, towel: 6, blanket: 12, shirt: 20 },
     learn: { thread: 0.035, towel: 0.08, blanket: 0.1, shirt: 0.12 },
     // At home: how much crafting each thing takes
@@ -1531,6 +1586,144 @@ const TOWN = {
   lantern: "townLantern",
   seeds: "townSeeds",
 };
+// ---------- Tools ----------
+// Five kinds, in flint and in bone. A bone one is made out of a flint one, so nobody skips a step.
+// Whoever holds the right one for their job is better at it. The wrong one does nothing.
+const TOOLKINDS = {
+  axe: { name: "axe", job: "Making boards", does: ["1.5 times the logs a day", "Twice the logs a day"] },
+  hoe: { name: "hoe", job: "Farming", does: ["1.5 times the carrots a day", "Twice the carrots a day"] },
+  pole: { name: "fishing pole", job: "Fishing", does: ["Fishes 1.5 times as fast", "Fishes twice as fast"] },
+  spear: { name: "spear", job: "Hunting", does: ["Hunts 1.5 times as well", "Hunts twice as well"] },
+  pick: {
+    name: "pickaxe",
+    job: "Scavenging",
+    does: ["1.5 times the stone and flint", "Twice the stone and flint"],
+  },
+};
+// What the boy gets out of his own. He has no limit on logs or carrots, so his are about how fast he goes.
+const HIS_TOOLS = {
+  axe: ["Like the old man's", "Chops a third faster"],
+  hoe: ["Picks and plants 1.5 times as fast", "Picks and plants twice as fast"],
+  pole: ["Works just as well for you", "Works just as well for you"],
+  spear: ["Pounces 1.5 times as hard", "Pounces twice as hard"],
+  pick: ["1.5 times the stone and flint", "Twice the stone and flint"],
+};
+const TOOLS = {}; // flintaxe: { kind: "axe", tier: 1, name, job, does }
+["flint", "bone"].forEach((m, i) => {
+  for (const [kind, q] of Object.entries(TOOLKINDS))
+    TOOLS[m + kind] = {
+      kind,
+      tier: i + 1,
+      job: q.job,
+      does: q.does[i],
+      name: `${i ? "Bone" : "Flint"} ${q.name}`,
+    };
+});
+const toolArt = (kind, tier) => {
+  const [edge, dark] = tier > 1 ? ["#f4ecd8", "#cfc3a4"] : ["#aebbc4", "#74838e"],
+    line = "#22302d",
+    wood = "#a9794b",
+    // A handle from the bottom left to the top right
+    slope = (from, to) => [
+      ...Array.from({ length: to - from }, (_, i) => [line, from + i, 13 - from - i, 3, 3]),
+      ...Array.from({ length: to - from }, (_, i) => [wood, from + 1 + i, 14 - from - i, 1, 1]),
+    ];
+  return paint(
+    16,
+    16,
+    {
+      axe: [
+        ...slope(1, 11),
+        [line, 6, 0, 6, 4],
+        [line, 4, 1, 6, 7],
+        [dark, 7, 1, 4, 2],
+        [edge, 5, 2, 4, 5],
+        [dark, 8, 3, 2, 3],
+      ],
+      hoe: [...slope(1, 11), [line, 5, 0, 9, 4], [line, 4, 1, 4, 7], [dark, 6, 1, 7, 2], [edge, 5, 2, 2, 5]],
+      pole: [
+        ...slope(1, 12),
+        [edge, 13, 3, 1, 7],
+        [line, 10, 9, 5, 4],
+        [edge, 11, 10, 3, 1],
+        [edge, 11, 11, 1, 1],
+        [edge, 13, 9, 1, 2],
+      ],
+      spear: [
+        ...slope(0, 10),
+        [line, 9, 0, 7, 7],
+        [dark, 10, 3, 3, 3],
+        [edge, 11, 2, 3, 3],
+        [edge, 13, 1, 2, 2],
+      ],
+      pick: [
+        ...slope(1, 11),
+        [line, 3, 0, 8, 4],
+        [line, 10, 2, 5, 9],
+        [edge, 4, 1, 6, 2],
+        [dark, 10, 3, 2, 2],
+        [edge, 12, 4, 2, 6],
+      ],
+    }[kind],
+  );
+};
+// Two more bags, out of cloth. A tool backpack is for wolves, and it holds one tool.
+const bagArt = (tool) =>
+  paint(14, 15, [
+    ["#22302d", 4, 0, 6, 4],
+    ["#22302d", 0, 3, 14, 12],
+    ["#c9b98f", 5, 1, 4, 1],
+    [tool ? "#7fa06a" : "#e9e2cf", 1, 4, 12, 10],
+    [tool ? "#93b67c" : "#f7f2e4", 1, 4, 12, 3],
+    ["#22302d", 1, 8, 12, 1],
+    [tool ? "#c98a4f" : "#c9b98f", 5, 7, 4, 4],
+    ...(tool
+      ? [
+          ["#a9794b", 11, 1, 1, 9],
+          ["#aebbc4", 10, 0, 3, 2],
+        ]
+      : []),
+  ]);
+const TOOLPICS = {
+  ...Object.fromEntries(Object.entries(TOOLS).map(([k, q]) => [k, toolArt(q.kind, q.tier)])),
+  clothbag: bagArt(false),
+  toolbag: bagArt(true),
+};
+// How many more slots each one gives
+const BAGS = { bags: CFG.bag, clothbag: CFG.bag + 2, toolbag: CFG.bag };
+// What a wolf's backpack turns into, once there's something in it
+const PACKS = {
+  axe: "Tree cutting backpack",
+  hoe: "Farming backpack",
+  pole: "Fishing backpack",
+  spear: "Hunting backpack",
+  pick: "Digging backpack",
+};
+for (const [k, q] of Object.entries(TOOLS))
+  RECIPES[k] = {
+    name: q.name,
+    about: `${q.job}: ${q.does[0].toLowerCase() + q.does.slice(1)}. For somebody in the village, a wolf with a tool backpack, or you.`,
+    needs: q.tier > 1 ? { ["flint" + q.kind]: 1, bones: 4 } : { flint: 2, board: 2 },
+    gives: { [k]: 1 },
+  };
+Object.assign(RECIPES, {
+  clothbag: {
+    name: "Cloth bag",
+    about: `${BAGS.clothbag} more slots, for you or anybody else. That's ${BAGS.clothbag - BAGS.bags} more than a little bag.`,
+    needs: { cloth: 4 },
+    gives: { clothbag: 1 },
+  },
+  toolbag: {
+    name: "Tool backpack",
+    about: `For a wolf. ${BAGS.toolbag} more slots, and it holds one tool, so the wolf can use it. Put an axe in it, and it's a tree cutting backpack.`,
+    needs: { cloth: 4 },
+    gives: { toolbag: 1 },
+  },
+});
+for (const [k, im] of Object.entries(TOOLPICS)) {
+  ICONS[k] = im.toDataURL();
+  TOWN[k] = "town" + k[0].toUpperCase() + k.slice(1);
+}
 // The village's things have the same pictures
 for (const k in TOWN) ICONS[TOWN[k]] ??= ICONS[k];
 // Everything that takes up room, and the six kinds a stockpile can be told to keep
@@ -1560,6 +1753,7 @@ const KINDS = [
   "shirt",
   "vest",
 ];
+KINDS.push(...Object.keys(TOOLPICS));
 const GROUPS = {
   meat: ["Meat", ["meat", "cooked"]],
   food: ["Berries", ["berries"]],
@@ -1570,6 +1764,7 @@ const GROUPS = {
   gear: [
     "Everything else",
     [
+      ...Object.keys(TOOLPICS),
       "bags",
       "treat",
       "collar",
@@ -1644,6 +1839,10 @@ const THINGS = {
   bags: "Bags",
   lantern: "Lanterns",
 };
+for (const k of Object.keys(TOOLPICS))
+  THINGS[k] = THINGS[TOWN[k]] = TOOLS[k]
+    ? `${TOOLS[k].name}s`
+    : { clothbag: "Cloth bags", toolbag: "Tool backpacks" }[k];
 
 export const JOBS = {
   hunt: "Hunt",
@@ -1837,6 +2036,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     own: null, // people: the job they do for free. For wolves it's hunting
     paid: 0, // the last day they got paid for any other job
     seen: 0, // people: the last day they got a good look at a wolf with a collar
+    town: 0, // wolves: seconds they've been working in the village since the morning
     hen: 0, // wolves: the last night they got a chicken for guarding
     waited: 0, // wolves: the last day they stayed out of the forest because people were in it
     carry: null, // what they're bringing home: { branch: 1 }
@@ -1845,7 +2045,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     fur: 0, // and the furs
     bones: 0, // and the bones
     cut: 0, // seconds they've been harvesting
-    bag: false, // wears a bag
+    bag: false, // wears a bag: true is the little one, and the others are "clothbag" and "toolbag"
+    tool: null, // what they're holding. A wolf needs a tool backpack for it
     hungry: false, // didn't get breakfast
     thin: 0, // and how many days in a row that's been
     ate: "berries", // people: what they had for breakfast
@@ -1944,7 +2145,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     spots: [], // crafting spots
     spotSeen: false, // he's made one before
     looms: [],
-    // What crafters should make on each side: how many, or -1 for as many as they can. Boards start out that way.
+    // What crafters should make on each side: how many, or -1 for as many as they can.
     toMake: { forest: {}, village: {} },
     sawn: 0, // logs the old man sawed for him
     clothKnown: false, // he learned to weave
@@ -1974,6 +2175,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     shift: null, // { day }: when they're expecting him at the weaving shop
     shifts: 0, // how many he's worked
     cityDay: 0, // the last day he worked there
+    lean: 0, // points for where he's been today. Above 0 is the forest, and below is the village
+    leanT: 0, // seconds toward the next one, the same way around
+    leanSeen: false,
     roomKnown: false, // he's been inside a hut
     houses: { 1: {}, 2: {}, 3: {} }, // what's inside the houses that were already there
     heapKnown: false, // somebody in the village fell asleep on the ground, and liked it
@@ -2000,7 +2204,20 @@ export function createGame(canvas, onUi, saveNo = 1) {
     piles: [], // what he dropped: { id, x, y, has }. It stays there until he comes back for it
     took: {}, // what he's carrying that came out of storage. Putting it back teaches nobody anything
     front: null, // the wolf who leads the chase
-    benches: [], // workbenches: { x, y, n: logs on it, left: seconds for this one, of, ready: boards }
+    // workbenches: { x, y, n: logs on it, left: seconds for this one, of, ready: boards }
+    // want: how many logs crafters should saw there. -1 is as many as they can
+    benches: [],
+    // Crafting spots and looms also have has: { fur: 6 }, what's waiting to be used, and out: { bags: 2 }, what's done
+    ...Object.fromEntries(
+      Object.keys(TOOLPICS).flatMap((k) => [
+        [k, 0],
+        [TOWN[k], 0],
+      ]),
+    ),
+    tools: { axe: null, hoe: null, pole: null, spear: null, pick: null }, // his own, one of each kind
+    toolsKnown: false, // he cut his thumb on a piece of flint
+    packKnown: false, // he learned to sew bags
+    logs: [], // logs on the ground: { id, x, y, n }
     chair: null, // his own rocking chair
     fires: [], // any other ones he built. The cook and the haulers use the first one in the forest
     chairs: [], // and any other chairs
@@ -2247,6 +2464,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
     by = (i) => S.beings.find((b) => b.id === i) || S.kin.find((k) => !k.human && k.id === i),
     wolves = () => S.beings.slice(1),
     eff = (b, k) => lv(b, k) * (b.id === "boy" ? strength() : b.hungry ? 0.5 : 1);
+  // What kind of bag, and how many more slots it is
+  const bagKind = (b) => (b.bag === true ? "bags" : b.bag || null),
+    bagSize = (b) => BAGS[bagKind(b)] || 0,
+    // The tool somebody can use right now, and how much better it makes them
+    toolOf = (b, kind) =>
+      b.id === "boy" ? S.tools[kind] : b.human || b.bag === "toolbag" ? b.tool || null : null,
+    withTool = (b, kind) => {
+      const q = TOOLS[toolOf(b, kind)];
+      return CFG.tools[q?.kind === kind ? q.tier : 0];
+    };
   // Everything the boy does slows down when he's out of energy
   const strength = () => {
     const [empty, worse, least] = CFG.worn;
@@ -2374,7 +2601,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     key = (side, k) => (side === "village" ? TOWN[k] : k),
     held = (side, k) => S[key(side, k)] || 0;
   const pocket = (k) => S.pocket[k] || 0,
-    slots = () => CFG.slots.boy + (S.bag ? CFG.bag : 0),
+    slots = () => CFG.slots.boy + bagSize(S),
     // Most things are 5 to a slot. Berries and seeds are tiny, and one log is so big that it takes two.
     stackOf = (k) => CFG.tiny[k] || CFG.stack,
     slotsFor = (k, n) => (CFG.huge[k] ? CFG.huge[k] * n : Math.ceil(n / stackOf(k))),
@@ -2581,7 +2808,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
 
   // ---------- What's lying on the ground ----------
   // Whatever gets caught stays where it fell until somebody harvests it. Then it's meat and fur, and anybody can take it.
-  const slotsOf = (b) => (b.human ? CFG.slots.person : CFG.slots.wolf) + (b.bag ? CFG.bag : 0),
+  const slotsOf = (b) => (b.human ? CFG.slots.person : CFG.slots.wolf) + bagSize(b),
     onThem = (b) => ({ meat: b.meat, fur: b.fur, bones: b.bones }),
     // Only what there's any of, for lists
     onThemNow = (b) => Object.fromEntries(Object.entries(onThem(b)).filter(([, n]) => n > 0)),
@@ -3140,7 +3367,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
         cut: 0,
         with: false,
       });
-    if (b.bag) giveBack("bags", 1);
+    if (b.bag) giveBack(bagKind(b), 1);
+    if (b.tool) giveBack(b.tool, 1);
+    b.tool = null;
     Object.assign(b, {
       meat: 0,
       fur: 0,
@@ -3969,14 +4198,45 @@ export function createGame(canvas, onUi, saveNo = 1) {
           .map((k) => [k, `Wear ${low(NECK[k]).replace("sparkly ", "")}`]),
       ];
     };
+  // His own tools and bag. The axe and the pole can be traded for another one, but he always has one.
+  const kitActs = () => [
+      ...Object.keys(TOOLS)
+        .filter((k) => pocket(k) && S.tools[TOOLS[k].kind] !== k)
+        .map((k) => [k, "Use"]),
+      ...["hoe", "spear", "pick"].filter((k) => S.tools[k]).map((k) => [`off:${k}`, "Put away"]),
+      ...(S.bag
+        ? ["bags", "clothbag"].filter((k) => pocket(k) && bagKind(S) !== k).map((k) => [k, "Use"])
+        : []),
+    ],
+    myActs = () => [...bodyActs(), ...neckActs(), ...kitActs()];
+  function useKit(what) {
+    const off = what.startsWith("off:"),
+      k = off ? null : what,
+      bag = !!BAGS[k],
+      kind = off ? what.slice(4) : TOOLS[k]?.kind,
+      was = bag ? bagKind(S) : S.tools[kind],
+      set = (q) => (bag ? (S.bag = q === "bags" ? true : q) : (S.tools[kind] = q));
+    if (k) unpocket(k, 1);
+    set(k);
+    // The old one has to fit, and so does everything else
+    const put = was && pocketIn(was, 1);
+    if ((was && !put) || filled() > slots()) {
+      if (put) unpocket(was, 1);
+      set(was);
+      if (k) pocketIn(k, 1);
+      return void (fullHands(), closeMenu());
+    }
+    pop(boy().x, boy().y - 30, k ? low(GEAR[k]) : "brr", "#ffe27a");
+  }
   function wear(what) {
     const me = boy();
-    if (![...bodyActs(), ...neckActs()].some(([id]) => id === what)) return;
+    if (!myActs().some(([id]) => id === what)) return;
     if (menu === "slot") {
       menu = null;
       slotAt = null;
     }
-    if (what === "bare") dressUp(me, me.pelt ? "pelt" : "shirt", false);
+    if (kitActs().some(([id]) => id === what)) useKit(what);
+    else if (what === "bare") dressUp(me, me.pelt ? "pelt" : "shirt", false);
     else if (WEARS[what] === "body") dressUp(me, what, true);
     else {
       // One at a time. Whatever he had on goes back in his pocket, if there's room
@@ -4442,7 +4702,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ["den", "wildroom", "pelt", "necklace"].reduce((a, k) => a + (S.mine[k] || 0), 0),
     humanHalf = () =>
       sum(S.mine, Object.keys(CFG.humanHalf)) +
-      ["room", "hearth", "bunk", "town", "bell", "tameroom", "city", "shirt", "beads", "collar"].reduce(
+      ["room", "hearth", "bunk", "town", "bell", "tameroom", "shirt", "beads", "collar"].reduce(
         (a, k) => a + (S.mine[k] || 0),
         0,
       ),
@@ -4741,6 +5001,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     shirt: "Human clothes",
     vest: "Little wolf clothes",
     bags: "Little bag",
+    clothbag: "Cloth bag",
+    toolbag: "Tool backpack",
+    ...Object.fromEntries(Object.entries(TOOLS).map(([k, q]) => [k, q.name])),
   };
   function gearOf(b) {
     if (retired(b)) return [];
@@ -4797,12 +5060,23 @@ export function createGame(canvas, onUi, saveNo = 1) {
         : slot(
             "bag",
             "Bag",
-            b.bag && "bags",
-            ["bags"],
-            () => packUp(b, true),
-            () => packUp(b, false),
+            bagKind(b),
+            b.human ? ["bags", "clothbag"] : ["bags", "clothbag", "toolbag"],
+            (k) => packUp(b, k),
+            () => packUp(b, null),
             S.bag,
           )),
+      ...((b.human && !merchant(b)) || b.bag === "toolbag"
+        ? slot(
+            "tool",
+            "Tool",
+            b.tool,
+            Object.keys(TOOLS),
+            (k) => handTool(b, k),
+            () => handTool(b, null),
+            S.toolsKnown,
+          )
+        : []),
     ];
   }
   // What clicking on something in a slot does: "neck:beads" puts it on, and "neck:off" takes it off
@@ -4818,6 +5092,27 @@ export function createGame(canvas, onUi, saveNo = 1) {
     body: "any clothes that fit",
     neck: "anything to wear around a neck",
     bag: "a spare bag",
+    tool: "any tools",
+  };
+  // One of his own tool slots, for the You page
+  const myTool = (use, kind, has) => {
+    const on = has ? S.tools[kind] : null;
+    return [
+      use,
+      on || "flint" + kind,
+      on ? GEAR[on] : "",
+      ...(has && S.toolsKnown
+        ? [
+            {
+              ...slotView(boy(), { id: kind, use, on, kinds: ["flint" + kind, "bone" + kind] }, (k) =>
+                k === "off" ? `off:${kind}` : k,
+              ),
+              ...(["axe", "pole"].includes(kind) ? { off: null } : {}),
+              ...(on ? {} : { none: `You aren't carrying a ${TOOLKINDS[kind].name}.` }),
+            },
+          ]
+        : []),
+    ];
   };
   const slotView = (b, { id, use, on, kinds }, name = (k) => `${id}:${k}`) => {
     const kind = b.id === "boy" ? "boy" : b.human ? "person" : "wolf",
@@ -4827,7 +5122,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       id,
       use,
       on,
-      name: on ? GEAR[on] : "",
+      name: on ? (on === "toolbag" && PACKS[TOOLS[b.tool]?.kind]) || GEAR[on] : "",
       off: on ? name("off") : null,
       picks: kinds
         .filter((k) => pocket(k) && k !== on)
@@ -4836,10 +5131,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
           k,
           GEAR[k],
           pocket(k),
-          k === "bags" || !goalsOn() ? 0 : CFG.ways[kind][k] * worth(k),
-          k === "bags" ? `${CFG.bag} more slots` : "",
+          BAGS[k] || TOOLS[k] || !goalsOn() ? 0 : CFG.ways[kind][k] * worth(k),
+          k === "toolbag"
+            ? `${BAGS[k]} more slots, and it holds a tool`
+            : BAGS[k]
+              ? `${BAGS[k]} more slots`
+              : TOOLS[k]
+                ? kind === "boy"
+                  ? HIS_TOOLS[TOOLS[k].kind][TOOLS[k].tier - 1]
+                  : `${TOOLS[k].job}: ${low(TOOLS[k].does)}`
+                : "",
         ]),
-      none: `You aren't carrying ${NOTHING[id]}.`,
+      none: `You aren't carrying ${NOTHING[id] || "a better one"}.`,
     };
   };
   function openWho(b) {
@@ -4871,10 +5174,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
     );
     return Array.from({ length: Math.max(max, all.length) }, (_, i) => all[i] || null);
   };
-  // Move one slot of something between him and a wolf
+  // Wolves share what's in their mouths. People only let him into their pockets while they still understand him.
+  const hasPockets = (b) => !b.mate && !(b.human && (retired(b) || merchant(b) || !S.tamed)),
+    canSwap = (b) => hasPockets(b) && (!b.human || boy().wild < CFG.feral);
+  // Move one slot of something between him and somebody else
   function swap(k, n, take) {
     const w = who();
-    if (menu !== "who" || !w || w.human || !beside(w) || !PART[k]) return;
+    if (menu !== "who" || !w || !canSwap(w) || !beside(w) || !PART[k]) return;
     swapNote = "";
     if (take) {
       n = pocketIn(k, Math.min(n, w[k]));
@@ -4886,9 +5192,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       w[k] += Math.max(0, n);
       if (n < 1)
         swapNote =
-          k !== "meat" && !w.bag
+          k !== "meat" && !w.bag && !w.human
             ? "It only carries raw meat, unless it has a bag."
-            : "It can't carry any more.";
+            : `${w.human ? He(w) : "It"} can't carry any more.`;
     }
     emit();
   }
@@ -4910,19 +5216,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
       near,
       gear: gearOf(b).map((q) => slotView(b, q)),
       // What a wolf is carrying, and what he could give it
-      swap:
-        b.human || b.mate
-          ? null
-          : {
-              near,
-              note: swapNote,
-              theirs: boxes(onThem(b), slotsOf(b)),
-              mine: boxes({ meat: pocket("meat"), fur: pocket("fur"), bones: pocket("bones") }, 0),
-            },
+      swap: !hasPockets(b)
+        ? null
+        : {
+            near: near && canSwap(b),
+            who: b.human ? He(b) : "It",
+            note:
+              near && !canSwap(b)
+                ? `You're too wild for ${him(b)} to let you do that. It has to be less than ${CFG.feral}.`
+                : swapNote,
+            theirs: boxes(onThem(b), slotsOf(b)),
+            mine: boxes({ meat: pocket("meat"), fur: pocket("fur"), bones: pocket("bones") }, 0),
+          },
       hint: near
         ? ""
         : b.human || b.mate
-          ? "Get closer to talk."
+          ? `Get closer to talk${canSwap(b) ? `, or to trade what's in your pockets` : ""}.`
           : `Get closer to ${S.home ? "pet it or " : ""}take what it's carrying.`,
     };
   }
@@ -4946,30 +5255,55 @@ export function createGame(canvas, onUi, saveNo = 1) {
     b.collar = on;
     if (on) pop(b.x, b.y - 18, "so shiny", "#ffe27a");
   }
-  function packUp(b, on) {
-    if (on) unpocket("bags", 1);
-    else if (!pocketIn("bags", 1)) return void (fullHands(), closeMenu());
-    b.bag = on;
+  // k is which bag to put on, or null to take it off. A tool comes out of a backpack before the backpack does.
+  function packUp(b, k) {
+    const was = bagKind(b),
+      loose = !b.human && was === "toolbag" ? b.tool : null;
+    if (k) unpocket(k, 1);
+    const back = [was, loose].filter(Boolean),
+      put = back.filter((q) => pocketIn(q, 1));
+    if (put.length < back.length) {
+      for (const q of put) unpocket(q, 1);
+      if (k) pocketIn(k, 1);
+      return void (fullHands(), closeMenu());
+    }
+    if (loose) b.tool = null;
+    b.bag = k === "bags" ? true : k || false;
+    const over = !b.bag || usedBy(onThem(b)) > slotsOf(b);
     if (b.human) {
-      if (on) return thankBag(b);
-      // Everything in it goes into storage
-      for (const k of Object.keys(PART)) if (b[k]) b[k] -= shelve(mySide(b), k, b[k]);
-      return void pop(b.x, b.y - 30, "brr", "#ffe27a");
+      // Whatever doesn't fit goes into storage
+      if (over) for (const q of Object.keys(PART)) if (b[q]) b[q] -= shelve(mySide(b), q, b[q]);
+      if (k && !was) return thankBag(b);
+      return void pop(b.x, b.y - 30, k ? "♥" : "brr", k ? "#ff9db0" : "#ffe27a");
     }
     // Without it, whatever doesn't fit falls out
-    const extra = Math.max(0, b.meat - slotsOf(b) * CFG.stack);
-    if (!on && extra + b.fur + b.bones > 0) {
-      fell("rabbit", extra, b.x, b.y + 6, false, false, b.fur, b.bones);
-      b.meat -= extra;
+    if (over && b.fur + b.bones > 0) {
+      fell("rabbit", 0, b.x, b.y + 6, false, false, b.fur, b.bones);
       b.fur = b.bones = 0;
     }
-    if (!on || S.wolfHaul) return;
+    const extra = Math.max(0, b.meat - slotsOf(b) * CFG.stack);
+    if (extra) {
+      fell("rabbit", extra, b.x, b.y + 6, false, false);
+      b.meat -= extra;
+    }
+    if (!k || S.wolfHaul) return;
     S.wolfHaul = true;
     talk(
       b.name,
       "You tie the little bag onto its back. It walks in a circle, trying to see it.\n\nThen it tries the other way.",
       [["Tell it that it looks great", save]],
     );
+  }
+  // A tool for somebody else, or null to take it back
+  function handTool(b, k) {
+    const was = b.tool;
+    if (k) unpocket(k, 1);
+    if (was && !pocketIn(was, 1)) {
+      if (k) pocketIn(k, 1);
+      return void (fullHands(), closeMenu());
+    }
+    b.tool = k;
+    pop(b.x, b.y - (b.human ? 30 : 20), k ? "ooh" : "brr", "#ffe27a");
   }
   function thankBag(p) {
     const o = { line: ["thanks"] };
@@ -5007,6 +5341,43 @@ export function createGame(canvas, onUi, saveNo = 1) {
     !resting() &&
     dist(p, boy()) < 60;
   // The first bag. Nobody taught him that.
+  // Two ideas he has by himself, a little while apart: tools, once he has wood and flint, and bags, once he can weave
+  let hadIdea = 0;
+  function workIdeas() {
+    if (S.stage !== "play" || !S.bag || !S.payKnown || S.t < 6 || sky() !== "light") return false;
+    if (down || hutIn || shop || clock - hadIdea < 25) return false;
+    const go = (f) => ((hadIdea = clock), f(), true);
+    if (!S.packKnown && S.clothKnown) return go(packTalk);
+    if (!S.toolsKnown && knowsWood() && S.spots.length && boy().scav >= CFG.flintLevel) return go(toolTalk);
+    return false;
+  }
+  function packTalk() {
+    S.packKnown = true;
+    talk(
+      "You learned to sew bags",
+      `If cloth can be a shirt, it can be a bag. You can make two new ones at a loom.\n\nA cloth bag has ${BAGS.clothbag} more slots, and anybody can wear it. That's ${BAGS.clothbag - BAGS.bags} more than a little bag.\n\nA tool backpack is for wolves. It has ${BAGS.toolbag} more slots, and it holds one tool. Put an axe in it, and it's a tree cutting backpack.`,
+      [["Keep going", save]],
+    );
+  }
+  function toolTalk() {
+    talk(
+      "Something sharp",
+      "You cut your thumb on a piece of flint.\n\nYou look at it for a while. Then you look at the old man's axe. It's the same thing, with a handle.",
+      [
+        [
+          "Look for a handle",
+          () => {
+            S.toolsKnown = true;
+            talk(
+              "You learned to make tools",
+              `They take ${list(RECIPES.flintaxe.needs)}, at a crafting spot.${S.boneKnown ? " Then you can turn a flint one into a bone one, which is even better." : ""}\n\nYou use your own tools without thinking about it. Everybody in the village can hold one too. Click on somebody next to you, and then on their Tool slot. It only helps if it's the right one for their job.\n\nWolves don't have hands, so they need a special backpack${S.packKnown ? "" : ". You'd have to know how to weave for that"}.`,
+              [["Keep going", save]],
+            );
+          },
+        ],
+      ],
+    );
+  }
   // The pup's idea. It only takes the boy a minute to do something with it.
   function boneTalk(w) {
     const it = w.id === "pup" ? ["He", "his"] : ["It", "its"];
@@ -5159,7 +5530,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     name: THINGS[slotAt.k],
     acts: [
       ...(FOOD[slotAt.k] && canEatNow(slotAt.k) ? [["use", "Use"]] : []),
-      ...([...bodyActs(), ...neckActs()].some(([id]) => id === slotAt.k) ? [["wear", "Wear"]] : []),
+      ...(myActs().some(([id]) => id === slotAt.k)
+        ? [["wear", BAGS[slotAt.k] || TOOLS[slotAt.k] ? "Use" : "Wear"]]
+        : []),
       ["drop", "Drop"],
       // Things he'd be sad to lose can only be dropped
       ...(groupOf(slotAt.k) === "gear" ? [] : [["destroy", "Destroy"]]),
@@ -5767,6 +6140,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           "Take it with both hands",
           () => {
             S.axe = true;
+            S.tools.axe = "flintaxe";
             S.woodQ = 2;
             talk(
               "You learned to chop down trees",
@@ -6512,6 +6886,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Telling the pack about the deer is how he gets the idea. If they can't understand him anymore, he works it out alone.
   const knowsPosts = () => S.guardKnown || S.posts.length > 0 || (!!S.farm?.seen && deaf());
   const shedKnown = () => S.stockKnown && knowsWood() && boy().craft >= CFG.shedWood;
+  // Bone ones come after bones, and nobody needs a hoe before there's a farm
+  const knownTools = () => {
+    const ok = { axe: true, pick: true, spear: S.taught, hoe: S.farming, pole: S.fishKnown };
+    return Object.keys(TOOLS).filter((k) => ok[TOOLS[k].kind] && (TOOLS[k].tier < 2 || S.boneKnown));
+  };
   const known = () => [
     ...(S.denKnown && !S.den ? ["den"] : []),
     ...(S.floorKnown ? ["floor"] : []),
@@ -6530,6 +6909,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ...(S.peltKnown ? ["pelt"] : []),
     ...(S.clothKnown ? ["loom", "cloth", ...(boy().craft >= CFG.city.level.shirt ? ["shirt"] : [])] : []),
     ...(S.vestKnown ? ["vest"] : []),
+    ...(S.packKnown ? ["clothbag", "toolbag"] : []),
+    ...(S.toolsKnown ? knownTools() : []),
     ...(S.bellKnown ? ["bell"] : []),
     ...(S.mailKnown ? ["mailbox"] : []),
     ...(S.heapKnown ? ["heap"] : []),
@@ -6552,7 +6933,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ...(shedKnown() ? ["shed"] : []),
     ...(S.fireKnown ? ["fire"] : []),
   ];
-  const enough = (k) => Object.entries(RECIPES[k].needs).every(([m, n]) => have(m) >= n);
+  // What's waiting at the station he's using counts too
+  const atIt = (m) => (menu === "station" ? station : sewing?.at)?.has?.[m] || 0;
+  const enough = (k) => Object.entries(RECIPES[k].needs).every(([m, n]) => have(m) + atIt(m) >= n);
   // Is he in the middle of building one of these?
   const building = (k) => S.sites.some((q) => q.k === k);
   // The one he's standing next to, wherever he is
@@ -6692,13 +7075,21 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
   }
   // How many he can make right now: what he has for it, and room for what comes out
+  // Without a hauler he only gets one stack's worth out of storage, so the rest has to be on him.
   const canMake = (k) => {
     const { needs, gives } = RECIPES[k],
-      [[m, each]] = Object.entries(gives);
-    return Math.min(
-      ...Object.entries(needs).map(([q, n]) => Math.floor(have(q) / n)),
-      Math.max(1, Math.floor((fits(m) + room(here(), m)) / each)),
-    );
+      [[m, each]] = Object.entries(gives),
+      most = (of) => Math.min(...Object.entries(needs).map(([q, n]) => Math.floor(of(q) / n))),
+      all = most((q) => have(q) + atIt(q));
+    return helpers(here())
+      ? all
+      : Math.min(
+          all,
+          Math.max(
+            Math.floor(stackOf(m) / each),
+            most((q) => pocket(q) + atIt(q)),
+          ),
+        );
   };
   function make(k, n) {
     if (menu !== (RECIPES[k].gives ? "station" : "craft") || !known().includes(k) || cannot(k)) return;
@@ -6710,9 +7101,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       sewing = {
         k,
         t: 0,
-        of: CFG.makeTime[k],
+        of: CFG.makeTime[k] ?? CFG.makeTime.tool,
         n: Math.max(1, Math.min(canMake(k), n | 0 || 1)),
         made: 0,
+        mine: 0, // how many of what's lying at the station are the ones he just made
+        wait: false, // for a hauler
         at: station,
       };
       return;
@@ -7000,15 +7393,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // Chopping down a tree takes a moment. It grows back by morning, unless you build on the stump.
   function chopping(dt) {
-    chop.t += dt * strength() * handy(boy());
+    chop.t += (dt * strength() * handy(boy()) * withTool(boy(), "axe")) / CFG.tools[1];
     if (chop.t < CFG.chop) return;
     const t = trees[chop.i];
     S.cut[chop.i] = S.day;
     chop = null;
     sfx("timber");
     spend(2);
-    pocketIn("log", 1);
-    pop(t.x, t.y - 20, "+1 log", "#e0b98a");
+    // It goes in his pocket if there's room. If not, it stays where it fell
+    const got = pocketIn("log", 1);
+    if (!got) dropLogs(t, 1);
+    pop(t.x, t.y - 20, got ? "+1 log" : "timber", "#e0b98a");
     if (knowsWood()) return woodwork(CFG.woodGain);
     improve("craft", CFG.woodLesson);
     if (S.woodQ === 2) scene = markTalk;
@@ -7521,6 +7916,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     whistle: "spot",
     pole: "spot",
     necklace: "spot",
+    ...Object.fromEntries(Object.keys(TOOLS).map((k) => [k, "spot"])),
+    clothbag: "loom",
+    toolbag: "loom",
     beads: "spot",
     bag: "spot",
     pelt: "spot",
@@ -7546,8 +7944,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
     Object.assign(boy(), seatAt(q), { mv: false });
     faceY = stationKind(q) === "loom" ? "u" : "d";
   }
-  // How many of something crafters should make on one side. Boards are always wanted, unless he says no.
-  const toMake = (side, k) => S.toMake[side][k] ?? (k === "board" ? -1 : 0);
+  // How many of something crafters should make on one side
+  const toMake = (side, k) => S.toMake[side][k] ?? 0;
+  function takeMade(k) {
+    if (menu !== "station" || !station.out?.[k]) return;
+    const n = pocketIn(k, station.out[k]);
+    if (!n) return fullHands();
+    lessOf(station.out, k, n);
+    pop(boy().x, boy().y - 24, `+${list({ [k]: n })}`, "#e0b98a");
+    emit();
+  }
   function askFor(k, n) {
     if (menu !== "station") return;
     S.toMake[here()][k] = n < 0 ? -1 : Math.max(0, Math.min(99, Math.round(n) || 0));
@@ -7583,16 +7989,24 @@ export function createGame(canvas, onUi, saveNo = 1) {
           .map(([m, n]) => [m, n - held(side, m)])
           .filter(([, n]) => n > 0),
       );
+  // Something on the list that they can start on: there's room for it at the station, and everything it takes is there.
+  // If nobody hauls, what's in storage counts too.
+  const atHand = (q, k) => Object.entries(RECIPES[k].needs).every(([m, n]) => (q.has?.[m] || 0) >= n),
+    isFull = (q, m, each, busy = 0) => (q.out?.[m] || 0) + each * (busy + 1) > stackOf(m);
   function nextCraft(b) {
-    const side = mySide(b);
+    const side = mySide(b),
+      help = helpers(side, b);
     return ordersOn(side).find((k) => {
-      const [[m, n]] = Object.entries(RECIPES[k].gives),
-        busy = hands().filter((o) => o !== b && o.mat === k && mySide(o) === side).length;
+      const q = stationFor(b, k),
+        [[m, n]] = Object.entries(RECIPES[k].gives),
+        busy = (at) =>
+          hands().filter((o) => o !== b && o.mat === k && mySide(o) === side && (!at || workOf(o)?.q === at))
+            .length;
       return (
-        stationFor(b, k) &&
-        !Object.keys(missing(side, k)).length &&
-        room(side, m) >= n * (busy + 1) &&
-        (toMake(side, k) < 0 || toMake(side, k) > busy)
+        q &&
+        !isFull(q, m, n, busy(q)) &&
+        (atHand(q, k) || (!help && !Object.keys(missing(side, k)).length)) &&
+        (toMake(side, k) < 0 || toMake(side, k) > busy())
       );
     });
   }
@@ -7604,28 +8018,28 @@ export function createGame(canvas, onUi, saveNo = 1) {
       speed = dt * handy(b) * (b.hungry ? 0.5 : 1) * CFG.crafter,
       w = workOf(b);
     if (!w) return null;
-    if (w.kind === "bench") return b.log || toMake(side, "board") ? woodStep(b, dt) : null;
+    if (w.kind === "bench") return woodStep(b, dt);
     const n = crewOf(w.id).indexOf(b);
     if (b.mat) {
       const k = b.mat,
         q = stationFor(b, k),
         [[m, each]] = Object.entries(RECIPES[k].gives);
       if (!q) return (dropMat(b), null);
-      if (room(side, m) < each) return null;
       return {
         at: seatAt(q, sewing?.at === q ? 1 : [0, 1, -1][n % 3]),
         stop: 6,
         then: () => {
           b.f = 1;
           b.sn = (b.sn || 0) + speed;
-          if (b.sn < CFG.makeTime[k]) return;
+          if (b.sn < (CFG.makeTime[k] ?? CFG.makeTime.tool)) return;
           b.sn = 0;
           b.mat = null;
-          stash(side, m, each);
+          // It stays at the station until somebody takes it to storage
+          (q.out ||= {})[m] = (q.out[m] || 0) + each;
           const mine = (S.brought[b.id] ||= {});
           mine[m] = (mine[m] || 0) + each;
           pop(b.x, b.y - (b.human ? 28 : 18), `+${list({ [m]: each })}`, "#e0b98a");
-          practice(b, "craft", CFG.makeGain[k] / 2);
+          practice(b, "craft", (CFG.makeGain[k] ?? CFG.makeGain.tool) / 2);
           if (S.toMake[side][k] > 0 && !--S.toMake[side][k])
             note(`${b.name} finished the ${low(THINGS[m])} you asked for.`);
         },
@@ -7651,7 +8065,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
           built(plan, b);
         },
       };
-    const k = nextCraft(b);
+    const k = nextCraft(b),
+      q = w.q;
+    if (k && atHand(q, k))
+      return {
+        at: seatAt(q, sewing?.at === q ? 1 : [0, 1, -1][n % 3]),
+        stop: 6,
+        then: () => {
+          for (const [m, need] of Object.entries(RECIPES[k].needs)) lessOf(q.has, m, need);
+          b.mat = k;
+          b.sn = 0;
+        },
+      };
     if (k) {
       const [first] = Object.keys(RECIPES[k].needs);
       return {
@@ -7665,7 +8090,20 @@ export function createGame(canvas, onUi, saveNo = 1) {
         },
       };
     }
+    // Nobody hauls, so they put it all away by themselves
+    const [done] = helpers(side, b) ? [] : Object.keys(q.out || {}).filter((m) => room(side, m) > 0);
+    if (done)
+      return {
+        at: errandSpot({ ...b, carry: { [done]: 1 } }, "store", done, side),
+        stop: 14,
+        then: () => lessOf(q.out, done, stash(side, done, q.out[done] || 0)),
+      };
     return null;
+  }
+  // Take some out of a station, and forget about it when there's none left
+  function lessOf(o, k, n) {
+    o[k] -= n;
+    if (!(o[k] > 0)) delete o[k];
   }
   // They got another job, so everything they were holding goes back
   function dropMat(b) {
@@ -7677,22 +8115,34 @@ export function createGame(canvas, onUi, saveNo = 1) {
     b.mat = null;
     b.sn = 0;
   }
+  const stuck = (side, k, n, help) =>
+    room(side, k) < 1
+      ? `There's no room for ${low(THINGS[k])} in storage`
+      : help
+        ? `Waiting for a hauler to take ${list({ [k]: n })} to storage`
+        : `Taking ${list({ [k]: n })} to storage`;
   function craftNote(b) {
     const side = mySide(b),
       kind = workOf(b)?.kind,
       a = (k) => ({ bag: "a bag" })[k] || low(RECIPES[k].name),
-      out = b.mat && Object.keys(RECIPES[b.mat].gives)[0];
+      q = workOf(b)?.q,
+      help = helpers(side, b);
     if (!kind) return "Needs a station to work at";
-    if (kind === "bench")
-      return toMake(side, "board") || b.log ? woodNote(b) : "Not making boards, because you said so";
-    if (b.mat)
-      return room(side, out) > 0
-        ? `Making ${a(b.mat)}`
-        : `There's no room for ${low(THINGS[out])} in storage`;
+    if (kind === "bench") return woodNote(b);
+    if (b.mat) return `Making ${a(b.mat)}`;
     const plan = kind === "spot" && readyPlan(side, b);
     if (plan) return `Building the ${low(RECIPES[plan.k].name)}`;
     const k = nextCraft(b);
-    if (k) return `Getting ${list(RECIPES[k].needs)} to make ${a(k)}`;
+    if (k) return atHand(q, k) ? `Making ${a(k)}` : `Getting ${list(RECIPES[k].needs)} to make ${a(k)}`;
+    // It's full, so somebody has to come and get it
+    const full = ordersOn(side)
+      .filter((o) => MADE_AT[o] === kind)
+      .map((o) => Object.entries(RECIPES[o].gives)[0])
+      .find(([m, n]) => isFull(q, m, n));
+    if (full) return stuck(side, full[0], q.out[full[0]], help);
+    const wait =
+      help && ordersOn(side).find((o) => MADE_AT[o] === kind && !Object.keys(missing(side, o)).length);
+    if (wait) return `Waiting for a hauler to bring ${list(RECIPES[wait].needs)}`;
     // What everybody is waiting for
     const late = kind === "spot" && plansOn(side)[0];
     if (late)
@@ -7703,7 +8153,36 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // Boards. Chop down a tree on their side, bring it to the closest workbench, and saw it.
   // People use an axe. Wolves chew.
-  const canCut = (b) => Math.floor(CFG.woodEach * lv(b, "craft") + 1e-6),
+  // Logs stay on the ground until somebody carries them off
+  function dropLogs(at, n) {
+    const near = S.logs.find((q) => dist(q, at) < 16);
+    if (near) return void (near.n += n);
+    S.logs.push({ id: `l${S.day}-${Math.random().toString(36).slice(2, 7)}`, x: at.x, y: at.y + 7, n });
+  }
+  function takeLogs(q, n) {
+    q.n -= n;
+    if (q.n < 1) S.logs = S.logs.filter((o) => o !== q);
+  }
+  // The ones somebody could get to, closest first
+  const looseLogs = (b) =>
+      S.logs
+        .filter((q) => sideOf(q) === mySide(b) && (b.human || safe(b, q) === q))
+        .sort((p, q) => dist(p, b) - dist(q, b)),
+    benchId = (q) => `bench|${flat(q)}`,
+    wantOf = (q) => q.want ?? -1,
+    // Whoever is carrying logs over there, while there's somebody to do it
+    logHaulers = (side) => haulers(side).filter((o) => !o.with && !novice(o)),
+    // Every log this workbench could still get today
+    logsFor = (q) => {
+      const side = sideOf(q);
+      return (
+        q.n +
+        held(side, "log") +
+        S.logs.reduce((a, o) => a + (sideOf(o) === side ? o.n : 0), 0) +
+        hands().reduce((a, o) => a + (o.log && benchFor(o) === q ? 1 : 0) + (o.carry?.log || 0), 0)
+      );
+    };
+  const canCut = (b) => Math.floor(CFG.woodEach * lv(b, "craft") * withTool(b, "axe") + 1e-6),
     hasCut = (b) => (b.cuts?.[0] === S.day ? b.cuts[1] : 0),
     benchFor = (b) =>
       (b.job === "craft" && b.work?.id.startsWith("bench|") && workOf(b)?.q) ||
@@ -7738,7 +8217,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
       side = mySide(b);
     if (!bench) return null;
     const speed = dt * handy(b) * (b.hungry ? 0.5 : 1) * 0.6;
-    if (b.log && room(side, "board") < boards(b)) return null;
+    // A whole stack is waiting there, so nobody saws any more until it's gone
+    const full = bench.ready >= CFG.stack,
+      help = helpers(side, b),
+      clear = () =>
+        !help && bench.ready > 0 && room(side, "board") > 0
+          ? {
+              at: errandSpot({ ...b, carry: { board: 1 } }, "store", "board", side),
+              stop: 14,
+              then: () => (bench.ready -= stash(side, "board", bench.ready)),
+            }
+          : null;
+    if (full && (b.log || !help)) return clear();
     if (b.log)
       return {
         at: bench,
@@ -7751,15 +8241,53 @@ export function createGame(canvas, onUi, saveNo = 1) {
           b.log = false;
           const n = boards(b),
             mine = (S.brought[b.id] ||= {});
-          stash(side, "board", n);
+          bench.ready += n;
           mine.board = (mine.board || 0) + n;
           pop(bench.x, bench.y - 24, `+${n} boards`, "#e0b98a");
           practice(b, "craft", CFG.works.craft);
+          if (bench.want > 0 && !--bench.want)
+            note(`The workbench in the ${side} finished what you asked for.`);
         },
       };
-    if (hasCut(b) >= canCut(b) || room(side, "board") < 1) return ((b.tree = null), null);
-    const i = treeFor(b, bench);
-    if (i === null) return null;
+    if (!wantOf(bench)) return ((b.tree = null), clear());
+    // There's one waiting on the workbench
+    if (bench.n > 0 && !full)
+      return {
+        at: bench,
+        stop: 22,
+        then: () => {
+          bench.n--;
+          b.log = true;
+          b.sn = 0;
+          b.tree = null;
+        },
+      };
+    const enough = bench.want > 0 && logsFor(bench) >= bench.want,
+      i = hasCut(b) >= canCut(b) || enough ? null : treeFor(b, bench);
+    // Nothing to cut, so they get one that's already down
+    if (i === null) {
+      b.tree = null;
+      if (full) return null;
+      const q = looseLogs(b)[0];
+      if (q)
+        return {
+          at: q,
+          stop: 14,
+          then: () => {
+            takeLogs(q, 1);
+            b.log = true;
+          },
+        };
+      if (held(side, "log") < 1) return clear();
+      return {
+        at: errandSpot(b, "store", "log", side),
+        stop: 14,
+        then: () => {
+          S[key(side, "log")]--;
+          b.log = true;
+        },
+      };
+    }
     // Can't get to this one, so try another
     b.late = (b.late || 0) + dt;
     if (b.late > 12) {
@@ -7773,13 +8301,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
       stop: 20,
       then: () => {
         b.f = t.x < b.x ? -1 : 1;
-        b.sn = (b.sn || 0) + speed;
+        b.sn = (b.sn || 0) + speed * withTool(b, "axe");
         b.late = 0;
         if (b.sn < CFG.chop) return;
         b.sn = 0;
         S.cut[i] = S.day;
         b.tree = null;
-        b.log = true;
+        // If somebody hauls, they'll come for it, and there's time for another tree
+        if (logHaulers(side).length) dropLogs(t, 1);
+        else b.log = true;
         b.cuts = [S.day, hasCut(b) + 1];
         pop(t.x, t.y - 20, b.human ? "timber" : "crunch", "#e0b98a");
       },
@@ -7788,12 +8318,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function woodNote(b) {
     const side = mySide(b);
     if (!benchFor(b)) return b.human ? "No workbench in the village" : "No workbench over here";
-    if (b.log && room(side, "board") >= boards(b)) return "Making boards";
-    if (!b.log && hasCut(b) >= canCut(b))
-      return `Done for today. Level ${fmt(lv(b, "craft"))} saws ${canCut(b)} logs`;
-    if (b.log || room(side, "board") < 1) return "There's no room for boards in storage";
+    const bench = benchFor(b);
+    if (bench.ready >= CFG.stack && (b.log || b.tree == null))
+      return stuck(side, "board", bench.ready, helpers(side, b));
+    if (b.log) return "Making boards";
+    if (!wantOf(bench)) return "Not making boards, because you said so";
+    if (bench.n) return "Making boards";
     if (b.tree != null)
       return `${b.human ? "Chopping down" : "Chewing on"} a tree. ${hasCut(b)} of ${canCut(b)} logs today`;
+    if (looseLogs(b).length || held(side, "log") > 0) return "Getting a log";
+    if (hasCut(b) >= canCut(b))
+      return `Done for today. Level ${fmt(lv(b, "craft"))} cuts ${canCut(b)} logs a day`;
     return "No trees left to cut today";
   }
   // Switching jobs with a log in hand: it goes in storage
@@ -8191,6 +8726,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? `Bring thread to three weavers. You're ${Math.round(boy().weave * 100)}% of the way to your own loom.`
           : `They have a loom for you. ${["You get orders for towels, and blankets are next.", "You get orders for towels and blankets, and shirts are next.", "You get orders for everything they make."][Math.min(2, Math.floor(boy().weave) - 1)]}`,
       late: CFG.city.late,
+      most: goalsOn() ? CFG.lean.most : 0,
       warn:
         boy().wild > CFG.city.wild
           ? `They only take people who are ${CFG.city.wild} wild or less. You're ${Math.round(boy().wild)}, so lose some wildness before the morning.`
@@ -8309,6 +8845,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     faceY = "d";
     S.shifts++;
     S.cityDay = S.day;
+    S.lean = -CFG.lean.most;
+    S.leanT = 0;
     gain("copper", earned);
     note(`You worked in the city, and made ${earned} copper.`);
     talk(
@@ -8426,6 +8964,31 @@ export function createGame(canvas, onUi, saveNo = 1) {
         true,
       );
   };
+  // Where he spends his day changes him, a point at a time. Where he sleeps counts by itself, so this stops then.
+  function leaning(dt) {
+    const me = boy(),
+      { every, most } = CFG.lean,
+      way = inForest(me) ? 1 : inVillage(me) ? -1 : 0;
+    if (S.stage !== "play" || lying) return;
+    // A shift goes all the way to the end, however much of the day is left
+    if (shop) {
+      const at = S.lean + S.leanT / every,
+        next = at - (dt * (at + most)) / Math.max(dt, CFG.evening - S.t);
+      S.lean = Math.trunc(next);
+      S.leanT = (next - S.lean) * every;
+      return;
+    }
+    S.leanT += dt * way;
+    if (S.lean * way >= most) S.leanT = way * Math.min(0, S.leanT * way);
+    if (Math.abs(S.leanT) < every) return;
+    S.lean += way;
+    S.leanT -= way * every;
+    if (S.leanSeen || !goalsOn()) return;
+    S.leanSeen = true;
+    toast(
+      `You've been in the ${way > 0 ? "forest" : "village"} for a while. Where you spend your day changes you too, up to ${most} wildness either way.`,
+    );
+  }
   function workShift(vx, vy, dt) {
     const me = boy(),
       c = CFG.city;
@@ -8565,7 +9128,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // ---------- The workbench ----------
   // It works like a fire: put some logs on it, stand there, and they turn into boards one at a time
   function useBench(q) {
-    if (q.ready) return takeBoards(q);
+    if (q.ready && (wasTeaching() || !crewOf(benchId(q)).length)) return takeBoards(q);
     const logs = have("log"),
       mine = pocket("log");
     // His hands know how to do it. Yours don't yet
@@ -8599,10 +9162,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? `You have ${list({ log: logs })}${logs > mine ? `, and ${logs - mine} of them ${logs - mine > 1 ? "are" : "is"} in storage` : ""}.`
           : "You don't have any logs. Chop down a tree and bring it here.",
         logs ? `One log makes ${boards(boy())} boards.` : "",
+        S.payKnown ? `\n\n${queueNote(q)}` : "",
       ]
         .filter(Boolean)
         .join(" "),
       [
+        ...(q.ready ? [[`Take ${list({ board: q.ready })}`, () => takeBoards(q)]] : []),
         ...(q.n ? [[`Keep sawing (${q.n} left)`, () => startSawing(q)]] : []),
         ...(logs
           ? [
@@ -8617,28 +9182,52 @@ export function createGame(canvas, onUi, saveNo = 1) {
               ],
             ]
           : []),
-        ...(crewOf(`bench|${flat(q)}`).length
+        ...(logs && S.payKnown
           ? [
               [
-                toMake(here(), "board") ? "Tell them to stop making boards" : "Tell them to make boards",
-                () => {
-                  S.toMake[here()].board = toMake(here(), "board") ? 0 : -1;
-                  toast(
-                    toMake(here(), "board")
-                      ? `The workbenches in the ${here()} make boards again.`
-                      : `The workbenches in the ${here()} won't make any more boards.`,
-                  );
+                "Leave {n} here for a crafter",
+                (n) => {
+                  n = Math.min(n, have("log"));
+                  use("log", n);
+                  q.n += n;
                   save();
                 },
               ],
             ]
           : []),
+        ...(S.payKnown ? [["Pick how much gets sawn", () => queueTalk(q)]] : []),
         ["Leave", null],
       ],
       {
         ...(logs ? { slider: { max: logs, start: mine || logs } } : {}),
         ...(S.woodQ > 0 && S.woodQ < 7 ? {} : { crew: `bench|${flat(q)}`, redo: () => useBench(q) }),
       },
+    );
+  }
+  // What the crafters at one workbench should do. Haulers bring it logs until that's done.
+  const queueNote = (q) => {
+    const n = wantOf(q),
+      crew = crewOf(benchId(q)).length;
+    return n < 0
+      ? crew
+        ? "Whoever works here keeps making boards for as long as there are logs."
+        : "Nobody works here yet."
+      : n
+        ? `${list({ log: n })} left to saw here.${crew ? "" : " Nobody works here yet, so that's you."}`
+        : "Nobody makes boards here, because you said so.";
+  };
+  function queueTalk(q) {
+    const back = () => useBench(q);
+    talk(
+      "The workbench",
+      `${queueNote(q)}\n\nHaulers bring it logs from the ground and from storage.`,
+      [
+        ["Saw {n} logs", (n) => ((q.want = n), save(), back())],
+        ...(wantOf(q) < 0 ? [] : [["Don't stop", () => ((q.want = -1), save(), back())]]),
+        ...(wantOf(q) ? [["Don't make boards here", () => ((q.want = 0), save(), back())]] : []),
+        ["Go back", back],
+      ],
+      { slider: { max: 50, start: Math.max(1, wantOf(q) > 0 ? wantOf(q) : 10) } },
     );
   }
   function startSawing(q) {
@@ -8655,8 +9244,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (q.left > 0) return;
     q.left = 0;
     q.n--;
+    if (q.want > 0) q.want--;
     const n = boards(boy());
-    q.ready += n - pocketIn("board", n);
+    q.ready += n;
+    if (wasTeaching()) q.ready -= pocketIn("board", n);
     spend(CFG.cost.pick);
     pop(q.x, q.y - 24, `+${n} boards`, "#e0b98a");
     woodwork(CFG.woodGain);
@@ -8664,7 +9255,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
       sawing = null;
       scene = hutTalk;
     }
-    if (!q.n) sawing = null;
+    if (!q.n && sawing) endSaw();
+  }
+  // The old man is still showing him, so he keeps everything on him
+  const wasTeaching = () => S.woodQ > 0 && S.woodQ < 7;
+  function endSaw() {
+    const q = sawing;
+    sawing = null;
+    if (q?.ready && fits("board")) takeBoards(q);
   }
   function takeBoards(q) {
     const n = pocketIn("board", q.ready);
@@ -8713,27 +9311,35 @@ export function createGame(canvas, onUi, saveNo = 1) {
       main = f === S.fire,
       mine = pocket("meat"),
       more = held(here(), "meat"),
-      raw = mine + more,
+      help = fireHelp(f),
+      st = main ? S.stove.forest : own ? null : S.stove.village,
+      raw = help ? mine + more : Math.min(mine + more, Math.max(mine, CFG.stack)),
       cookHere = own ? main && wolves().some((w) => w.cook >= 1) : S.taught;
     talk(
       own ? "Your fire" : "The town fire",
       [
         f.n ? `${f.n} meat on the fire.` : "",
         mine ? `You're carrying ${mine} raw meat.` : more ? "" : "You're not carrying any raw meat.",
-        more ? `There's ${more}${mine ? " more" : " raw meat"} in storage.` : "",
+        more
+          ? `There's ${more}${mine ? " more" : " raw meat"} in storage.${help || more <= CFG.stack ? "" : ` Without a hauler, you can only get ${CFG.stack} at a time.`}`
+          : "",
       ]
         .filter(Boolean)
         .join(" "),
       [
+        ...(st?.ready ? [[`Take ${list({ cooked: st.ready })} from the cook`, () => takeCooked(st)]] : []),
         ...(f.n ? [[`Keep cooking (${f.n} left)`, () => startCooking(f)]] : []),
         ...(raw
           ? [
               [
                 "Cook {n}",
                 (n) => {
+                  // What he's carrying goes on, and up to a stack out of storage. Haulers bring the rest.
                   n = Math.min(n, have("meat"));
-                  use("meat", n);
-                  f.n += n;
+                  const now = Math.min(n, Math.max(pocket("meat"), CFG.stack));
+                  use("meat", now);
+                  f.n += now;
+                  f.want = help ? n - now : 0;
                   startCooking(f);
                 },
               ],
@@ -8842,7 +9448,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function cookedOne(f) {
     const me = boy(),
       at = spotOf(f);
-    if (!pocketIn("cooked", 1)) f.ready++;
+    f.ready++;
     pop(at.x, at.y - 28, "+1 cooked", "#ffcf8a");
     if (me.cook) improve("cook", 0.08);
     teach("cook");
@@ -8855,8 +9461,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
         () => {
           S.tasted = true;
           me.cook = 1;
-          if (pocket("cooked")) unpocket("cooked", 1);
-          else f.ready--;
+          if (f.ready) f.ready--;
+          else unpocket("cooked", 1);
           S.energy = Math.min(CFG.energy, S.energy + CFG.eat.cooked);
           S.missed = 0;
           S.eaten.cooked = (S.eaten.cooked || 0) + 1;
@@ -8868,6 +9474,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
         },
       ],
     ]);
+  }
+  // Haulers only look after the main fire on each side
+  const fireHelp = (f) => {
+    const side = f === S.hearth ? "village" : "forest";
+    return (f === S.hearth || f === S.fire) && logHaulers(side).some((o) => o.human || likesFire(o));
+  };
+  function endCook() {
+    const f = cooking;
+    cooking = null;
+    f.want = 0;
+    if (f.ready && fits("cooked")) takeCooked(f);
   }
   function takeCooked(f) {
     const n = Math.min(f.ready, fits("cooked"));
@@ -8893,8 +9510,162 @@ export function createGame(canvas, onUi, saveNo = 1) {
     hasCook = (side) =>
       (side === "village" || !!S.fire) &&
       onSide(side).some((b) => b.job === "cook" && !b.with && !novice(b) && (b.human || b.cook >= 1));
+  // Logs go to a workbench that needs them, and then to storage. Everybody can drag at least one.
+  const logLoad = (b) => Math.max(1, loadOf(b, "log")),
+    benchOf = (l) => S.benches.find((q) => flat(q) === l.bench);
+  function logErrand(b, urgent) {
+    const side = mySide(b),
+      others = haulers(side).filter((o) => o !== b && o.load?.k === "log"),
+      coming = (ok) => others.reduce((a, o) => a + (ok(o.load) ? o.load.n : 0), 0),
+      gap = (q) =>
+        Math.min(CFG.benchHold, q.want > 0 ? q.want : CFG.benchHold) -
+        q.n -
+        coming((l) => l.to === "bench" && l.bench === flat(q)),
+      bench = S.benches
+        .filter((q) => sideOf(q) === side && (q.want > 0 || (wantOf(q) && crewOf(benchId(q)).length)))
+        .filter((q) => gap(q) > 0)
+        .sort((p, q) => p.n - q.n)[0],
+      to = bench ? { to: "bench", bench: flat(bench) } : { to: "store" },
+      one = looseLogs(b).find((q) => !others.some((o) => o.load.id === q.id));
+    if (urgent && !bench) return null;
+    if (one && (bench || logRoom(side) - coming((l) => l.to === "store") > 0))
+      return { k: "log", n: logLoad(b), from: "log", id: one.id, kinds: [], ...to };
+    const n = bench ? Math.min(gap(bench), logLoad(b), held(side, "log")) : 0;
+    return n > 0 ? { k: "log", n, from: "store", ...to } : null;
+  }
+  // Storage doesn't fill up with logs, so there's always room for food
+  const logRoom = (side) => {
+    const free = layout(side).reduce((a, q) => a + Math.max(0, q.size - q.used), 0);
+    return Math.min(room(side, "log"), Math.floor((free - CFG.logSpare) / CFG.huge.log));
+  };
+  // Pick up what's here, and then whatever else is close by
+  function logStep(b, l) {
+    const q = l.id && S.logs.find((o) => o.id === l.id);
+    if (!q) {
+      l.id = null;
+      if (!b.carry) b.load = null;
+      return null;
+    }
+    return {
+      at: q,
+      then: () => {
+        const has = b.carry?.log || 0,
+          n = Math.min(q.n, logLoad(b) - has);
+        takeLogs(q, n);
+        b.carry = { log: has + n };
+        const next = has + n < logLoad(b) && looseLogs(b)[0];
+        l.id = next && dist(next, b) < 160 ? next.id : null;
+      },
+    };
+  }
+  // ---------- Keeping the stations going ----------
+  // Whoever cooks or crafts makes one stack of something, and then it's up to the haulers: they take it to storage, and
+  // bring what the next stack takes. That comes before everything else they do.
+  const helpers = (side, b) => logHaulers(side).some((o) => o !== b),
+    stationsOn = (side) => [...S.spots, ...S.looms].filter((q) => sideOf(q) === side),
+    stationId = (q) => `${stationKind(q)}|${flat(q)}`,
+    stationOf = (l) => [...S.spots, ...S.looms].find((q) => stationId(q) === l.st),
+    // What a station should have ready: [recipe, how many of it]
+    wantsAt = (q) => {
+      const side = sideOf(q),
+        units = (k) =>
+          Math.floor(stackOf(Object.keys(RECIPES[k].gives)[0]) / Object.values(RECIPES[k].gives)[0]);
+      if (sewing?.at === q) {
+        // He got what the first stack takes by himself
+        const { k, n, made } = sewing,
+          later = n - Math.max(made, units(k));
+        if (later > 0) return [[k, Math.min(units(k), later)]];
+      }
+      const crew = crewOf(stationId(q), "craft").filter((b) => !b.with && !novice(b)).length;
+      return !crew
+        ? []
+        : ordersOn(side)
+            .filter(
+              (k) =>
+                MADE_AT[k] === stationKind(q) &&
+                Object.entries(RECIPES[k].needs).every(([m, n]) => (q.has?.[m] || 0) + held(side, m) >= n),
+            )
+            .slice(0, Math.max(2, crew))
+            .map((k) => [k, toMake(side, k) < 0 ? units(k) : Math.min(units(k), toMake(side, k))]);
+    };
+  // Take away what's done. full: only whole stacks, because the next one can't start until they're gone.
+  function madeErrand(b, full) {
+    const side = mySide(b),
+      f = (b.human || likesFire(b)) && (side === "forest" ? S.fire : S.hearth),
+      others = haulers(side).filter((o) => o !== b && o.load && !o.carry),
+      all = [
+        ...(f
+          ? [
+              { from: "stove", k: "cooked", n: S.stove[side].ready },
+              { from: "fire", k: "cooked", n: f.ready, his: cooking === f },
+            ]
+          : []),
+        ...S.benches
+          .filter((q) => sideOf(q) === side)
+          .map((q) => ({ from: "bench", bench: flat(q), k: "board", n: q.ready, his: sawing === q })),
+        ...stationsOn(side).flatMap((q) =>
+          Object.entries(q.out || {}).map(([k, n]) => ({
+            from: "station",
+            st: stationId(q),
+            k,
+            n,
+            his: sewing?.at === q,
+          })),
+        ),
+      ]
+        .map((o) => ({
+          ...o,
+          left:
+            o.n -
+            others.reduce(
+              (a, { load: l }) =>
+                a + (l.from === o.from && l.k === o.k && l.st === o.st && l.bench === o.bench ? l.n : 0),
+              0,
+            ),
+        }))
+        .filter((o) => o.left > 0 && (full ? o.n >= stackOf(o.k) : !o.his) && room(side, o.k) > 0)
+        .sort((p, q) => q.left - p.left),
+      [o] = all;
+    if (!o) return null;
+    const { from, k, st, bench } = o;
+    return { k, n: Math.min(o.left, loadOf(b, k), room(side, k)), from, to: "store", st, bench };
+  }
+  // Bring what the next stack takes. Whoever has nothing left to work with comes first.
+  function feedErrand(b) {
+    const side = mySide(b),
+      others = haulers(side).filter((o) => o !== b && o.load?.to === "station");
+    for (const q of stationsOn(side).sort((p, o) => sum(p.has || {}) - sum(o.has || {}))) {
+      const st = stationId(q);
+      for (const [k, units] of wantsAt(q))
+        for (const [m, need] of Object.entries(RECIPES[k].needs)) {
+          const coming = others.reduce((a, { load: l }) => a + (l.st === st && l.k === m ? l.n : 0), 0),
+            n = Math.min(need * units - (q.has?.[m] || 0) - coming, held(side, m), loadOf(b, m));
+          if (n > 0) return { k: m, n, from: "store", to: "station", st };
+        }
+    }
+    return null;
+  }
+  // Nobody is going to use this anymore, so it goes back
+  function backErrand(b) {
+    const side = mySide(b);
+    for (const q of stationsOn(side)) {
+      if (sewing?.at === q) continue;
+      const uses = wantsAt(q).flatMap(([k]) => Object.keys(RECIPES[k].needs));
+      for (const [k, n] of Object.entries(q.has || {}))
+        if (!uses.includes(k) && room(side, k) > 0 && !haulers(side).some((o) => o !== b && o.load?.back))
+          return {
+            k,
+            n: Math.min(n, loadOf(b, k), room(side, k)),
+            from: "station",
+            to: "store",
+            st: stationId(q),
+            back: true,
+          };
+    }
+    return null;
+  }
   // The next thing to carry: { k, n, from, to }. The places are "store", "site", "fire" (what the boy is
-  // cooking), "stove" (what the cook is cooking) and "body" (something lying in the forest).
+  // cooking), "stove" (what the cook is cooking), "station", "bench", "log" and "body" (something lying in the forest).
   function errand(b) {
     const side = mySide(b),
       most = loadOf(b),
@@ -8909,7 +9680,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
         const n = Math.min(CFG.stove - waiting, ordered(side) - waiting, held(side, "meat"), most);
         return n > 0 ? { k: "meat", n, from: "store", to: "stove" } : null;
       };
-    for (const site of day ? S.sites.filter((q) => sideOf(q) === side) : [])
+    const q = nextBody(b),
+      body = q && { k: "meat", n: 0, from: "body", to: "store", id: q.id, kinds: [] };
+    if (!day) return body || null;
+    // The stations come first: whole stacks out, and then whatever they'll need next
+    const done = madeErrand(b, true);
+    if (done) return done;
+    if (f) {
+      const raw = Math.min(f.want - coming("fire", "meat"), held(side, "meat"), most);
+      if (raw > 0) return { k: "meat", n: raw, from: "store", to: "fire" };
+      if (cook && waiting < CFG.stack && feed()) return feed();
+    }
+    // Without any meat, the fire's next
+    if (body && held(side, "meat") < CFG.stack) return body;
+    const next = feedErrand(b) || logErrand(b, true);
+    if (next) return next;
+    for (const site of S.sites.filter((o) => sideOf(o) === side))
       for (const [k, need] of Object.entries(lacking(site))) {
         const taken = others.reduce(
             (a, o) => a + (o.load.site === site.id && o.load.k === k ? o.load.n : 0),
@@ -8918,38 +9704,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
           n = KINDS.includes(k) ? Math.min(need - taken, held(side, k), loadOf(b, k)) : 0;
         if (n > 0) return { k, n, from: "store", to: "site", site: site.id };
       }
-    if (f && day) {
-      const raw = Math.min(f.want - coming("fire", "meat"), held(side, "meat"), most);
-      if (raw > 0) return { k: "meat", n: raw, from: "store", to: "fire" };
-      if (cook && waiting < 1 && feed()) return feed();
-      if (st.ready >= CFG.stack && room(side, "cooked") && !coming("store", "cooked"))
-        return { k: "cooked", n: Math.min(st.ready, most), from: "stove", to: "store" };
-    }
-    const q = nextBody(b);
-    if (q) return { k: "meat", n: 0, from: "body", to: "store", id: q.id, kinds: [] };
-    const order = day && orderFor(b);
+    const rest = body || logErrand(b) || orderFor(b) || madeErrand(b) || backErrand(b);
+    if (rest) return rest;
     // With nothing better to do, take things to the stockpile they belong in, one load at a time
-    const sort = () => {
-      for (const o of day ? strays(side) : []) {
-        const taken = haulers(side).reduce(
-            (a, h) => a + (h !== b && h.load?.sort && h.load.k === o.k ? h.load.n : 0),
-            0,
-          ),
-          n = Math.min(o.n - taken, o.fits - taken, loadOf(b, o.k));
-        if (n > 0) return { k: o.k, n, from: "store", to: "store", sort: true };
-      }
-      return null;
-    };
-    if (!f || !day) return order || sort();
-    if (cook && waiting < CFG.stack && feed()) return feed();
-    for (const [from, n] of [
-      ["stove", st.ready],
-      ["fire", f.ready],
-    ]) {
-      const done = Math.min(n, most, room(side, "cooked"));
-      if (done > 0 && !coming("store", "cooked")) return { k: "cooked", n: done, from, to: "store" };
+    for (const o of strays(side)) {
+      const taken = haulers(side).reduce(
+          (a, h) => a + (h !== b && h.load?.sort && h.load.k === o.k ? h.load.n : 0),
+          0,
+        ),
+        n = Math.min(o.n - taken, o.fits - taken, loadOf(b, o.k));
+      if (n > 0) return { k: o.k, n, from: "store", to: "store", sort: true };
     }
-    return order || sort();
+    return null;
   }
   // Where to walk for this. Stand in front of it, not on it.
   const siteFor = (l) => S.sites.find((q) => q.id === l.site);
@@ -8957,6 +9723,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (where === "site") {
       const q = siteFor(b.load);
       return q && { x: q.x, y: q.y + 14 };
+    }
+    if (where === "bench") {
+      const q = benchOf(b.load);
+      return { x: q.x, y: q.y + 14 };
+    }
+    if (where === "station") {
+      const q = stationOf(b.load);
+      return { x: q.x - 14, y: q.y + 9 };
     }
     if (where === "fire" || where === "stove") {
       const f = side === "forest" ? S.fire : FIRE;
@@ -9017,6 +9791,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const e = bodyStep(b, l);
       if (e || !b.load) return e;
     }
+    if (l.from === "log" && l.id) {
+      const e = logStep(b, l);
+      if (e || !b.load) return e;
+    }
     if (!b.carry) {
       // Is it still there?
       const there =
@@ -9024,11 +9802,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? f?.ready || 0
           : l.from === "stove"
             ? st.ready
-            : l.sort
-              ? strays(side).find((o) => o.k === l.k)?.n || 0
-              : held(side, l.k);
+            : l.from === "station"
+              ? stationOf(l)?.[l.back ? "has" : "out"]?.[l.k] || 0
+              : l.from === "bench"
+                ? benchOf(l)?.ready || 0
+                : l.sort
+                  ? strays(side).find((o) => o.k === l.k)?.n || 0
+                  : held(side, l.k);
       if (
         there < 1 ||
+        (l.to === "bench" && !benchOf(l)) ||
         (l.to === "site" && !(siteFor(l) && lacking(siteFor(l))[l.k])) ||
         (l.to === "mail" && !(S.standing[l.k].on && S.mails.length && mayPost(b))) ||
         (["fire", "stove"].includes(l.to) && !f)
@@ -9042,6 +9825,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
           const n = Math.min(l.n, there);
           if (l.from === "fire") f.ready -= n;
           else if (l.from === "stove") st.ready -= n;
+          else if (l.from === "station") lessOf(stationOf(l)[l.back ? "has" : "out"], l.k, n);
+          else if (l.from === "bench") benchOf(l).ready -= n;
           else S[key(side, l.k)] -= n;
           l.n = n;
           b.carry = { [l.k]: n };
@@ -9051,6 +9836,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (l.to === "site" && !(siteFor(l) && sideOf(siteFor(l)) === side && lacking(siteFor(l))[l.k]))
       l.to = "store";
     if ((l.to === "fire" || l.to === "stove") && !f) l.to = "store";
+    if (l.to === "bench" && !benchOf(l)) l.to = "store";
     if (l.to === "mail" && !(S.mails.length && mayPost(b))) l.to = "store";
     if (l.to === "mail") {
       const box = [...S.mails].sort((p, q) => dist(p, b) - dist(q, b))[0];
@@ -9067,7 +9853,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
         },
       };
     }
-    if (l.to === "store" && !canDrop(b)) return null;
+    if (l.to === "store" && !canDrop(b)) {
+      if (!b.carry.log) return null;
+      // It filled up on the way
+      dropLogs({ x: b.x, y: b.y }, b.carry.log);
+      delete b.carry.log;
+      if (!Object.keys(b.carry).length) b.carry = b.load = null;
+      return null;
+    }
     return {
       at: errandSpot(b, l.to, b.carry[l.k] ? l.k : Object.keys(b.carry)[0]),
       then: () => {
@@ -9083,11 +9876,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
           delete b.carry[k];
           const name = key(side, k);
           // Things that weren't in storage before count as new, wherever they end up
-          if (l.from !== "store") {
+          if (l.from !== "store" && l.to !== "bench" && !l.back) {
             // What the cook cooked was counted when it was raw
             if (b.human && l.from !== "stove") putIn(k, n);
             S.got[name] = (S.got[name] || 0) + n;
-            if (l.from === "body") {
+            if (l.from === "body" || l.from === "log") {
               const mine = (S.brought[b.id] ||= {});
               mine[k] = (mine[k] || 0) + n;
             }
@@ -9103,6 +9896,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
             n = 0;
           } else if (l.to === "stove") {
             st.n += n;
+            n = 0;
+          } else if (l.to === "bench") {
+            benchOf(l).n += n;
+            n = 0;
+          } else if (l.to === "station") {
+            const has = (stationOf(l).has ||= {});
+            has[k] = (has[k] || 0) + n;
             n = 0;
           }
           if (n) {
@@ -9687,7 +10487,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       b.carry = { branch: 1 };
     } else if (kind === "r") {
       const found = leftIn(i, b);
-      b.carry = Object.fromEntries(found.map((k) => [k, CFG.perRock[k]]));
+      b.carry = Object.fromEntries(found.map((k) => [k, digs(b, k)]));
       for (const k of found) (k === "flint" ? S.flinted : S.mined)[i] = S.day;
     } else {
       S.picked[i] = S.day;
@@ -9763,6 +10563,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
     log: "logs",
     board: "boards",
   };
+  for (const [k, one] of [
+    ...Object.entries(TOOLS).map(([k, q]) => [k, low(q.name)]),
+    ["clothbag", "cloth bag"],
+    ["toolbag", "tool backpack"],
+  ]) {
+    ONE[k] = one;
+    MANY[k] = one + "s";
+  }
   const list = (o, sign = "") =>
     Object.entries(o)
       .map(([k, n]) => `${sign}${n} ${(n === 1 ? ONE : MANY)[k]}`)
@@ -10027,12 +10835,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
     return true;
   }
+  // Guarding all night counts, and so does one good walk through it with him. Running to the mailbox doesn't.
+  // If he sleeps through the night, whoever guards over there was still out there for all of it.
+  const townDay = (w) =>
+    w.town >= CFG.townTime ||
+    (task(w) === "guard" && inVillage(postOf(w)) && (isPaid(w, "guard") || !extra(w, "guard")));
   function brain(b, i, dt) {
     const me = boy(),
       sp = CFG.speed.wolf * (b.hungry ? 0.7 : 1),
       ok = (o) => safe(b, o) === o,
       roam = (o) => dist(o, DEN) < CFG.roam + owned("w") * STRIP && ok(o);
     b.lie = b.full = false;
+    if (inVillage(b) && !b.flee && (b.job === "follow" || task(b))) b.town = (b.town || 0) + dt;
     if (napping(b)) {
       b.x = S.nap.x;
       b.y = S.nap.y;
@@ -10222,7 +11036,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       b.f = pot.x < b.x ? -1 : 1;
       // Whatever he left on the fire comes first, then what a hauler brought
       const f = own.n && cooking !== own ? own : S.stove[side];
-      if (f !== own && !S.order[side]) return;
+      if ((f !== own && !S.order[side]) || f.ready >= CFG.stack) return;
       if (cookOn(f, 0.46 * cookSpeed(b), dt)) {
         f.ready++;
         if (f === S.hearth) S.given++;
@@ -10465,7 +11279,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     teach("farm", n / CFG.patch);
   }
   // How many carrots somebody can pick in a day, and how many they have so far
-  const canPick = (b) => Math.floor(CFG.farmEach * lv(b, "farm")),
+  const canPick = (b) => Math.floor(CFG.farmEach * lv(b, "farm") * withTool(b, "hoe") + 1e-6),
     hasPicked = (b) => (b.reaped?.[0] === S.day ? b.reaped[1] : 0),
     farmSide = mySide,
     cropSide = (c) => (c.at === S.farm ? "village" : sideOf(c.at)),
@@ -10490,7 +11304,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // Standing over it. The better they are, the faster it goes.
   function farmOne(b, c, dt) {
-    b.sn = (b.sn || 0) + dt * (0.5 + 0.25 * lv(b, "farm")) * (b.hungry ? 0.5 : 1);
+    b.sn = (b.sn || 0) + dt * withTool(b, "hoe") * (0.5 + 0.25 * lv(b, "farm")) * (b.hungry ? 0.5 : 1);
     if (b.sn < CFG.tend) return;
     b.sn = 0;
     b.crop = null;
@@ -11010,7 +11824,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
         day &&
         !p.with &&
         fire &&
-        (fire.n > 0 && cooking !== fire ? fire : S.stove[side1].n > 0 && S.order[side1] && S.stove[side1]);
+        [
+          ...(cooking !== fire ? [fire] : []),
+          ...(S.order[side1] ? [S.stove[side1]] : []),
+          // Once there's a whole stack on it, somebody has to take that first
+        ].find((o) => o.n > 0 && o.ready < CFG.stack);
     const busy = queue && (S.townFire || side1 === "forest") && payFor(p, job);
     if (p.out && job !== "haul") payFor(p, job);
     if ((p.out || p.with) && inForest(p)) p.worked = true;
@@ -11308,6 +12126,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       p.got +=
         (b.hungry && !b.human && p.k === "rabbit" ? b.kill * 0.8 : eff(b, "kill")) *
         dt *
+        withTool(b, "spear") *
         (b.out ? CFG.alone : 1) *
         (b.pair && helpFrom(b) ? mixed(b, helpFrom(b)) : 1);
     });
@@ -11362,7 +12181,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           p.by.add(me);
           me.worked = true; // just being close while the wolves do it doesn't count
           if (p.left === null) p.left = p.script ? 999 : CFG.animals[p.k].time;
-          p.got += (1.4 + me.kill * 1.6) * strength();
+          p.got += (1.4 + me.kill * 1.6) * strength() * withTool(me, "spear");
           me.x += (p.x - me.x) * 0.5;
           me.y += (p.y - me.y) * 0.5;
           pop(p.x, p.y - 14, "!", "#ffd97a");
@@ -11376,13 +12195,23 @@ export function createGame(canvas, onUi, saveNo = 1) {
           rocking = null;
         },
       };
-    if (sawing) return { l: `Stop sawing (${sawing.n} left)`, f: () => (sawing = null) };
+    if (sawing)
+      return {
+        l: `${sawing.ready >= CFG.stack && helpers(here()) ? "Waiting for a hauler" : "Stop sawing"} (${sawing.n} left)`,
+        f: endSaw,
+      };
     if (sewing)
       return {
-        l: `Stop making ${low(RECIPES[sewing.k].name)} (${sewing.n - sewing.made} left)`,
+        l: sewing.wait
+          ? `Waiting for a hauler (${sewing.n - sewing.made} left)`
+          : `Stop making ${low(RECIPES[sewing.k].name)} (${sewing.n - sewing.made} left)`,
         f: stopSewing,
       };
-    if (cooking) return { l: `Stop cooking (${cooking.n} left)`, f: () => (cooking = null) };
+    if (cooking)
+      return {
+        l: `${fireHelp(cooking) && (cooking.ready >= CFG.stack || !cooking.n) ? "Waiting for a hauler" : "Stop cooking"} (${cooking.n + (cooking.want || 0)} left)`,
+        f: endCook,
+      };
     if (down) return denOption();
     if (hutIn) return hutOption();
     if (shop) return shopOption();
@@ -11405,7 +12234,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         {
           d: gift(hunter()) ? dist(me, hunter()) : free(hunter()),
           l: gift(hunter()) ? "Give the hunter a bag" : "Talk to " + low(nameOf(hunter())),
-          f: () => (gift(hunter()) ? packUp(hunter(), true) : hear(hunter(), hunterTalk)()),
+          f: () => (gift(hunter()) ? packUp(hunter(), "bags") : hear(hunter(), hunterTalk)()),
         },
         {
           d:
@@ -11414,7 +12243,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
               : free(person("hauler")),
           l: gift(person("hauler")) ? "Give the hauler a bag" : "Talk to " + low(nameOf(person("hauler"))),
           f: () =>
-            gift(person("hauler")) ? packUp(person("hauler"), true) : hear(person("hauler"), haulerTalk)(),
+            gift(person("hauler")) ? packUp(person("hauler"), "bags") : hear(person("hauler"), haulerTalk)(),
         },
         ...S.people
           .filter((p) => p.look)
@@ -11508,7 +12337,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const bench = S.benches.find((q) => dist(q, me) < 27);
     if (bench)
       return {
-        l: bench.ready ? `Take ${list({ board: bench.ready })}` : "Use the workbench",
+        l:
+          bench.ready && (wasTeaching() || !crewOf(benchId(bench)).length)
+            ? `Take ${list({ board: bench.ready })}`
+            : "Use the workbench",
         f: () => useBench(bench),
       };
     const place = [...S.looms, ...S.spots].find((q) => dist(q, me) < 27);
@@ -11560,7 +12392,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // The better he is at it, the faster it goes: twice as fast at 1, three times at 2
   const hold = (l, at, done, skill = "scav") => ({
     l,
-    f: () => grab || start({ grab: { l, x: at.x, y: at.y, t: 0, of: CFG.grab / (1 + boy()[skill]), done } }),
+    f: () =>
+      grab ||
+      start({
+        grab: {
+          l,
+          x: at.x,
+          y: at.y,
+          t: 0,
+          of: CFG.grab / (1 + boy()[skill]) / (skill === "farm" ? withTool(boy(), "hoe") : 1),
+          done,
+        },
+      }),
   });
   function start(what) {
     grab = what.grab || null;
@@ -11569,24 +12412,63 @@ export function createGame(canvas, onUi, saveNo = 1) {
     rooted = boy().mv;
     working = false;
   }
-  // Bags get made one at a time, standing still. The furs are only gone once a bag is done.
+  // What he's making comes out of the station first, then his pockets. Storage only counts for the first stack.
+  const inReach = (k, store) =>
+    Object.entries(RECIPES[k].needs).every(
+      ([m, n]) => atIt(m) + pocket(m) + (store ? held(here(), m) : 0) >= n,
+    );
+  function spendMats(k) {
+    for (const [m, n] of Object.entries(RECIPES[k].needs)) {
+      const there = Math.min(n, sewing.at.has?.[m] || 0);
+      if (there) lessOf(sewing.at.has, m, there);
+      if (n > there) use(m, n - there);
+    }
+  }
+  // Pick up the ones he made himself
+  function grabMade() {
+    const [m] = Object.keys(RECIPES[sewing.k].gives),
+      out = (sewing.at.out ||= {}),
+      n = pocketIn(m, Math.min(out[m] || 0, sewing.mine));
+    if (n) lessOf(out, m, n);
+    sewing.mine = Math.max(0, Math.min(out[m] || 0, sewing.mine - n));
+    return n;
+  }
+  // The first one of some things goes straight to him
+  const firstOne = (k) =>
+    ["whistle", "pole"].includes(k) || (k === "bag" && !S.bag) || (k === "necklace" && !S.tooth);
+  // One at a time, standing still. What it takes is only gone once it's done. After a whole stack, a hauler has to take it
+  // away and bring what the next one takes. If nobody hauls, he puts the stack in his pocket.
   function sew(dt) {
-    const { k } = sewing,
-      { needs, gives } = RECIPES[k];
-    if (boy().mv || dist(sewing.at, boy()) > 30 || !enough(k)) return stopSewing();
+    const { k, at: q } = sewing,
+      { gives } = RECIPES[k];
+    if (boy().mv || dist(q, boy()) > 30) return stopSewing();
+    const [[what, each]] = Object.entries(gives),
+      first = firstOne(k),
+      help = helpers(here());
+    if (!first && (q.out?.[what] || 0) + each > stackOf(what)) {
+      if (help && room(here(), what) > 0) return void (sewing.wait = true);
+      grabMade();
+      if ((q.out?.[what] || 0) + each > stackOf(what)) return stopSewing();
+    }
+    if (!inReach(k, first || sewing.made * each < stackOf(what))) {
+      if (help && inReach(k, true)) return void (sewing.wait = true);
+      return stopSewing();
+    }
+    sewing.wait = false;
     if ((sewing.t += dt * strength()) < sewing.of) return;
     const me = boy(),
       [[m, n]] = Object.entries(gives);
     if (k === "bag" && !S.bag) {
-      use("fur", CFG.furs);
+      spendMats(k);
       S.bag = true;
       sewing = null;
       woodwork(CFG.makeGain.bag);
       return bagTalk();
     }
     if (k === "pole") {
-      for (const [q, i] of Object.entries(needs)) use(q, i);
+      spendMats(k);
       S.pole = true;
+      S.tools.pole = "bonepole";
       sewing = null;
       woodwork(CFG.makeGain.pole);
       return talk(
@@ -11601,7 +12483,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         fullHands();
         return stopSewing();
       }
-      use("bones", needs.bones);
+      spendMats(k);
       S.tooth = S.worn = true;
       if (free) me.neck = k;
       else stash(here(), m, n - pocketIn(m, n));
@@ -11614,31 +12496,29 @@ export function createGame(canvas, onUi, saveNo = 1) {
       );
     }
     if (k === "whistle") {
-      use("bones", needs.bones);
+      spendMats(k);
       S.whistle = true;
       sewing = null;
       woodwork(CFG.makeGain.whistle);
       return whistleTalk();
     }
-    if (fits(m) + room(here(), m) < n) {
-      fullHands();
-      return stopSewing();
-    }
-    for (const [q, i] of Object.entries(needs)) use(q, i);
-    stash(here(), m, n - pocketIn(m, n));
+    spendMats(k);
+    (q.out ||= {})[m] = (q.out[m] || 0) + n;
+    sewing.mine += n;
     spend(CFG.cost.pick);
     pop(me.x, me.y - 28, `+${list({ [m]: n })}`, "#e0b98a");
     sewing.made++;
     sewing.t = 0;
     const done = sewing.made >= sewing.n;
-    woodwork(CFG.makeGain[k]);
-    if (sewing && (done || !enough(k))) stopSewing();
+    woodwork(CFG.makeGain[k] ?? CFG.makeGain.tool);
+    if (sewing && done) stopSewing();
   }
   function stopSewing() {
     if (sewing?.made) {
       const [m] = Object.keys(RECIPES[sewing.k].gives);
+      grabMade();
       toast(
-        `You made ${list({ [m]: sewing.made })}.${m === "bags" ? " Give one to somebody next to you, or sell it." : ""}`,
+        `You made ${list({ [m]: sewing.made })}.${sewing.mine ? " What you can't carry is still there." : m === "bags" ? " Give one to somebody next to you, or sell it." : ""}`,
       );
     }
     sewing = null;
@@ -11684,6 +12564,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
             pickBody(body);
           });
     if (S.stage === "ask") return null;
+    const logs = S.logs.find((q) => dist(q, me) < 20);
+    if (logs && fits("log"))
+      return hold(`Pick up ${list({ log: Math.min(logs.n, fits("log")) })}`, logs, () => {
+        if (!S.logs.includes(logs)) return;
+        const n = pocketIn("log", logs.n);
+        takeLogs(logs, n);
+        spend(CFG.cost.pick);
+        pop(me.x, me.y - 24, `+${list({ log: n })}`, "#e0b98a");
+      });
     const mine = S.piles.find((q) => dist(q, me) < 22);
     if (mine)
       return hold(`Pick up ${list(mine.has)}`, mine, () => {
@@ -11727,7 +12616,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (i >= 0)
       return {
         l: "Chop down the tree",
-        f: () => (fits("log") ? start({ chop: { i, t: 0 } }) : fullHands()),
+        f: () => start({ chop: { i, t: 0 } }),
       };
     return null;
   }
@@ -11744,6 +12633,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     Object.keys(CFG.perRock).filter((k) =>
       k === "flint" ? !b.human && b.scav >= CFG.flintLevel && S.flinted[i] !== S.day : S.mined[i] !== S.day,
     );
+  // A pickaxe gets more out of each deposit. Half of something is a coin toss.
+  const digs = (b, k) => {
+    const n = CFG.perRock[k] * withTool(b, "pick");
+    return Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+  };
   function scavenge(cost) {
     const me = boy(),
       was = me.scav;
@@ -11762,15 +12656,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
     scavenge(CFG.cost.pick);
   }
   function searchStones(i) {
-    const found = leftIn(i).filter((k) => pocketIn(k, CFG.perRock[k]));
-    if (!found.length) return fullHands();
-    for (const k of found) (k === "flint" ? S.flinted : S.mined)[i] = S.day;
-    pop(
-      rocks[i].x,
-      rocks[i].y - 14,
-      list(Object.fromEntries(found.map((k) => [k, CFG.perRock[k]])), "+"),
-      "#d5dee2",
-    );
+    const got = {};
+    for (const k of leftIn(i)) {
+      const n = pocketIn(k, digs(boy(), k));
+      if (!n) continue;
+      got[k] = n;
+      (k === "flint" ? S.flinted : S.mined)[i] = S.day;
+    }
+    if (!Object.keys(got).length) return fullHands();
+    pop(rocks[i].x, rocks[i].y - 14, list(got, "+"), "#d5dee2");
     scavenge(CFG.cost.stones);
   }
   const atPile = () => Math.hypot(boy().x - DEN.x, (boy().y - DEN.y) * 1.4) < 52;
@@ -12054,14 +12948,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   },
                 ]
               : []),
-            ...(S.shift?.day === S.day || S.cityDay === S.day
+            ...(S.lean
               ? [
                   {
-                    label: "Work in the city",
+                    label:
+                      S.lean > 0
+                        ? "Time in the forest"
+                        : S.cityDay === S.day
+                          ? "Time in the city and the village"
+                          : "Time in the village",
+                    human: S.lean < 0,
+                    done: true,
                     extra: true,
-                    human: true,
-                    done: S.cityDay === S.day,
-                    worth: CFG.city.work,
+                    worth: Math.abs(S.lean),
                   },
                 ]
               : []),
@@ -12475,6 +13374,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ["pelt", b.pelt],
       ["shirt", b.shirt],
       [b.neck, b.neck],
+      [bagKind(b), b.bag],
+      [b.tool, b.tool],
     ])
       if (on) S[k]++;
   }
@@ -12524,7 +13425,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Two can sit at a fishing spot. People use a pole and wolves use their mouths, and the meat goes straight to storage.
   const dockOf = (b) => (b.job === "fish" && workOf(b)?.kind === "dock" ? workOf(b).q : null),
     angling = new WeakMap(), // when each of them last had something in the water
-    handyFish = (b) => 1 + 0.25 * Math.max(0, lv(b, "fish") - 1);
+    handyFish = (b) => (1 + 0.25 * Math.max(0, lv(b, "fish") - 1)) * withTool(b, "pole");
   function dockSeat(q, n) {
     const y = q.y + (n % 2 ? 15 : -7),
       way = inForest(q) ? 1 : -1;
@@ -13225,7 +14126,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         vest: yes(w.vest, c.vest),
         bed: yes(S.beds[i] && !out[i] && !tooTame(w), c.bed),
         den: yes(S.den && !out[i] && !wildHome(w), c.den),
-        job: yes(w.paid === S.day || w.hen === S.day, c.job),
+        town: yes(townDay(w), c.town),
         dinner: yes(w.dined, c.dinner),
         bell: yes(S.rung, c.bell),
         ...fromShop(w),
@@ -13250,7 +14151,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       hearth: yes(S.comfort && inDen && S.fireWarm && floor().fire, d.hearth),
       bunk: yes(S.comfort && inDen && floor().bunk, d.bunk),
       chair: yes(S.comfort && S.rocked === S.day, b.chair),
-      city: yes(S.comfort && S.cityDay === S.day, CFG.city.work),
+      outside: Math.max(0, S.lean),
+      among: Math.max(0, -S.lean),
       awake: yes(!slept, CFG.awake),
       ...worn(),
     };
@@ -13326,6 +14228,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (more) shareFood(true, more);
     // Every comfort made somebody a little wilder, or a little tamer
     // Nothing changes before he's about to find out about it
+    S.lean = S.leanT = 0;
     if (goalsOn()) shift(boy(), pull(S.mine, "boy"));
     if (goalsOn() && !slept) S.news.push(`You stayed up all night. That's +${CFG.awake} wildness.`);
     if (S.wildWolf || S.dinnerKnown) for (const w of pack) shift(w, pull(w.last, "wolf"));
@@ -13509,6 +14412,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (F) F.eaten = 0;
     for (const x of [...S.beings, ...S.people, ...S.kin]) {
       x.worked = x.petted = x.treated = x.dined = false;
+      x.town = 0;
       x.goal = null;
     }
     sticks = [];
@@ -13732,7 +14636,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     pelt: "fur clothes",
     necklace: "bone necklace",
     bed: "its own bed",
-    job: "village job",
+    town: "time in the village",
     dinner: "dinner",
     bell: "bell",
     tamegoods: "bought something from the village",
@@ -13753,7 +14657,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     town: "village",
     bell: "bell",
     tameroom: "village things in the hut",
-    city: "work in the city",
   };
   const TOWN_WHY = {
     meal: "ate",
@@ -13811,6 +14714,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ["Howled", S.mine.howl, CFG.wolfHalf.howl],
     ["Tracked or hunted", S.mine.hunt, CFG.wolfHalf.hunt],
     ...["pelt", "necklace"].filter((k) => S.mine[k]).map((k) => [`Wore ${WORN[k][0]}`, S.mine[k], S.mine[k]]),
+    ...(S.mine.outside ? [["Spent the day in the forest", S.mine.outside, CFG.lean.most]] : []),
     ...(S.mine.awake ? [["Stayed up all night", S.mine.awake, CFG.awake]] : []),
     ...(S.mine.wildroom ? [["Forest things in the hut", S.mine.wildroom, S.mine.wildroom]] : []),
     ["Ate like a person", S.mine.cooked, CFG.humanHalf.cooked, true],
@@ -13820,7 +14724,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ...(S.mine.bell ? [["Rang the bell", S.mine.bell, CFG.bellHalf, true]] : []),
     ...(S.mine.tameroom ? [["Village things in the hut", S.mine.tameroom, S.mine.tameroom, true]] : []),
     ["Sat in your chair", S.mine.chair || 0, CFG.humanHalf.chair, true],
-    ...(S.mine.city ? [["Worked in the city", S.mine.city, CFG.city.work, true]] : []),
+    ...(S.mine.among
+      ? [
+          [
+            S.cityDay === S.day - 1 && S.mine.among === CFG.lean.most
+              ? "Spent the day in the city"
+              : "Spent the day in the village",
+            S.mine.among,
+            CFG.lean.most,
+            true,
+          ],
+        ]
+      : []),
     ...(S.slept === "den"
       ? [
           ["Slept indoors", S.mine.room, CFG.denHalf.room, true],
@@ -13871,7 +14786,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (S.floorAsk) return outsideTalk();
     if (S.shared?.day === S.day && !S.shareSeen && !shop && !hutIn && S.stage === "play") return shareTalk();
     if (floodReady()) planFlood();
-    if (floodIdeas() || villageIdeas() || forestIdeas()) return;
+    if (floodIdeas() || villageIdeas() || forestIdeas() || workIdeas()) return;
     if (comfortStory()) return;
     const me = boy();
     // Once everyone's at the pile, tell them the news. Nobody waits forever for one slow wolf.
@@ -13909,10 +14824,25 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (chop && !me.mv) chopping(dt);
     if (sewing) sew(dt);
     if (talking) return;
-    if (sawing && (me.mv || !sawing.n || dist(sawing, me) > 46)) sawing = null;
-    if (sawing) saw(dt);
-    if (cooking && (me.mv || !cooking.n || dist(spotOf(cooking), me) > 46)) cooking = null;
-    if (cooking && cookOn(cooking, cookSpeed(me) * strength(), dt)) cookedOne(cooking);
+    if (sawing && (me.mv || !sawing.n || dist(sawing, me) > 46)) endSaw();
+    // A whole stack of boards is waiting there
+    if (sawing && sawing.ready >= CFG.stack && !wasTeaching()) {
+      if (!helpers(here()) || room(here(), "board") < 1) {
+        if (fits("board")) takeBoards(sawing);
+        if (sawing.ready >= CFG.stack) endSaw();
+      }
+    } else if (sawing) saw(dt);
+    if (
+      cooking &&
+      (me.mv || (!cooking.n && !(cooking.want > 0 && fireHelp(cooking))) || dist(spotOf(cooking), me) > 46)
+    )
+      endCook();
+    if (cooking && cooking.ready >= CFG.stack) {
+      if (!fireHelp(cooking) || room(here(), "cooked") < 1) {
+        if (fits("cooked")) takeCooked(cooking);
+        if (cooking.ready >= CFG.stack) endCook();
+      }
+    } else if (cooking && cookOn(cooking, cookSpeed(me) * strength(), dt)) cookedOne(cooking);
     if (talking) return;
     if (me.mv) {
       lying = sitting = working = false;
@@ -13921,6 +14851,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (down) walkDen(vx, vy, dt);
       if (hutIn) walkHut(vx, vy, dt);
     }
+    leaning(dt);
     if (shop) workShift(vx, vy, dt);
     if (talking) return;
     if (me.mv && !down && !hutIn && !shop) {
@@ -14673,6 +15604,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "Teach the wolves about furs",
         `Have one follow you while you harvest something. After that, wolves who hunt together show each other. ${wolves().filter((w) => w.furs).length} of ${wolves().length} know.`,
       );
+    if (S.toolsKnown && !hands().some((b) => b.tool))
+      side(
+        "A tool for somebody",
+        Object.keys(TOOLS).some(pocket)
+          ? "Click on somebody in the village who's next to you, and then on their empty Tool slot."
+          : `Make one at a crafting spot, and give it to whoever does that job. You have ${needs("flintaxe")}.`,
+      );
+    if (S.packKnown && S.toolsKnown && !wolves().some((w) => w.bag === "toolbag"))
+      side("A tool for a wolf", `Make a tool backpack at a loom. You have ${needs("toolbag")}.`);
     if (S.boneKnown && S.payKnown && wolves().some((w) => !w.boned && !w.dog))
       side(
         "Teach the wolves about bones",
@@ -14956,6 +15896,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "den floor bunk bed heap hut chair fire lamp furbed woodbed tree table sculpture".split(" "),
       Growing: ["patch", "post"],
       Work: ["spot", "loom", "ground", "dock", "stand", "bench", "stock", "shed", "stall", "mailbox", "bell"],
+      Tools: ["whistle", "pole", ...Object.keys(TOOLS)],
+      "Clothes and bags": "bag necklace beads pelt cloth shirt vest clothbag toolbag".split(" "),
     }).flatMap(([name, ids]) => ids.map((id) => [id, name])),
   );
   const materials = () =>
@@ -14979,7 +15921,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     needs: Object.entries(RECIPES[id].needs).map(([m, n]) => ({
       id: m,
       name: THINGS[m],
-      have: have(m),
+      have: have(m) + (RECIPES[id].gives ? atIt(m) : 0),
       need: n,
     })),
     cannot: cannot(id),
@@ -14992,7 +15934,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? 1
           : canMake(id)
         : 0,
-    time: CFG.makeTime[id],
+    time: CFG.makeTime[id] ?? CFG.makeTime.tool,
   });
   const craftMenu = () => ({
     kind: "craft",
@@ -15028,12 +15970,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
       hotkey: "E",
       have: materials(),
       sites: [],
+      made: Object.entries(station.out || {}).map(([id, n]) => [id, list({ [id]: n })]),
+      there: list(station.has || {}),
       crew: crewMenu(crewId()),
       asking:
         S.bag && (crewOf(crewId()).length > 0 || known().some((k) => MADE_AT[k] === kind && toMake(side, k))),
       note:
         kind === "spot" && S.payKnown && S.bag
-          ? "Whoever works here builds what you picked a spot for, once everything it needs is there. Then they make what you ask for, out of what's in storage."
+          ? "Whoever works here builds what you picked a spot for, once everything it needs is there. Then they make what you ask for, a stack at a time. Haulers take each stack to storage and bring what the next one takes. If nobody hauls, they do that too, but it's slower."
           : "",
       recipes: known()
         .filter((k) => MADE_AT[k] === kind)
@@ -15095,6 +16039,25 @@ export function createGame(canvas, onUi, saveNo = 1) {
     })),
   });
   const guarding = (b) => `Guarding ${watches(postOf(b)) || "nothing"}`;
+  const carrying = (l) =>
+    l.sort
+      ? "Sorting the storage"
+      : l.to === "station"
+        ? `Bringing ${low(THINGS[l.k])} to a ${low(RECIPES[stationKind(stationOf(l))].name)}`
+        : l.to === "bench"
+          ? "Bringing logs to a workbench"
+          : l.to === "stove" || l.to === "fire"
+            ? "Bringing meat to the fire"
+            : ["station", "stove", "fire", "bench"].includes(l.from) && !l.back
+              ? `Taking ${low(THINGS[l.k])} to storage`
+              : "Hauling";
+  // The cook made a whole stack, and it's still there
+  const cookFull = (side) => {
+    const st = S.stove[side];
+    return st.ready >= CFG.stack && fireOf(side) && !(fireOf(side).n > 0 && fireOf(side).ready < CFG.stack)
+      ? stuck(side, "cooked", st.ready, true) + (haulers(side).length ? "" : ". Nobody is hauling over here")
+      : "";
+  };
   // Why somebody who hauls is standing around while there are things on the ground
   function idle(b) {
     const side = mySide(b),
@@ -15193,10 +16156,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const none = day() && !(job === "hunt" ? room(mine, "meat") > 0 : canStore(mine));
       if (away) return none ? "There's no room for anything" : broke + rest;
       if (b.id === "hauler" && S.haulOff === S.day) return "Taking the day off";
-      if (job === "haul")
-        return (
-          broke + (day() ? (b.load ? (b.load.sort ? "Sorting the storage" : "Hauling") : idle(b)) : rest)
-        );
+      if (job === "haul") return broke + (day() ? (b.load ? carrying(b.load) : idle(b)) : rest);
+      if (job === "cook" && day() && cookFull(mine)) return broke + cookFull(mine);
       if (job === "cook" && mine === "forest")
         return (
           broke +
@@ -15284,6 +16245,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                             ? "Nobody brings it any raw meat"
                             : "No raw meat to cook"
                           : "";
+    if (job === "cook" && cookFull(mySide(b))) return cookFull(mySide(b));
     if (job === "cook")
       return (fireOf(mySide(b))?.n || 0) + S.stove[mySide(b)].n
         ? mySide(b) === "village"
@@ -15294,7 +16256,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (job === "fish") return fishNote(b);
     if (job === "craft") return craftNote(b);
     if (job === "scav") return b.goal ? "Scavenging" : "Nothing left to find today";
-    if (job === "haul") return b.load ? (b.load.sort ? "Sorting the storage" : "Hauling") : idle(b);
+    if (job === "haul") return b.load ? carrying(b.load) : idle(b);
     const now =
       job !== "hunt"
         ? ""
@@ -15496,7 +16458,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                 ...(b.last.collar ? { collar: "Wore a sparkly collar" } : {}),
                 ...(b.last.vest ? { vest: "Wore little clothes" } : {}),
                 ...(b.last.bed ? { bed: "Slept in its own bed" } : {}),
-                ...(b.last.job ? { job: "Did a village job" } : {}),
+                ...(b.last.town ? { town: "Worked in the village" } : {}),
                 ...(S.dinnerKnown ? { dinner: "Had dinner" } : {}),
                 ...(b.last.bell ? { bell: "Heard the bell" } : {}),
                 ...(b.last.tamegoods ? { tamegoods: "Bought something from the village" } : {}),
@@ -15645,9 +16607,36 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ].map(([n, k]) => [n, fmt(me[k]), levels[k]]),
         // One slot for each kind of tool: [what it's for, its picture, what's in it]
         gear: [
-          ...(S.village ? [["Chopping", "axe", S.axe ? "Axe" : ""]] : []),
-          ...(S.fishKnown ? [["Fishing", "pole", S.pole ? "Fishing pole" : ""]] : []),
-          ...(S.furKnown ? [["Carrying", "bags", S.bag ? "Little bag" : ""]] : []),
+          ...(S.village ? [myTool("Chopping", "axe", S.axe)] : []),
+          ...(S.fishKnown ? [myTool("Fishing", "pole", S.pole)] : []),
+          ...(S.toolsKnown
+            ? [
+                ...(S.farming ? [myTool("Farming", "hoe", true)] : []),
+                myTool("Hunting", "spear", true),
+                myTool("Digging", "pick", true),
+              ]
+            : []),
+          ...(S.furKnown
+            ? [
+                [
+                  "Carrying",
+                  bagKind(S) || "bags",
+                  GEAR[bagKind(S)] || "",
+                  ...(S.packKnown || pocket("clothbag")
+                    ? [
+                        {
+                          ...slotView(
+                            me,
+                            { id: "sack", use: "Bag", on: bagKind(S), kinds: ["bags", "clothbag"] },
+                            (k) => k,
+                          ),
+                          off: null,
+                        },
+                      ]
+                    : []),
+                ],
+              ]
+            : []),
           ...(S.boneKnown ? [["Calling", "bones", S.whistle ? "Bone whistle" : ""]] : []),
           ...(S.peltKnown || S.clothKnown || me.pelt || me.shirt || pocket("pelt") || pocket("shirt")
             ? [
@@ -15693,9 +16682,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
         phrases: S.phrases.map((id) => [PHRASES[id].la, PHRASES[id].en]),
       },
       wolves: livesIn("forest").map((p) => ({ ...card(p), name: nameOf(p) })),
-      forest: S.wildWolf
-        ? { ...sideComfort("forest"), mine: goalsOn() ? wolfHalf() : 0, things: supplies("forest") }
-        : null,
+      forest: S.wildWolf ? { ...sideComfort("forest"), mine: goalsOn() ? wolfHalf() : 0 } : null,
+      // Everything in the forest, and what the wolves have in their mouths
+      woods: [
+        ...(S.home && packMeat() ? [["meat", "Raw meat on the wolves", packMeat()]] : []),
+        ...supplies("forest"),
+      ],
       people: S.village
         ? livesIn("village")
             .filter((p) => p.id !== "man" || S.tasted)
@@ -15794,7 +16786,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         note: soFar ? `Today so far: ${turn(soFar)}` : "",
         how: listQuest(
           "you",
-          `The wolf half of the list adds wildness, and the human half takes it away. Staying up all night is +${CFG.awake} wildness. It all adds up in the morning.`,
+          `The wolf half of the list adds wildness, and the human half takes it away. Staying up all night is +${CFG.awake} wildness, and where you spend your day is up to +${CFG.lean.most} in the forest or −${CFG.lean.most} in the village. It all adds up in the morning.`,
         ),
       },
       side(
@@ -15802,7 +16794,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "Forest",
         listQuest(
           "forest",
-          `Wolves between ${CFG.deaf} and ${CFG.feral} wild take extra food to the village when it has less. At 0, a wolf turns into a dog.`,
+          `Wolves between ${CFG.deaf} and ${CFG.feral} wild take extra food to the village when it has less. A day or a night of work in the village is −${CFG.wolfComfort.town} wildness. At 0, a wolf turns into a dog.`,
         ),
       ),
       side(
@@ -15906,21 +16898,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
       sky: S.stage !== "play" ? "light" : S.t >= CFG.firstLight ? "dawn" : sky(),
       // The top bar shows whichever side he's on
       side: here(),
-      items:
-        S.stage !== "play"
-          ? []
-          : [
-              ...(here() === "forest" ? [["pack", "Raw meat the wolves are carrying", packMeat()]] : []),
-              ...(here() === "village" || places("forest").length || S.meat
-                ? [["meat", "Raw meat", held(here(), "meat")]]
-                : []),
-              ...(here() === "village" || (S.tasted && places("forest").length) || S.cooked
-                ? [["cooked", "Cooked meat", held(here(), "cooked")]]
-                : []),
-              ...supplies(here())
-                .filter(([k]) => k !== "meat" && k !== "cooked")
-                .map(([k, name, n]) => [k === "carrot" ? "townCarrot" : k, name, n]),
-            ],
       copper: S.coin ? S.copper % CFG.silver : null,
       silver: S.coin ? Math.floor(S.copper / CFG.silver) : 0,
       pocket:
@@ -15942,6 +16919,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
             },
       energy: S.stage === "wake" ? null : { have: Math.ceil(S.energy), max: CFG.energy },
       comfort: goalsOn() ? myNight() : null,
+      lean:
+        goalsOn() && S.stage === "play"
+          ? { n: S.lean, at: Math.round((S.lean + S.leanT / CFG.lean.every) * 10) / 10, most: CFG.lean.most }
+          : null,
       land: (here() === "forest" ? S.wildWolf : S.wildTown) ? sideComfort(here()) : null,
       langs: !S.phrases.length
         ? []
@@ -16123,6 +17104,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     carrot: CARROT,
     seeds: SEEDS,
   };
+  Object.assign(BITS, TOOLPICS);
   // Something that's been caught, lying on its back. Once it's harvested, it's meat and fur.
   function drawBody(k, whole, n, f, wx, wy, bones = 0) {
     const x = Math.round(wx - cam.x),
@@ -16432,11 +17414,40 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   const drawLoom = (q) =>
     g.drawImage(LOOM, Math.round(q.x - cam.x - LOOM.width / 2), Math.round(q.y - cam.y - LOOM.height + 2));
+  // What's waiting at a station is on its left, and what's done is on its right
+  function drawStock(q) {
+    const x = Math.round(q.x - cam.x),
+      y = Math.round(q.y - cam.y) + 7,
+      row = (o, at, way) =>
+        Object.entries(o || {})
+          .slice(0, 3)
+          .forEach(([k, n], i) => {
+            const im = BITS[k],
+              size = Math.min(1, 11 / im.width, 9 / im.height),
+              w = Math.round(im.width * size),
+              h = Math.round(im.height * size);
+            for (let j = 0; j < Math.min(3, Math.ceil(n / 2)); j++)
+              g.drawImage(im, x + at + way * i * 11 - (w >> 1), y - h - j * 3, w, h);
+          });
+    g.imageSmoothingEnabled = false;
+    row(q.has, -20, -1);
+    row(q.out, 20, 1);
+  }
+  // One on the bottom for every two, like a little pyramid
+  function drawLogs(q) {
+    const n = Math.min(3, q.n),
+      x = Math.round(q.x - cam.x - LOG.width / 2),
+      y = Math.round(q.y - cam.y - LOG.height);
+    for (let i = 0; i < n; i++) g.drawImage(LOG, x + [0, 5, 2][i] - (n > 1 ? 2 : 0), y + [0, 2, -4][i]);
+  }
   function drawBench(q) {
     spr(BENCH, q.x, q.y);
     const x = Math.round(q.x - cam.x),
       y = Math.round(q.y - cam.y) - BENCH.height;
-    if (q.n) g.drawImage(LOG, x - 9 + (sawing === q ? Math.round(Math.sin(clock * 14)) : 0), y + 1);
+    const busy = sawing === q || hands().some((b) => b.log && b.sn > 0 && busyNow(b) && benchFor(b) === q);
+    if (q.n || busy) g.drawImage(LOG, x - 9 + (busy ? Math.round(Math.sin(clock * 14)) : 0), y + 1);
+    // More of them on the ground next to it
+    for (let i = 0; i < Math.min(3, q.n - 1); i++) g.drawImage(LOG, x - 27 + (i % 2) * 3, y + 15 - i * 4);
     for (let i = 0; i < Math.min(3, Math.ceil(q.ready / 4)); i++) g.drawImage(BOARD, x + 2, y + 2 - i * 2);
     if (sawing === q) drawBar(q.x, q.y, BENCH.height + 8, 1 - q.left / q.of);
   }
@@ -16620,7 +17631,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   function drawBoy(b) {
     const n = b.mv ? 1 + (((clock * 8) | 0) % 2) : 0,
-      me = b.pelt ? sprites("boy", S.bag, true) : S.bag ? BOYBAG : BOY;
+      me = b.pelt ? sprites("boy", !!S.bag, true) : S.bag ? BOYBAG : BOY;
     if (rocking || (lying && inside && !down && !hutIn)) return;
     if (lying) {
       const im = BOY.s[0];
@@ -16667,11 +17678,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (b.bag) {
       const bx = Math.round(b.x - cam.x - b.f * 2),
         by2 = Math.round(b.y - cam.y - a.a.height * (b.lie ? 0.45 : 0.68));
+      const [dark, light] = {
+        bags: ["#8a4b2c", "#c98a4f"],
+        clothbag: ["#c9b98f", "#f7f2e4"],
+        toolbag: ["#5f7f4c", "#93b67c"],
+      }[bagKind(b)];
+      if (toolOf(b)) drawTool(b, -b.f * 3, -a.a.height * (b.lie ? 0.45 : 0.68) - 5);
       g.fillStyle = "#22302d";
       g.fillRect(bx - 4, by2 - 1, 8, 7);
-      g.fillStyle = "#8a4b2c";
+      g.fillStyle = dark;
       g.fillRect(bx - 3, by2, 6, 5);
-      g.fillStyle = "#c98a4f";
+      g.fillStyle = light;
       g.fillRect(bx - 3, by2, 6, 2);
       g.fillStyle = "#ffd97a";
       g.fillRect(bx - 1, by2 + 2, 2, 1);
@@ -16684,6 +17701,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
       g.fillStyle = "#8fd07a";
       g.fillRect(x - 8, y + 1, ((16 * b.sn) / (b.goal ? CFG.gather : CFG.sniff)) | 0, 1);
     }
+  }
+  // Over somebody's shoulder, or sticking out of a backpack
+  function drawTool(b, dx, dy) {
+    const im = TOOLPICS[b.tool],
+      x = Math.round(b.x - cam.x + dx),
+      y = Math.round(b.y - cam.y + dy);
+    g.save();
+    g.translate(x, y);
+    g.scale(-b.f, 1);
+    g.drawImage(im, -8, -8);
+    g.restore();
   }
   function drawShirt(p, im) {
     const x = Math.round(p.x - cam.x),
@@ -16983,7 +18011,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           : [
               at(R.home).y,
               () => {
-                const im = sprites(p.id, p.bag, p.pelt).s[0],
+                const im = sprites(p.id, !!p.bag, p.pelt).s[0],
                   o = at(R.home);
                 spr(im, o.x, o.y, hutIn.x < R.home.x ? -1 : 1);
                 if (p.shirt) drawShirt({ ...p, ...o }, im);
@@ -17399,6 +18427,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     for (const q of S.bodies)
       if (on(q.x, q.y)) L.push([q.y - 6, () => drawBody(q.k, q.whole, q.n, q.f, q.x, q.y, q.b)]);
     for (const q of S.piles) if (on(q.x, q.y)) L.push([q.y - 6, () => drawPile(q)]);
+    for (const q of S.logs) if (on(q.x, q.y)) L.push([q.y, () => drawLogs(q)]);
     for (const q of sticks) if (on(q.x, q.y)) L.push([q.y - 6, () => spr(BRANCH, q.x, q.y, q.f)]);
     [...S.people, ...S.kin.filter((k) => k.human)]
       .filter((p) => !seated(p))
@@ -17407,7 +18436,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           p.y,
           () => {
             if (piled(p)) return drawAsleep(p);
-            const im = sprites(p.id, p.bag, p.pelt).s[p.mv ? ((clock * 8) | 0) % 2 : 0];
+            const im = sprites(p.id, !!p.bag, p.pelt).s[p.mv ? ((clock * 8) | 0) % 2 : 0];
             if (
               (p.id === "hauler" && S.haulOff === S.day && !p.mv && !p.mate) ||
               !awake(p) ||
@@ -17421,6 +18450,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
               g.restore();
               return drawSnore(p.x - 10, p.y + 6);
             }
+            if (p.tool) drawTool(p, -p.f * 6, -im.height + 13);
             spr(im, p.x, p.y, p.f);
             if (p.shirt) drawShirt(p, im);
             if (p.neck) drawNeck(p, im);
@@ -17438,9 +18468,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (q && on(q.x, q.y)) L.push([q.y, () => spr(SIGNS[side], q.x, q.y)]);
     for (const q of S.benches) L.push([q.y, () => drawBench(q)]);
     for (const q of S.looms) L.push([q.y, () => drawLoom(q)]);
+    for (const q of [...S.looms, ...S.spots]) if (q.has || q.out) L.push([q.y + 1, () => drawStock(q)]);
     for (const b of hands())
       if (b.mat && b.sn > 0)
-        L.push([b.y + 30, () => drawBar(b.x, b.y, b.human ? 38 : 26, b.sn / CFG.makeTime[b.mat])]);
+        L.push([
+          b.y + 30,
+          () => drawBar(b.x, b.y, b.human ? 38 : 26, b.sn / (CFG.makeTime[b.mat] ?? CFG.makeTime.tool)),
+        ]);
     for (const q of S.posts) L.push([q.y, () => spr(POST, q.x, q.y)]);
     for (const q of S.grounds) L.push([q.y, () => spr(GROUND, q.x, q.y)]);
     // Flat on the ground, so whoever sits there is always in front of it
@@ -18130,6 +19164,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (S.mine.tooth) S.mine.necklace = S.mine.tooth;
       delete S.mine.tooth;
     }
+    delete S.mine.city; // a day there moves the same bar as everywhere else now
+    // Before tools were something he could make
+    if (!saved.tools) {
+      if (S.axe) S.tools.axe = "flintaxe";
+      if (S.pole) S.tools.pole = "bonepole";
+    }
+    // Getting paid used to be a comfort
+    for (const w of S.beings) if (w.last) delete w.last.job;
+    // Before every workbench had its own list
+    for (const side of ["forest", "village"]) {
+      if (S.toMake[side].board === 0) for (const q of S.benches) if (sideOf(q) === side) q.want ??= 0;
+      delete S.toMake[side].board;
+    }
     // Before the city bought bones
     S.standing.bones ??= fresh().standing.bones;
     if (!saved.owedLot) S.owedLot = { fur: saved.owedFur || 0 };
@@ -18366,6 +19413,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return sawing;
     },
     dropAt,
+    dropLogs,
+    looseLogs,
+    logErrand,
+    queueTalk,
+    haulers,
+    madeErrand,
+    feedErrand,
+    wantsAt,
+    fireTalk,
+    nextCraft,
     tracker,
     chasers,
     improve,
@@ -18399,6 +19456,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
     packMeat,
     slotsOf,
     handle,
+    TOOLS,
+    TOOLPICS,
+    handTool,
+    packUp,
+    bagKind,
+    toolTalk,
+    packTalk,
+    slots,
+    handyFish,
+    withTool,
+    digs,
     boneTalk,
     feed,
     goals,
@@ -18586,6 +19654,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     slotDo,
     moveAll,
     askFor,
+    takeMade,
     moveSlot,
     move: moveThing,
     keep: setKeep,
