@@ -60,6 +60,32 @@ function Halves({ up, down, net, short }) {
 }
 
 // Where he's spent his day: the forest is on the left, like on the map. It fills up from the middle.
+// What everything in the hut adds up to, for whoever sleeps there
+const HutSum = ({ sum }) => (
+  <>
+    In here <b style={{ color: "var(--cu-ink)" }}>+{sum.comfort} comfort</b>,{" "}
+    <Sum up={sum.up} down={sum.down} net={sum.net} />
+  </>
+);
+const HutTotal = ({ sum }) => (
+  <div
+    style={{
+      position: "absolute",
+      top: window.innerWidth <= 640 ? 88 : 52,
+      left: "50%",
+      transform: "translateX(-50%)",
+      padding: "3px 10px",
+      background: "#12241fe0",
+      border: "3px solid var(--cu-black)",
+      fontSize: 15,
+      textAlign: "center",
+      pointerEvents: "none",
+    }}
+  >
+    <HutSum sum={sum} />
+  </div>
+);
+
 function Lean({ n, at, most }) {
   const small = window.innerWidth <= 640,
     wide = small ? 110 : 170,
@@ -1798,6 +1824,11 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) 
           </span>
         ))}
       </p>
+      {menu.sum && (
+        <p style={{ margin: "8px 0 0" }}>
+          <HutSum sum={menu.sum} />
+        </p>
+      )}
       {menu.note && <p className="cu-note">{menu.note}</p>}
       {menu.made?.length > 0 && (
         <div
@@ -2281,7 +2312,12 @@ export default function ChasingUtopia() {
           !ui.placing &&
           (!ui.menu || ui.pocket?.open) &&
           // An open list would cover half of it on a phone, and today's list says the same thing
-          !(window.innerWidth <= 640 && (ui.view.today || ui.view.quests)) && <Lean {...ui.lean} />}
+          !(window.innerWidth <= 640 && (ui.view.today || ui.view.quests)) && (
+            <>
+              <Lean {...ui.lean} />
+              {ui.hut && <HutTotal sum={ui.hut} />}
+            </>
+          )}
 
         {/* On a small screen the lists would cover the fishing line */}
         {ui &&

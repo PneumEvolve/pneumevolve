@@ -1246,8 +1246,8 @@ export const CFG = {
   // The city's mailbox
   mail: {
     // What there's always room for: this much copper for this many
-    open: { cooked: [2, 1], fur: [1, 2], bones: [1, 2] },
-    keep: 50, // the most he can tell a standing order to leave at home
+    open: { cooked: [2, 1], fur: [1, 2], bones: [1, 2], board: [1, 1] },
+    keep: 100, // the most he can tell a standing order to leave at home: a whole storehouse
     batch: 5, // a hauler waits until there's this much to bring
     more: 1.5, // contracts pay this much more than the trader
     offers: 3, // how many contracts there are at once
@@ -1760,6 +1760,7 @@ const GROUPS = {
   meat: ["Meat", ["meat", "cooked"]],
   food: ["Berries", ["berries"]],
   carrot: ["Carrots", ["carrot"]],
+  seeds: ["Seeds", ["seeds", "cseeds"]],
   wood: ["Wood", ["branch", "log", "board"]],
   stone: ["Stones and flint", ["stone", "flint"]],
   fur: ["Furs", ["fur"]],
@@ -1771,14 +1772,12 @@ const GROUPS = {
       "treat",
       "collar",
       "lantern",
-      "seeds",
       "pelt",
       "bones",
       "necklace",
       "beads",
       "cotton",
       "cloth",
-      "cseeds",
       "shirt",
       "vest",
     ],
@@ -1790,7 +1789,16 @@ const CROPS = {
   cseeds: { crop: "cotton", name: "cotton", bag: "cotton seeds", from: "The mailbox sells more." },
 };
 const groupOf = (k) => Object.keys(GROUPS).find((id) => GROUPS[id][1].includes(k));
-const ALL = { meat: true, food: true, carrot: true, wood: true, stone: true, fur: true, gear: true };
+const ALL = {
+  meat: true,
+  food: true,
+  carrot: true,
+  seeds: true,
+  wood: true,
+  stone: true,
+  fur: true,
+  gear: true,
+};
 // Everything the morning report keeps track of
 const THINGS = {
   berries: "Berries",
@@ -2173,6 +2181,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       cooked: { on: false, keep: 25 },
       fur: { on: false, keep: 10 },
       bones: { on: false, keep: 10 },
+      board: { on: false, keep: 25 },
     },
     shift: null, // { day }: when they're expecting him at the weaving shop
     shifts: 0, // how many he's worked
@@ -2181,7 +2190,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     leanT: 0, // seconds toward the next one, the same way around
     leanSeen: false,
     roomKnown: false, // he's been inside a hut
-    houses: { 1: {}, 2: {}, 3: {} }, // what's inside the houses that were already there
+    // What's inside the houses that were already there. The old man's bed isn't worth anything, because it's just home.
+    houses: { 0: { bed: "oldbed" }, 1: {}, 2: {}, 3: {} },
     heapKnown: false, // somebody in the village fell asleep on the ground, and liked it
     heaps: [], // village piles: { x, y }
     townLantern: 0,
@@ -2558,8 +2568,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const retired = (p) => p.id === "man" && !S.manUp,
     // Is he done learning from him? Whoever got the axe before there was anything to learn already knows
     knowsWood = () => S.axe && !(S.woodQ > 0 && S.woodQ < 5),
+    // The old man has a bed, so he goes inside when it gets dark
+    bedtime = (p) =>
+      p.id === "man" && S.manUp && S.cozyTown && sky() !== "light" && !saving(p) && !outdoors(p) && !p.with,
+    inBed = (p) => bedtime(p) && !p.mv && dist(p, doorOf(abode("o0"))) < 6 && !hutOf(p),
     seated = (p) =>
       p.id === "man" &&
+      !bedtime(p) &&
       ((!S.manUp && !S.woodQ) ||
         ((S.manUp || sky() !== "light") && !p.mv && dist(p, MAN) < 26 && !p.with && !p.out)),
     whereIs = (p) => (seated(p) ? MAN : p);
@@ -4376,7 +4391,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // ---------- Inside the huts ----------
   // Every hut he built, and the three houses where the cook, the hunter and the hauler live.
   // { id, x, y, who: whose it is (nobody means it's his), has: what's in each spot }
-  const LIVE = { 1: "cook", 2: "hunter", 3: "hauler" },
+  const LIVE = { 0: "man", 1: "cook", 2: "hunter", 3: "hauler" },
     abodes = () => [
       ...S.huts.map((h, i) => ({ id: "h" + i, x: h.x, y: h.y, who: h.who, hut: h, has: (h.has ||= {}) })),
       ...Object.entries(LIVE).map(([i, who]) => ({
@@ -4398,6 +4413,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
         if (CFG.room[k]) out[CFG.room[k].way > 0 ? "wildroom" : "tameroom"] += CFG.room[k].worth;
       return out;
     },
+    // Everything in the hut he's in, added up
+    hutSum = () => {
+      if (!hutIn) return null;
+      const { wildroom, tameroom } = roomFor(abode(hutIn.h));
+      return { comfort: wildroom + tameroom, up: wildroom, down: tameroom, net: wildroom - tameroom };
+    },
     nearIn = (p, d) => Math.hypot(p.x - hutIn.x, p.y - hutIn.y) < d,
     // Who's inside with him right now
     host = () => {
@@ -4409,7 +4430,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     spotFor = (k) => {
       const { has } = abode(hutIn.h),
         at = CFG.room[k].at.filter((s) => !S.sites.some((q) => q.at?.h === hutIn.h && q.at.s === s));
-      return at.find((s) => !has[s]) || at.find((s) => has[s] !== k) || null;
+      return at.find((s) => !has[s]) || at.find((s) => has[s] !== k && has[s] !== "oldbed") || null;
     };
   function goIn(q) {
     Object.assign(boy(), doorOf(q), { mv: false });
@@ -5573,7 +5594,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         : []),
       ["drop", "Drop"],
       // Things he'd be sad to lose can only be dropped
-      ...(groupOf(slotAt.k) === "gear" ? [] : [["destroy", "Destroy"]]),
+      ...(["gear", "seeds"].includes(groupOf(slotAt.k)) ? [] : [["destroy", "Destroy"]]),
     ],
   });
   function slotDo(what) {
@@ -7070,7 +7091,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
           : hutIn && !CFG.room[k]
             ? "Go outside first."
             : hutIn && CFG.room[k] && !spotFor(k)
-              ? "There's already one in here."
+              ? abode(hutIn.h).has.bed === "oldbed" && CFG.room[k].at.includes("bed")
+                ? "This is the old man's bed. He's old, and he needs it."
+                : "There's already one in here."
               : S.den && ["bed", "bunk", "floor"].includes(k) && !down
                 ? "Go into the den first."
                 : down && S.sites.some((q) => q.at?.f === down.f && q.at.s === k)
@@ -8996,6 +9019,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
   }
   function openMail() {
+    // Nobody picks anything up during a flood
+    if (flooded())
+      return talk(
+        "The mailbox",
+        "There's a board nailed over the slot. Somebody drew a very big wave on it, and a very small mailbox.\n\nIt's closed until the water goes down. Your contracts and standing orders will still be here.",
+        [["Pat the mailbox", null]],
+      );
     S.mailSeen = true;
     writeOffers();
     openMenu("mail");
@@ -9022,10 +9052,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // somebody who gets along over there, and a wolf has to be welcome in the village to get to the mailbox at all.
   const mayPost = (b) => (b.human ? !tooWild(b) : !!b.collar || b.wild <= CFG.feral),
     sources = (b) =>
-      !S.mails.length || !mayPost(b) || (flooded() && mySide(b) === "forest")
+      !S.mails.length || !mayPost(b) || flooded()
         ? []
         : b.human
-          ? ["village", ...(b.wild >= CFG.deaf && !flooded() ? ["forest"] : [])]
+          ? ["village", ...(b.wild >= CFG.deaf ? ["forest"] : [])]
           : tooTame(b)
             ? ["village"]
             : ["forest", "village"];
@@ -9105,7 +9135,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     owed: S.owed,
     haulers: [haulers("village").length > 0, haulers("forest").some(mayPost), haulers("forest").length > 0],
     open: Object.entries(CFG.mail.open)
-      .filter(([k]) => k !== "bones" || S.boneKnown)
+      .filter(([k]) => ({ bones: S.boneKnown, board: knowsWood() })[k] ?? true)
       .map(([k, [pay, lot]]) => ({
         id: k,
         icon: k,
@@ -10070,7 +10100,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return q && { q, x: q.x, y: q.y + 14 };
     }
     if (d.to === "mail") {
-      const q = mayPost(b) && [...S.mails].sort((p, o) => dist(p, b) - dist(o, b))[0];
+      const q = mayPost(b) && !flooded() && [...S.mails].sort((p, o) => dist(p, b) - dist(o, b))[0];
       return q && { q, x: q.x + 4, y: q.y + 10 };
     }
     const f = side === "forest" ? S.fire : FIRE;
@@ -10178,6 +10208,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (body) return go(body);
     if (wood) return go(wood);
     if (some) return go(some);
+    // It doesn't fit in storage, but maybe the city wants it
+    if (goods && !stowable(me).length && sources(me).includes(side)) {
+      const [k, n] =
+        Object.entries(spareIn(me)).find(([m]) => S.standing[m]?.on && held(side, m) >= S.standing[m].keep) ||
+        [];
+      if (k)
+        return go({ act: "drop", to: "mail", id: "mail|" }, [{ to: "mail", id: "mail|", k, n, got: true }]);
+    }
     const post = !b.carry && ready && orderFor(b);
     if (post)
       return go({ act: "stock", to: "mail", src: post.src }, [
@@ -12346,7 +12384,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     let t =
         (!day && heapSpots()[p.id]) ||
         (inn ? doorOf(inn) : saving(p) ? { x: MAN.x, y: MAN.y + 12 } : homeOf(p)),
-      stop = p.id === "man" ? 12 : 2, // close enough to sit down
+      stop = p.id === "man" && !bedtime(p) ? 12 : 2, // close enough to sit down
       quick = 1,
       then = null; // what to do on arriving
     const wolfHere = shoo?.p === p && shoo.w,
@@ -12702,7 +12740,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return { l: p ? `Go into ${low(nameOf(p))}'s house` : "Go inside", f: () => goIn(inn) };
     }
     // Whoever is closest, or the town fire
-    const free = (p) => (p.mv || p.out || p.with || p.load || p.mate ? 999 : dist(me, p)),
+    const free = (p) => (p.mv || inBed(p) || p.out || p.with || p.load || p.mate ? 999 : dist(me, p)),
       near = [
         {
           d: free(person("cook")),
@@ -16307,12 +16345,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
             : `Make little wolf clothes at a loom. You have ${needs("vest")}.`,
         );
     }
-    if (S.mailSeen && !S.ordered && [...haulers("village"), ...haulers("forest")].length)
+    if (S.mailSeen && !S.ordered && !flooded() && [...haulers("village"), ...haulers("forest")].length)
       side(
         "Set up a standing order",
-        `Open the mailbox and turn one on. Whoever hauls will bring cooked meat${S.boneKnown ? ", furs or bones" : " or furs"} to the city every day, without you.`,
+        `Open the mailbox and turn one on. Whoever hauls will bring things like cooked meat or furs to the city every day, without you.`,
       );
-    if (S.mails.length && !S.mailSeen) side("Check the mailbox", "See what the city wants to buy.");
+    if (S.mails.length && !S.mailSeen && !flooded())
+      side("Check the mailbox", "See what the city wants to buy.");
     if (goalsOn() && !S.worn && ["pelt", "shirt", "necklace", "beads", "collar"].some(pocket))
       side(
         "Try something on",
@@ -16451,6 +16490,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     })),
     place: hutIn ? "hut" : down ? "den" : "world",
     built: builtRows(),
+    sum: hutSum(),
     builtNote: hutIn ? "in this hut" : down ? "on this floor" : `in the ${here()}`,
     recipes: known()
       .filter((k) => !RECIPES[k].gives)
@@ -17466,6 +17506,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
             },
       energy: S.stage === "wake" ? null : { have: Math.ceil(S.energy), max: CFG.energy },
       comfort: goalsOn() ? myNight() : null,
+      hut: hutSum(),
       lean:
         goalsOn() && S.stage === "play"
           ? { n: S.lean, at: Math.round((S.lean + S.leanT / CFG.lean.every) * 10) / 10, most: CFG.lean.most }
@@ -18512,7 +18553,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     cam.x = Math.round(me.x - hutIn.x) + rx;
     cam.y = Math.round(me.y - hutIn.y) + ry;
     const at = (o) => ({ x: cam.x - rx + o.x, y: cam.y - ry + o.y }),
-      art = { woodbed: WOODBED, tree: TREE, table: TABLE, sculpture: SCULPTURE },
+      art = { woodbed: WOODBED, oldbed: WOODBED, tree: TREE, table: TABLE, sculpture: SCULPTURE },
       night = gloom();
     g.fillStyle = "#0b1110";
     g.fillRect(0, 0, vw, vh);
@@ -18532,7 +18573,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         g.drawImage(BED, Math.round(R[s].x - rx - BED.width / 2), Math.round(R[s].y - ry - 4));
       else if (k === "fire") L.push([o.y, () => drawFire(o.x, o.y, 0, false)]);
       // A bed is always under whoever is standing on it
-      else if (k) L.push([k === "woodbed" ? -1e4 : o.y, () => spr(art[k], o.x, o.y + 8)]);
+      else if (k) L.push([["woodbed", "oldbed"].includes(k) ? -1e4 : o.y, () => spr(art[k], o.x, o.y + 8)]);
       else {
         g.fillStyle = "#96703f88";
         g.beginPath();
@@ -18967,7 +19008,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     for (const q of S.logs) if (on(q.x, q.y)) L.push([q.y, () => drawLogs(q)]);
     for (const q of sticks) if (on(q.x, q.y)) L.push([q.y - 6, () => spr(BRANCH, q.x, q.y, q.f)]);
     [...S.people, ...S.kin.filter((k) => k.human)]
-      .filter((p) => !seated(p))
+      .filter((p) => !seated(p) && !inBed(p))
       .forEach((p) =>
         L.push([
           p.y,
@@ -19589,6 +19630,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       } else S.wildWolf = S.cozyTown = S.wildTown = S.goalsTold = true;
     }
     // Fires in huts used to have a recipe of their own
+    S.houses[0] ||= { bed: "oldbed" };
     for (const q of [...S.huts, ...Object.values(S.houses)]) {
       const has = q.has || q;
       if (has.fire === "hearth") has.fire = "fire";
@@ -19665,7 +19707,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       S.townSeeds += CFG.bringSeeds - (S.farming ? 6 : saved.seedRule ? 5 : 0);
     S.seedRule = 2;
     // Berries and carrots used to be one thing
-    for (const q of [S.houseKeep, ...S.stores.map((o) => o.keep)]) q.carrot ??= q.food;
+    for (const q of [S.houseKeep, ...S.stores.map((o) => o.keep)]) {
+      q.carrot ??= q.food;
+      // and seeds used to be part of everything else
+      q.seeds ??= q.gear ?? true;
+    }
     boy().teach ||= 1; // saves from before teaching was a skill
     // Before pockets: everything he had is in the forest now, and there was one stockpile with no size
     if (!saved.pocket) {
@@ -19716,6 +19762,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
     // Before the city bought bones
     S.standing.bones ??= fresh().standing.bones;
+    S.standing.board ??= fresh().standing.board;
     if (!saved.owedLot) S.owedLot = { fur: saved.owedFur || 0 };
     delete S.owedFur;
     // Nobody carries nothing
