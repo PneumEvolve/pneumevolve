@@ -787,6 +787,8 @@ export const CFG = {
       job: -1,
       bell: -1,
       tamegoods: -1,
+      wildwork: 1,
+      tamework: -1,
     },
     person: {
       howl: 1,
@@ -797,6 +799,8 @@ export const CFG = {
       heap: 1,
       wildgoods: 1,
       tamegoods: -1,
+      wildwork: 1,
+      tamework: -1,
       wildroom: 1,
       store: -1,
       carrot: -1,
@@ -1064,9 +1068,10 @@ export const CFG = {
     saves: 20, // the most copper anybody holds on to
     near: 170, // how far from the bridge the hut can be, or nobody from the village would go
   },
-  // Two hunters at the same hunting spot
+  // Working at the same station
   pair: {
-    learn: 2, // how much faster the one who isn't as good learns
+    learn: 2, // how much faster somebody learns next to somebody better
+    along: 1, // comfort for a wolf and a person who worked together that day. It moves them both toward the middle
     mixed: 1.5, // how much better a person and a wolf are together
     near: 160, // how close they have to be
   },
@@ -1951,6 +1956,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     news: [], // the important parts, for the morning
     wolfCook: false, // a wolf has learned to cook
     wolfHaul: false, // and one has worn a bag
+    spread: [], // what each side knows how to do, like "wolf|cook". The boy has to teach the first one himself
+    passed: false, // somebody has learned something from somebody else
     payKnown: false, // he told the wolves about jobs, and they told him what it costs
     pay: { pack: 0, town: 0 }, // meat spent on that today
     got: {}, // what came in today
@@ -2379,7 +2386,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     loadOf = (b, k = "meat") => roomIn({}, slotsOf(b), k),
     packMeat = () => wolves().reduce((a, w) => a + w.meat, 0),
     packHauler = () =>
-      wolves().some((w) => w.job === "haul" && !tooTame(w) && (isPaid(w) || wage(w, "haul"))) &&
+      wolves().some((w) => w.job === "haul" && !novice(w) && !tooTame(w) && (isPaid(w) || wage(w, "haul"))) &&
       room("forest", "meat") > 0,
     // Nobody hunts on a full stomach, unless a hauler is saving it for later
     packFull = () => !packHauler() && inPack().every((w) => !spare(w)),
@@ -3376,7 +3383,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       : b.dog
         ? "haul"
         : "hunt";
-  const extra = (b, job = b.job) => S.payKnown && WORK.includes(job) && job !== ownJob(b) && !cutOff(b);
+  // Somebody who's still learning works for free
+  const extra = (b, job = b.job) =>
+    S.payKnown && WORK.includes(job) && job !== ownJob(b) && !cutOff(b) && !(novice(b) && b.job === job);
   const isPaid = (b, job = b.job) => (job === "guard" && forHens(b) ? b.hen : b.paid) === S.day;
   // Which meat would pay for it: raw if there's enough, or cooked. A cook also needs something left to cook.
   function wage(b, job) {
@@ -3460,6 +3469,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (b.human) return mySide(b) === "village" && b.scav >= 1 && canStore("village") ? "scav" : "rest";
       return !tooTame(b) && canHunt(b) ? "hunt" : null;
     }
+    if (novice(b)) return sky() === "light" ? "learn" : b.human ? "rest" : null;
     const set =
         (job === "trade"
           ? !!shopOf(tradeSide(b)) && mayTrade(b)
@@ -6689,13 +6699,92 @@ export function createGame(canvas, onUi, saveNo = 1) {
         )[0];
     if (best && (free(best) || !own)) belong(b, best.id, job);
   }
+  // ---------- Teaching each other ----------
+  // Whoever is better at a station teaches everybody else there, twice as fast. Somebody who can't do the work yet can
+  // go there too, as long as there's somebody to learn from. They stay close and watch, and they don't cost anything.
+  const skillsOf = (job) => (job === "hunt" ? ["track", "kill"] : [job]),
+    able = (b, job) => (job === "hunt" && !b.human) || skillsOf(job).every((k) => b[k] >= 1),
+    novice = (b) => !!b.work && b.job === b.work.job && !able(b, b.job),
+    others = (b, { id, job } = b.work || {}) => (id ? crewOf(id, job).filter((o) => o !== b) : []),
+    onTheJob = (b) => !!b.work && b.job === b.work.job && !b.with && !cantHear(b) && task(b) === b.job,
+    // Their name in the middle of a sentence
+    calledIn = (q) => (q.human ? low1(q) : low(q.name)),
+    // Who could teach them there. Whoever is working right now comes first, and then whoever is best at it.
+    teachers = (b, w = b.work) =>
+      others(b, w)
+        .filter((o) => able(o, w.job) && getAlong(b, o))
+        .sort((p, q) => onTheJob(q) - onTheJob(p) || level(q, w.job) - level(p, w.job)),
+    // The boy has to teach the first wolf and the first person himself. After that, it spreads.
+    kindOf = (b) => (b.human ? "person" : "wolf"),
+    spreads = (b, job) =>
+      S.spread.includes(`${kindOf(b)}|${job}`) ||
+      hands().some((o) => !!o.human === !!b.human && able(o, job));
+  function keepSpread() {
+    for (const b of hands())
+      for (const job of WORK) {
+        const id = `${kindOf(b)}|${job}`;
+        if ((able(b, job) || b.forgot?.[job] >= 1) && !S.spread.includes(id)) S.spread.push(id);
+      }
+  }
+  // Somebody just did something at their station. Whoever is learning there sees it, and a wolf and a person who work
+  // together both get a little closer to the middle.
+  function workedAt(b, k, g) {
+    if (!b.work || b.job !== b.work.job || novice(b)) return;
+    for (const o of others(b)) {
+      const learning = novice(o) && task(o) === "learn" && dist(o, b) < CFG.pair.near;
+      if (!learning && !(b.job === "hunt" ? helpFrom(b) === o : onTheJob(o))) continue;
+      if (!!o.human !== !!b.human && !isKin(b) && !isKin(o)) b.along = o.along = S.day;
+      if (learning && skillsOf(b.job).includes(k) && o[k] < lv(b, k)) {
+        S.passed = true;
+        practice(o, k, g);
+      }
+    }
+  }
+  // Is somebody better working at the same station?
+  const taughtBy = (b, k) =>
+    b.work && b.job === b.work.job && b.work.job !== "hunt" && skillsOf(b.job).includes(k)
+      ? others(b).some((o) => lv(o, k) > b[k] && onTheJob(o))
+      : false;
+  // Where somebody stands while they learn: right behind their teacher, or at the station until there's one
+  function lessonSpot(b) {
+    const w = workOf(b),
+      [o] = teachers(b),
+      n = others(b).filter((q) => novice(q) && q.id < b.id).length;
+    if (
+      o &&
+      onTheJob(o) &&
+      mySides(b).includes(sideOf(o)) &&
+      (!o.human || inForest(o) === inForest(w.q) || o.out)
+    )
+      return { x: o.x - o.f * (20 + n * 14), y: o.y + 7 + (n % 2) * 8, o };
+    return { x: w.q.x - 30 - n * 14, y: w.q.y + 10 + (n % 2) * 8, o: null };
+  }
+  const TO_LEARN = { hunt: "hunt", scav: "scavenge" };
+  function learning(b) {
+    const [o] = teachers(b),
+      what = TO_LEARN[b.job] || b.job,
+      name = calledIn;
+    if (sky() !== "light")
+      return b.human ? (tooWild(b) ? "Asleep in the grass" : "Home until morning") : "Done for the day";
+    return o && onTheJob(o)
+      ? `Learning to ${what} from ${name(o)}`
+      : `Waiting for ${o ? name(o) : "somebody"} to teach ${b.human ? him(b) : "it"}`;
+  }
   // A station that's gone, or somebody who got too wild or too tame to work there
   let checked = -9;
   function keepPlaces(now) {
     if (!now && clock - checked < 0.5) return;
     checked = clock;
+    keepSpread();
     for (const b of hands()) {
       const w = workOf(b);
+      // Nobody is left to learn from
+      if (w && !able(b, b.work.job) && !teachers(b).length) {
+        note(`${b.name} doesn't have anybody to learn from at ${workName(w)} anymore.`);
+        Object.assign(b, { work: null, pair: null });
+        if (b.job !== "follow") b.job = ownJob(b) || "rest";
+        continue;
+      }
       if (b.work && !w) b.work = null;
       if (cutOff(b)) continue; // they'll be back
       if (w && !["guard", "trade", "hunt"].includes(b.work.job) && !mySides(b).includes(w.side)) {
@@ -6718,10 +6807,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
       knows1 = hunts ? !b.human || (b.track >= 1 && b.kill >= 1) : b[job] >= 1;
     if (!b.human && !S.payKnown) return "Wolves don't know about jobs yet";
     if (b.forgot?.[job] >= 1) return "Forgot how";
-    if (!knows1)
-      return hunts
+    if (!knows1) {
+      const yet = hunts
         ? `Has to be at 1 in tracking and hunting`
         : `Hasn't learned this yet${b[job] ? `, and is at ${fmt(b[job])} of 1` : ""}`;
+      // There's only room for one
+      if (w.jobs[job] < 2) return yet;
+      if (skillsOf(job).some((k) => b.forgot?.[k] !== undefined)) return "Can't learn this on this side";
+      if (!spreads(b, job)) return `${yet}. You have to teach the first ${kindOf(b)} yourself`;
+      if (!teachers(b, { id: w.id, job }).length) return `${yet}. Somebody who can has to work here first`;
+      if (job === "cook" && !b.human && !likesFire(b)) return "Still scared of fire";
+    }
     if (hunts) {
       if (b.dog || tooTame(b) || !mayRoam(b)) return "Too tame to hunt";
       const o = crewOf(w.id, job).find((q) => q !== b && !getAlong(b, q));
@@ -6763,7 +6859,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     rally?.ids.delete(b.id);
     putTo(b, id, job);
     pop(b.x, b.y - (b.human ? 28 : 18), JOBS[job], "#8fd07a");
-    note(`${b.name} works at ${workName(w)} now.`);
+    note(`${b.name} ${able(b, job) ? "works" : "is learning"} at ${workName(w)} now.`);
     save();
     talking?.redo?.();
     emit();
@@ -6810,6 +6906,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
             !b.flee &&
             !cantHear(b) &&
             !(b.id === "hauler" && S.haulOff === S.day) &&
+            able(b, job) &&
             !unfit(b, w, job),
         )
         .sort((p, q) => level(q, job) - level(p, job))
@@ -6893,8 +6990,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       id,
       note:
         w.kind === "store" && places(w.side).length > 1
-          ? `Everybody here works for all of the ${w.side}'s storage. Each one you build makes room for one more hauler and scavenger.`
-          : "",
+          ? `Everybody here works for all of the ${w.side}'s storage. Each one you build makes room for one more hauler and scavenger. Whoever is best at it teaches the others twice as fast.`
+          : Object.values(w.jobs).some((n) => n > 1) && w.kind !== "ground"
+            ? "Whoever is better at it teaches the other one twice as fast, even if they've never done it before."
+            : "",
       jobs: Object.entries(w.jobs).map(([job, most]) => {
         const here1 = crewOf(id, job),
           full = here1.length >= most,
@@ -6907,7 +7006,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
             b.id,
             b.name,
             fmt(level(b, job)),
-            b.job === "follow" ? "With you" : b.job === "rest" ? "Taking a break" : "",
+            b.job === "follow"
+              ? "With you"
+              : b.job === "rest"
+                ? "Taking a break"
+                : able(b, job)
+                  ? ""
+                  : `Still learning${teachers(b).length ? ` from ${calledIn(teachers(b)[0])}` : ""}`,
             !!b.pelt,
           ]),
           near: near
@@ -6918,11 +7023,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
               b.name,
               fmt(level(b, job)),
               full ? "There's no room for anybody else" : unfit(b, w, job),
-              extra(b, job)
-                ? job === "guard" && !b.human && w.side === "village"
-                  ? "1 chicken a night"
-                  : `${price(b)} a day`
-                : "",
+              !able(b, job)
+                ? `free until ${b.human ? low(He(b)) : "it"} learns how`
+                : extra(b, job)
+                  ? job === "guard" && !b.human && w.side === "village"
+                    ? "1 chicken a night"
+                    : `${price(b)} a day`
+                  : "",
               !!b.pelt,
             ]),
           whistle:
@@ -6931,7 +7038,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                 ? [true, `${names(list)} would come`]
                 : [
                     false,
-                    hands().some((b) => b.work && !here1.includes(b) && !unfit(b, w, job))
+                    hands().some((b) => b.work && !here1.includes(b) && able(b, job) && !unfit(b, w, job))
                       ? "Everybody who can do this has a station already"
                       : "Nobody else can do this yet",
                   ]
@@ -8354,7 +8461,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // Is there somebody at the fire who needs things brought to them?
     hasCook = (side) =>
       (side === "village" || !!S.fire) &&
-      onSide(side).some((b) => b.job === "cook" && !b.with && (b.human || b.cook >= 1));
+      onSide(side).some((b) => b.job === "cook" && !b.with && !novice(b) && (b.human || b.cook >= 1));
   // The next thing to carry: { k, n, from, to }. The places are "store", "site", "fire" (what the boy is
   // cooking), "stove" (what the cook is cooking) and "body" (something lying in the forest).
   function errand(b) {
@@ -8739,9 +8846,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
   };
   // Everybody else gets better at whatever they're doing, and their number shows up the same way
   function practice(b, k, g) {
+    workedAt(b, k, g);
     const was = b[k],
-      o = (k === "track" || k === "kill") && b.pair && helpFrom(b);
-    grow(b, k, o && lv(o, k) > b[k] ? g * CFG.pair.learn : g);
+      hunts = k === "track" || k === "kill",
+      o = hunts && b.pair && helpFrom(b),
+      better = novice(b) ? skillsOf(b.job).includes(k) : hunts ? o && lv(o, k) > b[k] : taughtBy(b, k);
+    grow(b, k, better ? g * CFG.pair.learn : g);
     if (b[k] === was) return; // as good as anybody gets
     const level = Math.floor(b[k] + 1e-6) > Math.floor(was + 1e-6);
     pop(
@@ -8827,7 +8937,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ) {
       note(
         `${b.name} can ${{ scav: "scavenge" }[k] || k} now.` +
-          (b.id === "boy"
+          (b.id === "boy" || (b.work?.job === k && b.job === k)
             ? ""
             : k === "guard"
               ? ` Take ${b.human ? him(b) : "it"} to a guard post to put ${b.human ? him(b) : "it"} to work.`
@@ -9534,7 +9644,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
     if (job && job !== "guard") pickSide(b, job);
     const buddy = job === "hunt" ? pal(b) : null,
-      first = job === "hunt" && (buddy ? leads(b, buddy) : tracker() === b);
+      // Whoever is showing somebody how to hunt finds their own tracks
+      first =
+        job === "hunt" &&
+        (buddy
+          ? leads(b, buddy)
+          : tracker() === b || (!!b.pair && others(b).some((o) => task(o) === "learn")));
     if (!first) b.tr = null;
     b.over =
       job === "guard" ||
@@ -9546,6 +9661,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // Starving, and he left some food out
     const meal = starving(b);
     if (meal) return void (to(b, meal[0], sp * 0.9, dt, 9) && eatPile(b, meal));
+    if (job === "learn") {
+      const at = lessonSpot(b);
+      b.over = true;
+      if (to(b, safe(b, at), sp * (at.o ? 0.95 : 0.8), dt, 7) && at.o) b.f = at.o.x < b.x ? -1 : 1;
+      return;
+    }
     // Something is lying in the forest, and it has room for it. A chase comes first.
     const left = !b.load && !b.carry && !(job === "hunt" && quarry().some(ok)) && bite(b);
     b.bite = !!left;
@@ -9977,9 +10098,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     talk(
       "The hunting spot",
       now.length === 2
-        ? getAlong(a, b)
-          ? `${a.name} and ${low(b.name)} hunt here together. ${nose(a) === nose(b) ? "They're just as good as each other." : `${leads(a, b) ? a.name : b.name} is better at it, so ${leads(a, b) ? low(b.name) : low(a.name)} learns twice as fast.`}${mixed(a, b) > 1 ? " A person and a wolf are quicker together than two of the same." : ""}`
-          : `${a.name} and ${low(b.name)} don't get along anymore, so they hunt alone.`
+        ? now.some(novice)
+          ? `${(novice(a) ? b : a).name} is teaching ${calledIn(novice(a) ? a : b)} how to hunt.`
+          : getAlong(a, b)
+            ? `${a.name} and ${low(b.name)} hunt here together. ${nose(a) === nose(b) ? "They're just as good as each other." : `${leads(a, b) ? a.name : b.name} is better at it, so ${leads(a, b) ? low(b.name) : low(a.name)} learns twice as fast.`}${mixed(a, b) > 1 ? " A person and a wolf are quicker together than two of the same." : ""}`
+            : `${a.name} and ${low(b.name)} don't get along anymore, so they hunt alone.`
         : now.length
           ? `${a.name} hunts here, and there's room for one more. A person and a wolf are the best team.`
           : "There's room for two hunters. Whoever is better at it teaches the other one.",
@@ -10280,7 +10403,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     return ok(other) && (!ok(now) || daysOf(other) < daysOf(now)) ? other : now;
   };
   function pickSide(p, job) {
-    if (!both(p) || p.with || p.load || p.carry || p.log || p.mat || p.cut > 0) return;
+    if (!both(p) || novice(p) || p.with || p.load || p.carry || p.log || p.mat || p.cut > 0) return;
     if (p.human && p.meat + p.fur > 0) return;
     if (clock - (thought.get(p) ?? -9) < 1.5) return;
     thought.set(p, clock);
@@ -10384,6 +10507,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ((job === "hunt" && mayRoam(p) && room(side1, "meat") > 0) ||
             (job === "scav" && !berries && (canStore(side1) || (both(p) && canStore("forest"))))) &&
           canDo(p).includes(job)));
+    const lesson = S.helping && !p.with && job === "learn" ? lessonSpot(p) : null;
+    if (lesson) p.out = inForest(lesson) && side1 !== "forest";
     const buddy = p.out && job === "hunt" ? pal(p) : null,
       boss = buddy && !leads(p, buddy) ? buddy : p;
     // The boy's meat on the fire comes first, then what a hauler brought
@@ -10462,6 +10587,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       t = counter(p, visit);
       stop = 7;
       then = () => purchase(p, visit);
+    } else if (lesson) {
+      t = lesson;
+      stop = 7;
+      quick = lesson.o ? 1.05 : 1;
+      then = () => (p.f = (lesson.o || workOf(p).q).x < p.x ? -1 : 1);
     } else if (trip && payFor(p, "haul")) {
       t = trip.at;
       stop = p.load?.to === "mail" ? 16 : 6;
@@ -11755,6 +11885,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const n = b.bought === S.day ? b.tradeWay || 0 : 0;
     return { wildgoods: Math.max(0, n), tamegoods: Math.max(0, -n) };
   };
+  // A day of working with somebody from the other side, but never past the middle
+  const workedWith = (b) => {
+    const far = b.along === S.day ? (CFG.deaf + CFG.feral) / 2 - b.wild : 0,
+      n = Math.min(CFG.pair.along, Math.ceil(Math.abs(far)));
+    return { wildwork: far > 0 ? n : 0, tamework: far < 0 ? n : 0 };
+  };
   // ---------- Going hungry ----------
   // Whoever goes days without eating leaves, starting with the newest one. Everybody the story needs stays.
   const STAYS = ["old", "mid", "pup", "cook", "hunter", "hauler", "man", "trader", "farmer"],
@@ -12312,6 +12448,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         dinner: yes(w.dined, c.dinner),
         bell: yes(S.rung, c.bell),
         ...fromShop(w),
+        ...workedWith(w),
       };
     });
     S.mine = {
@@ -12371,6 +12508,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         shirt: yes(p.shirt, vc.shirt),
         heap: yes(heaped[p.id], vc.heap),
         ...fromShop(p),
+        ...workedWith(p),
         ...(heaped[p.id] || tooWild(p) ? {} : roomFor(bedroom(p))),
       };
     });
@@ -12810,6 +12948,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     dinner: "dinner",
     bell: "bell",
     tamegoods: "bought something from the village",
+    wildwork: "worked with a person",
+    tamework: "worked with a person",
     wildroom: "forest things in the hut",
   };
   const HUMAN_WHY = {
@@ -12839,6 +12979,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     heap: "village pile",
     wildgoods: "bought something from the forest",
     tamegoods: "bought something from the village",
+    wildwork: "worked with a wolf",
+    tamework: "worked with a wolf",
     wildroom: "forest things at home",
     tameroom: "village things at home",
   };
@@ -13909,6 +14051,24 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "Open the mailbox and turn one on. Whoever hauls will bring cooked meat or furs to the city every day, without you.",
       );
     if (S.mails.length && !S.mailSeen) side("Check the mailbox", "See what the city wants to buy.");
+    // Somebody could learn from somebody else, and nobody has done that yet
+    const lesson =
+      !S.passed &&
+      ["cook", "craft", "farm", "scav", "haul"]
+        .flatMap(sitesFor)
+        .find((w) =>
+          Object.entries(w.jobs).some(
+            ([job, n]) =>
+              n > 1 &&
+              crewOf(w.id, job).length === 1 &&
+              hands().some((b) => !b.work && !able(b, job) && !unfit(b, w, job)),
+          ),
+        );
+    if (lesson && S.payKnown)
+      side(
+        "Let them teach each other",
+        `Once a wolf or a person can do something, they can teach the rest of their side. Have somebody who can't do it yet follow you to ${workName(lesson)}, and put them to work there. They learn twice as fast as somebody working alone, and it's free until they know how.`,
+      );
     const carver = hands().sort((a, b) => b.craft - a.wood)[0];
     if (knowsWood() && S.benches.length && carver && carver.craft < 1)
       side(
@@ -14109,6 +14269,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? "Hunting until the water goes down"
           : "Waiting for the water to go down";
     if (b.shopping) return "Going shopping";
+    if (novice(b) && !b.flee) return learning(b);
     if (b.job === "trade" && !merchant(b) && !b.with)
       return !shopOf(tradeSide(b))
         ? "No shop to work in"
@@ -14321,7 +14482,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     workLine = (b) => {
       const job = jobOf(b),
         w = workOf(b);
-      return WORK.includes(job) ? `${WORKING[job]}${w ? ` at ${workName(w)}` : ""}` : "Nothing yet";
+      return WORK.includes(job)
+        ? `${w && !able(b, job) ? "Learning" : WORKING[job]}${w ? ` at ${workName(w)}` : ""}`
+        : "Nothing yet";
     },
     costOf = (b) => {
       const job = jobOf(b);
@@ -14474,6 +14637,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
                 ...(S.dinnerKnown ? { dinner: "Had dinner" } : {}),
                 ...(b.last.bell ? { bell: "Heard the bell" } : {}),
                 ...(b.last.tamegoods ? { tamegoods: "Bought something from the village" } : {}),
+                ...(b.last.wildwork ? { wildwork: "Worked with a person" } : {}),
+                ...(b.last.tamework ? { tamework: "Worked with a person" } : {}),
               },
               "wolf",
             ),
@@ -14499,6 +14664,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   ...(b.last.heap ? { heap: "Slept in the village pile" } : {}),
                   ...(b.last.wildgoods ? { wildgoods: "Bought something from the forest" } : {}),
                   ...(b.last.tamegoods ? { tamegoods: "Bought something from the village" } : {}),
+                  ...(b.last.wildwork ? { wildwork: "Worked with a wolf" } : {}),
+                  ...(b.last.tamework ? { tamework: "Worked with a wolf" } : {}),
                   ...(b.last.wildroom ? { wildroom: "Forest things at home" } : {}),
                   ...(b.last.tameroom ? { tameroom: "Village things at home" } : {}),
                 },
@@ -17161,6 +17328,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   const debug = {
     stop: false,
+    unfit: (b, id, job) => unfit(b, findWork(id), job),
+    practice,
+    novice: (b) => novice(b),
+    workedWith: (b) => workedWith(b),
     crewSpot: (b) => crewSpot(b),
     gestures: (b) => gestures(b),
     newCoat: (id) => dressWolf(id, COATS[0]),
