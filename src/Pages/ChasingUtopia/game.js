@@ -1256,7 +1256,7 @@ RECIPES.bunk = {
 };
 RECIPES.pelt = {
   name: "Fur clothes",
-  about: `For somebody in the village. +${CFG.villageComfort.pelt} comfort every day, and ${CFG.villageComfort.pelt} wilder.`,
+  about: `For somebody in the village. +${CFG.villageComfort.pelt} comfort and +${CFG.villageComfort.pelt} wildness every day.`,
   needs: { fur: 4 },
   gives: { pelt: 1 },
 };
@@ -1280,20 +1280,20 @@ RECIPES.cloth = {
 };
 RECIPES.shirt = {
   name: "Human clothes",
-  about: `For somebody in the village. +${CFG.villageComfort.shirt} comfort every day, and ${CFG.villageComfort.shirt} tamer. They can't wear fur clothes at the same time.`,
+  about: `For somebody in the village. +${CFG.villageComfort.shirt} comfort and −${CFG.villageComfort.shirt} wildness every day. They can't wear fur clothes at the same time.`,
   needs: { cloth: 3 },
   gives: { shirt: 1 },
 };
 RECIPES.vest = {
   name: "Little wolf clothes",
-  about: `For a wolf. +${CFG.wolfComfort.vest} comfort every night, and ${CFG.wolfComfort.vest} tamer. It can wear a collar too.`,
+  about: `For a wolf. +${CFG.wolfComfort.vest} comfort and −${CFG.wolfComfort.vest} wildness every night. It can wear a collar too.`,
   needs: { cloth: 2 },
   gives: { vest: 1 },
 };
 RECIPES.bell = {
   name: "Dinner bell",
   about:
-    "A hollow log, and a stick to hit it with. Ring it after sunset, instead of howling, and dinner makes everybody tamer.",
+    "A hollow log, and a stick to hit it with. Ring it after sunset instead of howling, and everybody loses wildness instead of gaining it.",
   needs: { log: 1, branch: 3 },
   work: 4,
   where: "any",
@@ -1301,7 +1301,7 @@ RECIPES.bell = {
 };
 RECIPES.heap = {
   name: "Village pile",
-  about: `Anybody who's ${CFG.deaf} wild or more sleeps here instead of at home. +${CFG.villageComfort.heap} comfort, and ${CFG.villageComfort.heap} wilder. Room for ${CFG.heapRoom}.`,
+  about: `Anybody who's ${CFG.deaf} wild or more sleeps here instead of at home. +${CFG.villageComfort.heap} comfort and +${CFG.villageComfort.heap} wildness. Room for ${CFG.heapRoom}.`,
   needs: { fur: 9, branch: 10 },
   work: 8,
   where: "village",
@@ -1316,7 +1316,7 @@ RECIPES.mailbox = {
   big: -2,
 };
 const inRoom = (k) =>
-  `+${CFG.room[k].worth} comfort for whoever sleeps here, and ${CFG.room[k].worth} ${CFG.room[k].way > 0 ? "wilder" : "tamer"}.`;
+  `+${CFG.room[k].worth} comfort and ${CFG.room[k].way > 0 ? "+" : "−"}${CFG.room[k].worth} wildness for whoever sleeps here.`;
 Object.assign(RECIPES, {
   furbed: { name: "Fur pile", about: inRoom("furbed"), needs: { fur: 3 }, work: 3, where: "hut" },
   woodbed: { name: "Wooden bed", about: inRoom("woodbed"), needs: { board: 4 }, work: 4, where: "hut" },
@@ -3079,11 +3079,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return !q || Object.values(q.has).includes(k);
     },
     cozyDone = () => S.cozyTown && furnished("hunter", "furbed") && furnished("cook", "fire");
-  // How much wilder (or tamer, below 0) a night's comfort makes somebody
+  // How much wildness a night's comfort adds, or takes away (below 0)
   const pull = (parts, kind) =>
       Object.entries(CFG.ways[kind]).reduce((a, [k, way]) => a + way * (parts[k] || 0), 0),
-    // "3 wilder", "2 tamer" or "no change"
-    turn = (n) => (n ? `${Math.abs(n)} ${n > 0 ? "wilder" : "tamer"}` : "no change");
+    // "+3", "−2" or "0"
+    signed = (n) => (n ? `${n > 0 ? "+" : "−"}${Math.abs(n)}` : "0"),
+    turn = (n) => `${signed(n)} wildness`,
+    // Everything that added wildness last night, and everything that took it away
+    upDown = (parts, kind) =>
+      Object.entries(CFG.ways[kind]).reduce(
+        ([up, down], [k, way]) => (way > 0 ? [up + (parts[k] || 0), down] : [up, down + (parts[k] || 0)]),
+        [0, 0],
+      );
   // He's looked after everybody else. Now it's his turn.
   // Everything he learned over there was making him tamer the whole time, and he's the last one to notice.
   const lookAtSelf = () => {
@@ -3109,7 +3116,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   () =>
                     talk(
                       "You still can",
-                      "It sounds a little different than it used to.\n\nYour own comfort counts from now on, and it changes you like it changes everybody else. What the wolves do makes you wilder, and what the people do makes you tamer. Today's list shows both halves.",
+                      "It sounds a little different than it used to.\n\nYour own comfort counts from now on, and it changes you like it changes everybody else. What the wolves do adds wildness, and what the people do takes it away. The top of the screen shows both, and what they add up to.",
                       [
                         [
                           "Look both ways",
@@ -3131,7 +3138,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // The morning after the first dinner: what comfort does to a wolf
   const howWild = (list, kind) =>
-    list.map((o) => `${o.name}: ${turn(pull(o.last, kind))}, now ${Math.round(o.wild)}`).join("\n");
+    list.map((o) => `${o.name}: ${turn(pull(o.last, kind))}, now ${Math.round(o.wild)} wild`).join("\n");
   function wolfMorning() {
     S.wildWolf = true;
     const w = CFG.wolfComfort;
@@ -3144,7 +3151,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "Wild and tame",
-              `Comfort changes whoever gets it. Everybody is somewhere between 0 (tame) and 100 (wild).\n\nThings from the village make a wolf tamer: a bed ${w.bed}, being petted ${w.pet}, a fire ${w.fire}. Things wolves have always done make them wilder: howling ${w.howl}, catching something ${w.hunt}.`,
+              `Comfort changes whoever gets it. Everybody is somewhere between 0 (tame) and 100 (wild).\n\nThings from the village take wildness away: a bed is −${w.bed}, being petted is −${w.pet}, and a fire is −${w.fire}. Things wolves have always done add it: howling is +${w.howl}, and catching something is +${w.hunt}.`,
               [
                 [
                   "Look at the wolves",
@@ -3186,7 +3193,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       scene = () =>
         talk(
           "The hunter",
-          "He pokes it with his foot. He sits on it. Then he lies down with his boots on, and he doesn't get up again.\n\nIt smells like the forest, so it'll make him a little wilder.",
+          "He pokes it with his foot. He sits on it. Then he lies down with his boots on, and he doesn't get up again.\n\nIt smells like the forest, so he'll gain a little wildness.",
           [
             [
               "Leave him there",
@@ -3205,7 +3212,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       scene = () =>
         talk(
           "The cook",
-          "He holds his hands out to it. Then he turns around and warms the other side.\n\nIt's a village thing, so it'll make him a little tamer.",
+          "He holds his hands out to it. Then he turns around and warms the other side.\n\nIt's a village thing, so he'll lose a little wildness.",
           [["Warm your other side too", save]],
         );
   }
@@ -3223,14 +3230,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "It changes people too",
-              `It works the same way over here. Things from the forest make people wilder: a fur pile ${CFG.room.furbed.worth}, a day in the forest ${v.forest}, howling back ${v.howl}. Things from the village make them tamer: a fire ${CFG.room.fire.worth}, a storehouse that's half full ${v.store}.\n\n${howWild(two, "person")}`,
+              `It works the same way over here. Things from the forest add wildness: a fur pile is +${CFG.room.furbed.worth}, a day in the forest is +${v.forest}, and howling back is +${v.howl}. Things from the village take it away: a fire is −${CFG.room.fire.worth}, and a storehouse that's half full is −${v.store}.\n\n${howWild(two, "person")}`,
               [
                 [
                   "Look at everybody",
                   () =>
                     talk(
                       "The village",
-                      `People start at 0, and nobody can get any tamer than that. The village wants to be between ${CFG.deaf} and ${CFG.feral} too, so it needs more of the forest in it.\n\n${ZONES}\n\nThe village has its own bar now.`,
+                      `People start at 0, and nobody can go any lower than that. The village wants to be between ${CFG.deaf} and ${CFG.feral} too, so it needs more of the forest in it.\n\n${ZONES}\n\nThe village has its own bar now.`,
                       [["Keep going", save]],
                     ),
                 ],
@@ -3616,7 +3623,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "You learned to make a dinner bell",
-              `It's a hollow log and a stick. Build one anywhere, and ring it after sunset instead of howling.\n\nEverybody still gets dinner, and the same comfort. But a howl makes them ${CFG.wolfComfort.howl} wilder, and the bell makes them ${CFG.wolfComfort.bell} tamer. You can only call them once a night.`,
+              `It's a hollow log and a stick. Build one anywhere, and ring it after sunset instead of howling.\n\nEverybody still gets dinner, and the same comfort. But a howl is +${CFG.wolfComfort.howl} wildness, and the bell is −${CFG.wolfComfort.bell} wildness. You can only call them once a night.`,
               [["Bonk", save]],
             ),
         ],
@@ -3665,7 +3672,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "You learned to make fur clothes",
-              `They take ${RECIPES.pelt.needs.fur} furs. Make them at a crafting spot, then click on somebody in the village who's next to you to put them on.\n\nWhoever wears them gets +${CFG.villageComfort.pelt} comfort a day, and gets ${CFG.villageComfort.pelt} wilder.`,
+              `They take ${RECIPES.pelt.needs.fur} furs. Make them at a crafting spot, then click on somebody in the village who's next to you to put them on.\n\nWhoever wears them gets +${CFG.villageComfort.pelt} comfort and +${CFG.villageComfort.pelt} wildness a day.`,
               [["Keep going", save]],
             ),
         ],
@@ -4335,7 +4342,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     Object.assign(boy(), { x: seat.x, y: seat.y + 9, mv: false, f: 1 });
     if (S.rocked === S.day) return;
     S.rocked = S.day;
-    if (S.goalsTold) pop(seat.x, seat.y - 34, `+${CFG.humanHalf.chair} comfort tonight`, "#ffcf8a");
+    if (S.goalsTold) pop(seat.x, seat.y - 34, `−${CFG.humanHalf.chair} wildness tonight`, "#ffcf8a");
   }
   function askOld() {
     talk(
@@ -4535,10 +4542,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     (b.id === "hauler" && !S.tasted && "The one with his arms out") ||
     (b.id === "man" && !S.tasted && "The man in the rocking chair") ||
     b.name;
+  // What something from the village does for a wolf
+  const tonight = (n) => `+${n} comfort${S.wildWolf ? `, −${n} wildness` : ""} tonight`;
   function treat(b) {
     unpocket("treat", 1);
     b.treated = true;
-    pop(b.x, b.y - 18, "+3 comfort tonight", "#ffcf8a");
+    pop(b.x, b.y - 18, tonight(CFG.wolfComfort.treat), "#ffcf8a");
   }
   function collar(b, on) {
     if (on) unpocket("collar", 1);
@@ -4647,7 +4656,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "You made a bone whistle",
-              `Open any station and blow it there. The best ${CFG.whistle.most} who know how to do that work come running, and you pick who stays.\n\nAnybody who already has a station stays where they are. It doesn't make anybody wilder or tamer.`,
+              `Open any station and blow it there. The best ${CFG.whistle.most} who know how to do that work come running, and you pick who stays.\n\nAnybody who already has a station stays where they are. It doesn't change anybody's wildness.`,
               [["Hang it around your neck", save]],
             ),
         ],
@@ -4736,7 +4745,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     b.f = boy().x < b.x ? -1 : 1;
     const at = seenAt(b);
     pop(at.x, at.y - 18, "♥", "#ff9db0");
-    pop(at.x, at.y - 30, "+1 comfort tonight", "#ff9db0");
+    pop(at.x, at.y - 30, tonight(CFG.wolfComfort.pet), "#ff9db0");
   }
 
   // ---------- Eating ----------
@@ -7764,7 +7773,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       late: CFG.city.late,
       warn:
         boy().wild > CFG.city.wild
-          ? `They only take people who are ${CFG.city.wild} wild or less. You're ${Math.round(boy().wild)}, so get tamer before the morning.`
+          ? `They only take people who are ${CFG.city.wild} wild or less. You're ${Math.round(boy().wild)}, so lose some wildness before the morning.`
           : "",
     },
     owed: S.owed,
@@ -7918,7 +7927,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "You learned to make little wolf clothes",
-              `It's a shirt with four sleeves. They take ${RECIPES.vest.needs.cloth} cloth.\n\nClick on a wolf next to you to put them on. It's +${CFG.wolfComfort.vest} comfort every night, and it makes a wolf ${CFG.wolfComfort.vest} tamer. A wolf can wear a collar too, so be careful, or you'll end up with a dog.`,
+              `It's a shirt with four sleeves. They take ${RECIPES.vest.needs.cloth} cloth.\n\nClick on a wolf next to you to put them on. It's +${CFG.wolfComfort.vest} comfort and −${CFG.wolfComfort.vest} wildness every night. A wolf can wear a collar too, so be careful, or you'll end up with a dog.`,
               [["Laugh a little", save]],
             ),
         ],
@@ -11354,8 +11363,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
               talk(
                 "You taught the village to howl",
                 S.comfort
-                  ? `From now on, when the pack howls at night, the village howls back. It's +${CFG.villageComfort.howl} comfort for everyone over there, and it makes them a little wilder.`
-                  : "From now on, when the pack howls at night, the village howls back. It makes them a little wilder.",
+                  ? `From now on, when the pack howls at night, the village howls back. It's +${CFG.villageComfort.howl} comfort and +${CFG.villageComfort.howl} wildness for everyone over there.`
+                  : "From now on, when the pack howls at night, the village howls back.",
                 [["One more time", () => (serve(), save())]],
               ),
           ],
@@ -11375,11 +11384,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // ---------- Days ----------
   // Sleeping in daylight skips to nightfall. Sleeping any later skips to morning.
   // The time really passes, so everyone keeps working while you sleep.
+  // A few things are only comfort until he finds out what else they do
+  const wildAbout = (id) => {
+    const { about } = RECIPES[id];
+    if ((id === "chair" || id === "bunk") && goalsOn())
+      return about.replace(/\+(\d+) comfort/, "−$1 wildness");
+    if (id === "bed" && S.wildWolf) return about.replace(/\+(\d+) comfort/, "+$1 comfort and −$1 wildness");
+    return about;
+  };
   // What the things in a hut add
   const roomNote = (hut) => {
     const { wildroom, tameroom } = roomFor(hut);
     return wildroom + tameroom
-      ? ` What's in here is ${[wildroom && `+${wildroom} for your wolf half`, tameroom && `+${tameroom} for your human half`].filter(Boolean).join(" and ")}.`
+      ? ` What's in here is ${[wildroom && `+${wildroom} wildness`, tameroom && `−${tameroom} wildness`].filter(Boolean).join(" and ")}.`
       : "";
   };
   function sleepTalk(hut = null) {
@@ -11390,12 +11407,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
         (hut?.camp ? " By the fire?" : hut && hut !== DOOR ? " In here?" : ""),
       hut && !nap
         ? hut === DOOR
-          ? `It's warm, and somebody's tail is in your mouth.\n\nIt's +${CFG.wolfHalf.pile + CFG.denHalf.den} for your wolf half, and up to +${CFG.denHalf.room + CFG.denHalf.hearth + CFG.denHalf.bunk} for your human half.`
+          ? `It's warm, and somebody's tail is in your mouth.\n\nIt's +${CFG.wolfHalf.pile + CFG.denHalf.den} wildness for the pack, and up to −${CFG.denHalf.room + CFG.denHalf.hearth + CFG.denHalf.bunk} wildness for the roof, a fire and your own bed.`
           : hut.camp
-            ? `The ground is hard, but it's warm here. The cook moves over a little.\n\nIt's +${CFG.humanHalf.fire} for your human half.`
+            ? `The ground is hard, but it's warm here. The cook moves over a little.\n\nIt's −${CFG.humanHalf.fire} wildness.`
             : inForest(hut)
-              ? `It's warm, and nobody's tail is in your mouth. The wolves will wonder where you are.\n\nIt's +${CFG.woodsHalf} for both of your halves, so the hut itself won't change you.${roomNote(hut)}`
-              : `Nobody snores. Nobody kicks. It's so quiet that you can hear yourself think in words.\n\nIt's +${CFG.humanHalf.fire + CFG.townHalf} for your human half.${roomNote(hut)}${hut.mine ? "" : "\n\nIt isn't yours yet. Put a bed in here if you want to keep it."}`
+              ? `It's warm, and nobody's tail is in your mouth. The wolves will wonder where you are.\n\nIt's +${CFG.woodsHalf} and −${CFG.woodsHalf}, so the hut itself won't change your wildness.${roomNote(hut)}`
+              : `Nobody snores. Nobody kicks. It's so quiet that you can hear yourself think in words.\n\nIt's −${CFG.humanHalf.fire + CFG.townHalf} wildness.${roomNote(hut)}${hut.mine ? "" : "\n\nIt isn't yours yet. Put a bed in here if you want to keep it."}`
         : left.length
           ? "Still on today's list: " + left.map((x) => low(x.label)).join(", ") + "."
           : "",
@@ -11476,10 +11493,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       plainFed = had("berries") + had("carrot"),
       // He hasn't heard about wild and tame yet
       // way: 1 is wilder, -1 is tamer, and 0 doesn't change anybody. It's what color the number is
-      plain = (rows, knows) =>
+      plain = (rows, knows, many) =>
         rows.map((x) => ({
           ...x,
           way: knows ? (/wilder$/.test(x.more) ? 1 : /tamer$/.test(x.more) ? -1 : 0) : 0,
+          each: x.worth / Math.max(1, many), // how much wildness that is for each of them
           more: x.more && x.more.replace(/(, )?(wilder|tamer)$/, ""),
         }));
     return {
@@ -11542,10 +11560,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
                     tonight: true,
                     one: "sleep",
                     more: S.den
-                      ? "or up to 3 in the den. A forest hut is 2 for both halves"
+                      ? "or up to −3 in the den. A forest hut is +2 and −2"
                       : S.fire && !nearFire()
                         ? "Your fire is too far from the pile"
-                        : `${b.fire + CFG.townHalf} in a village hut`,
+                        : `−${b.fire + CFG.townHalf} in a village hut`,
                     worth: S.den ? b.fire + CFG.townHalf : b.fire,
                   },
                 ]
@@ -11619,6 +11637,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
               { label: "Pet each wolf", more: `${pets} of ${n}, tamer`, done: pets === n, worth: c.pet * n },
             ],
             S.wildWolf,
+            n,
           )
         : [],
       town: S.cozyTown
@@ -11678,9 +11697,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
                 : []),
             ],
             S.wildTown,
+            folks,
           )
         : [],
     };
+  }
+  // What his list adds up to so far. Where he sleeps still counts after that.
+  function soFar() {
+    const done = today().mine.filter((x) => x.done),
+      add = (rows) => rows.reduce((a, x) => a + x.worth, 0),
+      up = add(done.filter((x) => !x.human)),
+      down = add(done.filter((x) => x.human));
+    return { up, down, net: up - down };
   }
   // Each goal's list is a quest until he fills the whole thing in on one day.
   // He can't do two calls or sleep in two places, so either one counts.
@@ -12543,7 +12571,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // Every comfort made somebody a little wilder, or a little tamer
     // Nothing changes before he's about to find out about it
     if (goalsOn()) shift(boy(), pull(S.mine, "boy"));
-    if (goalsOn() && !slept) S.news.push(`You stayed up all night. That's ${CFG.awake} wilder.`);
+    if (goalsOn() && !slept) S.news.push(`You stayed up all night. That's +${CFG.awake} wildness.`);
     if (S.wildWolf || S.dinnerKnown) for (const w of pack) shift(w, pull(w.last, "wolf"));
     if (S.wildTown || S.cozyDay) for (const p of S.people) shift(p, pull(p.last, "person"));
     // The mail came
@@ -12804,7 +12832,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
             return {
               name: b.name,
               have: personTotal(b),
-              why: `${why(b.last, b.human ? TOWN_WHY : WOLF_WHY, kind)}. ${turn(pull(b.last, kind))}, now ${Math.round(b.wild)} wild${tooWild(b) ? ". Lives in the forest" : tooTame(b) ? ". Lives in the village" : ""}`,
+              why: `${why(b.last, b.human ? TOWN_WHY : WOLF_WHY, kind)}${upDown(b.last, kind).some(Boolean) ? " = " : ". "}${turn(pull(b.last, kind))}, now ${Math.round(b.wild)} wild${tooWild(b) ? ". Lives in the forest" : tooTame(b) ? ". Lives in the village" : ""}`,
             };
           }),
       row = (k) => {
@@ -12853,7 +12881,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ...(shared ? [`You shared ${shared} of the meat you were carrying.`] : []),
         ...(S.pay.pack ? [`You paid ${S.pay.pack} meat for extra jobs.`] : []),
       ],
-      mine: goalsOn() ? { wolf: wolfHalf(), human: humanHalf(), parts: myParts() } : null,
+      mine: goalsOn() ? { ...myNight(), parts: myParts() } : null,
       wild: goalsOn() ? { from: Math.round(was[0]?.wild ?? 100), to: boy().wild } : null,
       forest: S.wildWolf
         ? {
@@ -12984,15 +13012,28 @@ export function createGame(canvas, onUi, saveNo = 1) {
     wildroom: "forest things at home",
     tameroom: "village things at home",
   };
-  // {w:+3} is wilder and {t:+3} is tamer. The page turns them into colors
-  const why = (parts, names, kind) =>
-    Object.keys(names)
-      .filter((k) => parts[k])
-      .map((k) => {
-        const way = CFG.ways[kind][k];
-        return `${names[k]} ${way ? `{${way > 0 ? "w" : "t"}:+${parts[k]}}` : `+${parts[k]}`}`;
-      })
-      .join(", ") || "nothing";
+  // {w:+3} adds wildness and {t:−3} takes it away. The page turns them into colors. What's only comfort comes first.
+  const why = (parts, names, kind) => {
+    const got = Object.keys(names).filter((k) => parts[k]),
+      way = (k) => CFG.ways[kind][k] || 0,
+      list = (keys, say) => keys.map((k) => `${names[k]} ${say(k)}`).join(", ");
+    return (
+      [
+        list(
+          got.filter((k) => !way(k)),
+          (k) => `+${parts[k]} comfort`,
+        ),
+        list(got.filter(way), (k) => `{${way(k) > 0 ? "w" : "t"}:${signed(way(k) * parts[k])}}`),
+      ]
+        .filter(Boolean)
+        .join(". ") || "nothing"
+    );
+  };
+  // His own night: what added wildness, what took it away, and where that got him
+  const myNight = () => {
+    const [up, down] = upDown(S.mine, "boy");
+    return { up, down, net: up - down, wild: Math.round(boy().wild), low: deaf(), high: feral() };
+  };
   const myParts = () => myRows().map(([label, got, worth, human]) => [label, got, worth, human ? -1 : 1]);
   const myRows = () => [
     ["Ate like a wolf", S.mine.meal, CFG.wolfHalf.meal],
@@ -13004,6 +13045,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     ...(S.mine.den ? [["Slept in the den", S.mine.den, CFG.denHalf.den]] : []),
     ["Howled", S.mine.howl, CFG.wolfHalf.howl],
     ["Tracked or hunted", S.mine.hunt, CFG.wolfHalf.hunt],
+    ...(S.mine.awake ? [["Stayed up all night", S.mine.awake, CFG.awake]] : []),
     ...(S.mine.wildroom ? [["Forest things in the hut", S.mine.wildroom, S.mine.wildroom]] : []),
     ["Ate like a person", S.mine.cooked, CFG.humanHalf.cooked, true],
     ...(S.mine.bell ? [["Rang the bell", S.mine.bell, CFG.bellHalf, true]] : []),
@@ -14118,8 +14160,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       id === "fire" && hutIn
         ? inRoom("fire")
         : id === "bed" && S.den
-          ? RECIPES.bed.about.replace("in the pile", "in the den")
-          : RECIPES[id].about,
+          ? wildAbout(id).replace("in the pile", "in the den")
+          : wildAbout(id),
     needs: Object.entries(RECIPES[id].needs).map(([m, n]) => ({
       id: m,
       name: THINGS[m],
@@ -14215,12 +14257,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       [
         "treat",
         "Dog treat",
-        `+${CFG.wolfComfort.treat} comfort for one wolf tonight, and ${CFG.wolfComfort.treat} tamer.`,
+        `+${CFG.wolfComfort.treat} comfort and −${CFG.wolfComfort.treat} wildness for one wolf tonight.`,
       ],
       [
         "collar",
         "Sparkly collar",
-        `+${CFG.wolfComfort.collar} comfort every night for the wolf who wears it. It gets ${CFG.wolfComfort.collar} tamer every night too. People aren't scared of a wolf who wears one.`,
+        `+${CFG.wolfComfort.collar} comfort and −${CFG.wolfComfort.collar} wildness every night for the wolf who wears it. People aren't scared of a wolf who wears one.`,
       ],
       ["lantern", "Lantern", "A fire that nobody is scared of. Hang it near the pile."],
     ].map(([id, name, about]) => ({
@@ -14743,7 +14785,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ...(S.village ? [["people", "Village"]] : []),
       ],
       you: {
-        comfort: goalsOn() ? { wolf: wolfHalf(), human: humanHalf(), parts: myParts() } : null,
+        comfort: goalsOn() ? { ...myNight(), parts: myParts() } : null,
         wild: goalsOn()
           ? {
               n: me.wild,
@@ -14898,7 +14940,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         note: soFar ? `Today so far: ${turn(soFar)}` : "",
         how: listQuest(
           "you",
-          `The wolf half makes you wilder, and the human half makes you tamer. Staying up all night makes you ${CFG.awake} wilder. It all adds up in the morning.`,
+          `The wolf half of the list adds wildness, and the human half takes it away. Staying up all night is +${CFG.awake} wildness. It all adds up in the morning.`,
         ),
       },
       side(
@@ -14914,7 +14956,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "Village",
         listQuest(
           "village",
-          `People between ${CFG.deaf} and ${CFG.feral} wild take extra food to the forest when it has less. A day in the forest makes somebody ${v.forest} wilder. At 100, they want to live there.`,
+          `People between ${CFG.deaf} and ${CFG.feral} wild take extra food to the forest when it has less. A day in the forest is +${v.forest} wildness. At 100, they want to live there.`,
         ),
       ),
     ];
@@ -15045,18 +15087,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
               open: menu === "slot" ? slotMenu() : null,
             },
       energy: S.stage === "wake" ? null : { have: Math.ceil(S.energy), max: CFG.energy },
-      comfort: goalsOn() ? { wolf: wolfHalf(), human: humanHalf(), most: humanBest() } : null,
+      comfort: goalsOn() ? myNight() : null,
       land: (here() === "forest" ? S.wildWolf : S.wildTown) ? sideComfort(here()) : null,
-      // He speaks wolf as well as he's wild, and that goes with him to both sides. He doesn't know about it until he
-      // looks at himself.
       langs: !S.phrases.length
         ? []
-        : [
-            ...(goalsOn() ? [{ name: "Wolf", n: Math.round(boy().wild), low: deaf() }] : []),
-            ...(here() === "village" ? [{ name: "Latin", n: S.lang, low: false }] : []),
-          ],
+        : [...(here() === "village" ? [{ name: "Latin", n: S.lang, low: false }] : [])],
       goals: talking || placing || shop ? null : quests(),
-      today: !talking && !placing && !shop && todayOn() ? today() : null,
+      today:
+        !talking && !placing && !shop && todayOn() ? { ...today(), soFar: goalsOn() ? soFar() : null } : null,
       // Until he counts himself, the list is just for whichever side he's on
       view: goalsOn()
         ? { ...S.view }

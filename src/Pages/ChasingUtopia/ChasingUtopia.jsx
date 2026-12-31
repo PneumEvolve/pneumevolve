@@ -17,56 +17,44 @@ const SKY = { light: "Light", dusk: "Getting dark", dark: "Dark", dawn: "Getting
 // One moon for each of the 6 days, and then it starts over
 const MOON = ["Full moon", "Half moon", "Crescent moon", "New moon", "Crescent moon", "Half moon"];
 
-// Green is wilder and purple is tamer, everywhere
+// Green adds wildness and purple takes it away, everywhere. Comfort doesn't have a color.
 const TINT = { 1: "var(--cu-leaf)", [-1]: "#c9a9ff" };
-const Way = ({ way, children }) => (
-  <b style={way ? { color: TINT[way] } : undefined}>
+const signed = (n) => (n ? `${n > 0 ? "+" : "−"}${Math.abs(n)}` : "0");
+const Wild = ({ n, children }) => (
+  <b style={n ? { color: TINT[Math.sign(n)] } : undefined}>
+    {signed(n)}
     {children}
-    {way ? <span className="cu-hide">{way > 0 ? " wilder" : " tamer"}</span> : null}
   </b>
 );
-// Finds the comfort in a sentence and colors it. "+3 comfort every day, and 3 wilder" is all one color.
+// Finds the wildness in a sentence and colors it. {w:...} and {t:...} are marks from the game.
 function Tint({ children }) {
   if (typeof children !== "string") return children;
-  const w = /wilder/.test(children),
-    m = /tamer/.test(children),
-    whole = w === m ? 0 : w ? 1 : -1;
-  return children.split(/(?<=[.!?\n])/).map((part, i) => {
-    const both = /\d+ wilder/.test(part) && /\d+ tamer/.test(part),
-      all = both ? 0 : /\d+ wilder/.test(part) ? 1 : /\d+ tamer/.test(part) ? -1 : whole;
-    return part
-      .split(/(\{[wt]:[^}]*\}|\d+ wilder|\d+ tamer|\+\d+ for your (?:wolf|human) half|\+\d+ comfort)/)
-      .map((x, j) => {
-        const mark = x.match(/^\{([wt]):(.*)\}$/),
-          way = mark
-            ? { w: 1, t: -1 }[mark[1]]
-            : j % 2 === 0
-              ? 0
-              : /wilder|wolf/.test(x)
-                ? 1
-                : /tamer|human/.test(x)
-                  ? -1
-                  : all;
-        return way ? (
-          <span key={`${i}-${j}`} style={{ color: TINT[way], fontWeight: 700 }}>
-            {mark ? mark[2] : x}
-          </span>
-        ) : (
-          x
-        );
-      });
+  return children.split(/(\{[wt]:[^}]*\}|[+−]\d+ wildness)/).map((x, i) => {
+    if (i % 2 === 0) return x;
+    const mark = x.match(/^\{([wt]):(.*)\}$/),
+      way = mark ? { w: 1, t: -1 }[mark[1]] : x[0] === "+" ? 1 : -1;
+    return (
+      <span key={i} style={{ color: TINT[way], fontWeight: 700 }}>
+        {mark ? mark[2] : x}
+      </span>
+    );
   });
 }
 
-// The boy's comfort, with a half for each side
-function Halves({ wolf, human, most = 10 }) {
+// What added wildness and what took it away, and what that comes to
+const Sum = ({ up, down, net, short }) => (
+  <span style={{ whiteSpace: "nowrap" }}>
+    <b style={{ color: TINT[1] }}>+{up}</b> <b style={{ color: TINT[-1] }}>−{down}</b> ={" "}
+    <Wild n={net}>{short ? "" : " wildness"}</Wild>
+  </span>
+);
+function Halves({ up, down, net, short }) {
+  const most = Math.max(10, up, down); // the den and a few other things go past 10
   return (
     <>
-      <Bar value={wolf} max={10} className="cu-half" />
-      <Bar value={human} max={most} className="cu-half cu-human" color={TINT[-1]} />
-      <b>
-        {wolf + human}/{10 + most}
-      </b>
+      <Bar value={up} max={most} className="cu-half" />
+      <Bar value={down} max={most} className="cu-half cu-human" color={TINT[-1]} />
+      <Sum up={up} down={down} net={net} short={short} />
     </>
   );
 }
@@ -168,41 +156,35 @@ function Header({ ui, slot, onSaves, onSound }) {
       {ui.comfort && (
         <span
           className="cu-stat"
-          title="Your comfort last night. The wolf half counts for the forest, the human half for the village."
+          title={`You're ${ui.comfort.wild} wild. Below 30, the wolves can't understand you. Above 70, the village can't. The bars are last night: green added wildness, and purple took it away.`}
         >
-          You <Halves {...ui.comfort} />
+          You{" "}
+          <span style={{ whiteSpace: "nowrap" }}>
+            <b style={ui.comfort.low || ui.comfort.high ? { color: "var(--cu-warm)" } : undefined}>
+              {ui.comfort.wild}
+            </b>{" "}
+            wild
+          </span>{" "}
+          {/* There isn't room for the whole word on a phone */}
+          <Halves {...ui.comfort} short={window.innerWidth <= 640} />
         </span>
       )}
       {ui.land && (
         <span
           className="cu-stat"
-          title={`${ui.land.name} comfort last night. ${ui.land.need} or more is a good night.`}
+          title={`The ${ui.land.name.toLowerCase()} had ${ui.land.have} comfort last night. It takes ${ui.land.need} for a good night.`}
         >
           {ui.land.name}{" "}
-          <Bar value={ui.land.have} max={ui.land.best} color={ui.side === "forest" ? TINT[1] : TINT[-1]} />
+          <Bar value={ui.land.have} max={ui.land.need} color={ui.side === "forest" ? TINT[1] : TINT[-1]} />
           <b>
-            {ui.land.have}/{ui.land.best}
+            {ui.land.have}/{ui.land.need}
           </b>
           <Nights n={ui.land.nights} of={ui.land.of} />
         </span>
       )}
-      {ui.langs.map(({ name, n, low }) => (
-        <span
-          key={name}
-          className="cu-stat cu-lang"
-          title={
-            name === "Wolf"
-              ? "How wild you are, and how well you understand the wolves. Below 30, they're just noise. Above 70, the village is."
-              : "How well you understand the village"
-          }
-        >
-          {name}{" "}
-          <Bar
-            value={n}
-            max={100}
-            className={name === "Latin" ? "cu-words" : low ? "cu-wild cu-tame" : "cu-wild"}
-            color={name === "Wolf" && !low ? TINT[1] : undefined}
-          />
+      {ui.langs.map(({ name, n }) => (
+        <span key={name} className="cu-stat cu-lang" title="How well you understand the village">
+          {name} <Bar value={n} max={100} className="cu-words" />
           <b>{n}</b>
         </span>
       ))}
@@ -538,10 +520,11 @@ function Pocket({ pocket, onSlot, onDo }) {
   );
 }
 
-// What counts toward tomorrow morning's comfort, and what's done already.
+// What counts toward tomorrow morning, and what's done already.
 // One page for each half of the boy. The pack is on the wolf page, and the village is on the human one.
+// His own list is wildness. The pack's and the village's lists are comfort, with the wildness for each of them under it.
 function Today({ today, page }) {
-  const list = (title, rows) => (
+  const list = (title, rows, his) => (
     <div className="cu-list">
       <h3>{title}</h3>
       <ul>
@@ -553,7 +536,18 @@ function Today({ today, page }) {
             <span>
               {x.label} {x.more && <small>{x.more}</small>}
             </span>
-            <Way way={x.way ?? (x.human ? -1 : 1)}>+{x.worth}</Way>
+            {his ? (
+              <Wild n={x.human ? -x.worth : x.worth} />
+            ) : (
+              <span style={{ textAlign: "right" }}>
+                <b>+{x.worth}</b>
+                {x.way ? (
+                  <small style={{ display: "block", color: TINT[x.way] }}>
+                    {signed(x.way * x.each)} each
+                  </small>
+                ) : null}
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -561,13 +555,19 @@ function Today({ today, page }) {
   );
   return (
     <>
+      {today.soFar && (
+        <div className="cu-list" title="Where you sleep tonight still counts after this">
+          So far: <Sum {...today.soFar} />
+        </div>
+      )}
       {today.mine.length > 0 &&
         list(
-          page === "human" ? "You (purple is tamer)" : "You (green is wilder)",
+          page === "human" ? "You: less wild" : "You: more wild",
           today.mine.filter((x) => !!x.human === (page === "human")),
+          true,
         )}
-      {page === "wolf" && today.pack.length > 0 && list("The pack", today.pack)}
-      {page === "human" && today.town.length > 0 && list("The village", today.town)}
+      {page === "wolf" && today.pack.length > 0 && list("The pack's comfort", today.pack)}
+      {page === "human" && today.town.length > 0 && list("The village's comfort", today.town)}
     </>
   );
 }
@@ -771,14 +771,33 @@ function MenuTop({ title, hotkey, onClose }) {
   );
 }
 
-// Where comfort came from: [label, got, worth, wilder (1) or tamer (-1)]
-function Parts({ parts }) {
+// Where last night's numbers came from: [label, got, worth, adds wildness (1) or takes it away (-1)]
+// For wolves and people, comfort is in its own column. For him, there's only wildness.
+function Parts({ parts, comfort }) {
   return (
     <ul className="cu-parts">
+      {comfort && (
+        <li className="cu-none">
+          <span />
+          <span style={{ display: "flex", gap: 12, fontSize: 14 }}>
+            <span>Comfort</span>
+            <span style={{ width: 62, textAlign: "right" }}>Wildness</span>
+          </span>
+        </li>
+      )}
       {parts.map(([label, got, worth, way]) => (
         <li key={label} className={got ? undefined : "cu-none"}>
           <span>{label}</span>
-          <Way way={got ? way : 0}>{got ? `+${got}` : `0 of ${worth}`}</Way>
+          {!got ? (
+            <b style={comfort && { marginRight: 74 }}>0 of {worth}</b>
+          ) : comfort ? (
+            <span style={{ display: "flex", gap: 12, flex: "none" }}>
+              <b>+{got}</b>
+              <span style={{ width: 62, textAlign: "right" }}>{way ? <Wild n={way * got} /> : null}</span>
+            </span>
+          ) : (
+            <Wild n={way * got} />
+          )}
         </li>
       ))}
     </ul>
@@ -899,8 +918,11 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
           </dl>
           {who.comfort && (
             <div>
-              <h3>Comfort last night: {who.comfort.have}</h3>
-              <Parts parts={who.comfort.parts} />
+              <h3>
+                Last night: {who.comfort.have} comfort,{" "}
+                <Wild n={who.comfort.parts.reduce((a, [, got, , way]) => a + got * way, 0)}> wildness</Wild>
+              </h3>
+              <Parts parts={who.comfort.parts} comfort />
             </div>
           )}
         </div>
@@ -986,12 +1008,13 @@ function Who({ menu, onGesture, onSwap, onJob, onClose }) {
   );
 }
 
-// What makes a good night, and how many there have been
-function Good({ side }) {
+// If last night was a good night, and how many there have been
+function Good({ side, have }) {
+  const short = side.need - have;
   return (
     <>
-      {side.need} or more is a good night.
-      {side.of > 0 && ` ${side.of} in a row bring somebody new. That's ${side.nights} so far.`}
+      {short > 0 ? `That's ${short} short of a good night.` : "That was a good night."}
+      {side.of > 0 && ` ${side.of} good nights in a row bring somebody new. That's ${side.nights} so far.`}
     </>
   );
 }
@@ -1069,15 +1092,6 @@ function Panel({ menu, onTab, onJob, onClose }) {
               ))}
             </ul>
           </section>
-          {you.comfort && (
-            <section>
-              <h3>Comfort last night</h3>
-              <p className="cu-row">
-                <Halves {...you.comfort} />
-              </p>
-              <Parts parts={you.comfort.parts} />
-            </section>
-          )}
           {you.wild && (
             <section>
               <h3>How wild you are</h3>
@@ -1086,9 +1100,18 @@ function Panel({ menu, onTab, onJob, onClose }) {
               </p>
               <p>{you.wild.text}</p>
               <p>
-                Every comfort changes you a little. Your wolf half makes you wilder, and your human half makes
-                you tamer.
+                Everything you do in a day changes your wildness a little. The wolf half adds it, and the
+                human half takes it away.
               </p>
+            </section>
+          )}
+          {you.comfort && (
+            <section>
+              <h3>Last night</h3>
+              <p className="cu-row">
+                <Halves {...you.comfort} />
+              </p>
+              <Parts parts={you.comfort.parts} />
             </section>
           )}
           <section>
@@ -1183,9 +1206,10 @@ function Panel({ menu, onTab, onJob, onClose }) {
           )}
           {menu.forest && (
             <p className="cu-note">
-              The forest was at <b>{menu.forest.have}</b> of {menu.forest.best} last night. That's everybody
-              who lives there added up{menu.forest.mine ? `, plus your wolf half (${menu.forest.mine})` : ""}.{" "}
-              <Good side={menu.forest} />
+              The forest had <b>{menu.forest.have}</b> comfort last night, and it takes{" "}
+              <b>{menu.forest.need}</b> for a good night. That's everybody who lives there added up
+              {menu.forest.mine ? `, plus your wolf half (${menu.forest.mine})` : ""}.{" "}
+              <Good side={menu.forest} have={menu.forest.have} />
             </p>
           )}
           {menu.forest && <Supplies title="The forest has" things={menu.forest.things} />}
@@ -1197,10 +1221,10 @@ function Panel({ menu, onTab, onJob, onClose }) {
         <>
           {menu.stock?.comfort && (
             <p className="cu-note">
-              The village was at <b>{menu.stock.comfort.have}</b> of {menu.stock.comfort.best} last night.
-              That's everybody who lives there added up
+              The village had <b>{menu.stock.comfort.have}</b> comfort last night, and it takes{" "}
+              <b>{menu.stock.comfort.need}</b> for a good night. That's everybody who lives there added up
               {menu.stock.comfort.mine ? `, plus your human half (${menu.stock.comfort.mine})` : ""}.{" "}
-              <Good side={menu.stock.comfort} />
+              <Good side={menu.stock.comfort} have={menu.stock.comfort.have} />
             </p>
           )}
           {menu.stock && (
@@ -1271,7 +1295,7 @@ function Report({ menu, onClose }) {
       <div className="cu-you">
         {menu.mine && (
           <section>
-            <h3>Your comfort</h3>
+            <h3>Your wildness</h3>
             <p className="cu-row">
               <Halves {...menu.mine} />
             </p>
@@ -1288,10 +1312,10 @@ function Report({ menu, onClose }) {
         {menu.forest && (
           <section>
             <h3>
-              The forest: {menu.forest.total} of {menu.forest.best}
+              The forest: {menu.forest.total}/{menu.forest.need} comfort
             </h3>
             <p>
-              <Good side={menu.forest} />
+              <Good side={menu.forest} have={menu.forest.total} />
             </p>
             <ul className="cu-parts">
               {menu.forest.who.map((w) => (
@@ -1325,10 +1349,10 @@ function Report({ menu, onClose }) {
         {menu.village?.total != null && (
           <section>
             <h3>
-              The village: {menu.village.total} of {menu.village.best}
+              The village: {menu.village.total}/{menu.village.need} comfort
             </h3>
             <p>
-              <Good side={menu.village} />
+              <Good side={menu.village} have={menu.village.total} />
             </p>
             <ul className="cu-parts">
               {menu.village.who.map((p) => (
