@@ -816,6 +816,7 @@ const SKILL = {
   farm: "Farming",
   craft: "Crafting",
   trade: "Trading",
+  fish: "Fishing",
 };
 const BADGE = { width: 24, height: 24, imageRendering: "pixelated", objectFit: "contain", flex: "0 0 24px" };
 function Emblems({ list, name }) {
@@ -1032,8 +1033,18 @@ function Supplies({ title, things }) {
   );
 }
 
+const WEAR = {
+  width: "100%",
+  minHeight: 40,
+  marginTop: 6,
+  padding: "2px 4px",
+  background: "#0f211c",
+  border: "2px solid var(--cu-leaf)",
+  fontSize: 14,
+  lineHeight: 1.15,
+};
 // You, the wolves and the people. Opens anywhere.
-function Panel({ menu, onTab, onJob, onClose }) {
+function Panel({ menu, onTab, onJob, onWear, onClose }) {
   const box = useRef(null);
   const [open, setOpen] = useState(null);
   useEffect(() => {
@@ -1124,7 +1135,7 @@ function Panel({ menu, onTab, onJob, onClose }) {
             <section>
               <h3>Equipped</h3>
               <ul style={{ display: "flex", flexWrap: "wrap", gap: 8, listStyle: "none", padding: 0 }}>
-                {you.gear.map(([use, icon, name]) => (
+                {you.gear.map(([use, icon, name, acts = []]) => (
                   <li key={use} style={{ width: 92, textAlign: "center", lineHeight: 1.2 }}>
                     <span
                       style={{
@@ -1146,6 +1157,12 @@ function Panel({ menu, onTab, onJob, onClose }) {
                     </span>
                     <strong style={{ fontSize: 14 }}>{name || "Nothing yet"}</strong>
                     <small style={{ display: "block", color: "var(--cu-soft)" }}>{use}</small>
+                    {/* Clothes and things for his neck come off. Tools don't. */}
+                    {acts.map(([id, label]) => (
+                      <button key={id} style={WEAR} onClick={() => onWear(id)}>
+                        {label}
+                      </button>
+                    ))}
                   </li>
                 ))}
               </ul>
@@ -2178,6 +2195,7 @@ export default function ChasingUtopia() {
           <Panel
             menu={ui.menu}
             onTab={(id) => game.current?.setTab(id)}
+            onWear={(id) => game.current?.wear(id)}
             onJob={(id, job) => game.current?.setJob(id, job)}
             onClose={() => game.current?.closeMenu()}
           />
