@@ -1632,7 +1632,7 @@ function Log({ log, onClose }) {
 }
 
 // Pick something to make. The game then asks where to put it.
-let lastShelf = null; // which pile of recipes was open last time
+const lastShelf = {}; // which pile of recipes was open last time, in a hut, in the den and outside
 const SHELF = {
   width: "100%",
   marginTop: 8,
@@ -1700,7 +1700,45 @@ function Ask({ r, onAsk }) {
   );
 }
 
-function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onClose }) {
+// Everything he built around here, folded up every time the menu opens. Each one can be destroyed.
+function Built({ list, where, onWreck }) {
+  const [open, setOpen] = useState(false);
+  if (!list?.length) return null;
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <button
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        style={{ ...SHELF, borderColor: "var(--cu-warm)", color: "var(--cu-warm)" }}
+      >
+        {open ? "−" : "+"} Crafted already {where} ({list.length})
+      </button>
+      {open && (
+        <p className="cu-note">You get half of what it took back. It takes a moment, and moving stops it.</p>
+      )}
+      {open &&
+        list.map((q) => (
+          <div className="cu-recipe" key={q.id}>
+            <div>
+              <h3>{q.name}</h3>
+              {q.info && <p>{q.info}.</p>}
+              <p>{q.stays ? `${q.stays}.` : q.back}</p>
+            </div>
+            <button
+              disabled={!!q.stays}
+              style={q.stays ? undefined : { background: "var(--cu-warm)", color: "#1d0f08" }}
+              aria-label={`Destroy: ${q.name}`}
+              onClick={() => onWreck(q.id)}
+            >
+              Destroy
+            </button>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
@@ -1711,8 +1749,12 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onClose }) {
   // A short list is just a list. A long one gets folded up, and remembers what was open last time.
   const groups = [...new Set(menu.recipes.map((r) => r.group))],
     fold = menu.recipes.length > 6 && groups.length > 1,
-    [shelf, setShelf] = useState(lastShelf),
-    pickShelf = (name) => setShelf((lastShelf = shelf === name ? null : name));
+    place = menu.place || "station",
+    // Indoors, what fits in here is already open
+    [shelf, setShelf] = useState(
+      lastShelf[place] !== undefined ? lastShelf[place] : ["hut", "den"].includes(place) ? groups[0] : null,
+    ),
+    pickShelf = (name) => setShelf((lastShelf[place] = shelf === name ? null : name));
   const recipe = (r) => (
     <div className="cu-recipe" key={r.id}>
       <div>
@@ -1790,6 +1832,7 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onClose }) {
           <button onClick={() => onTakeApart(q.id)}>{q.up ? "Stop" : "Take it apart"}</button>
         </div>
       ))}
+      <Built list={menu.built} where={menu.builtNote} onWreck={onWreck} />
       {!fold && menu.recipes.map(recipe)}
       {fold &&
         groups.map((name) => {
@@ -1899,7 +1942,7 @@ function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onUpgrade,
         {menu.wrong && <p className="cu-wrong">{menu.wrong}</p>}
         {menu.built && (
           <button className="cu-undo" onClick={() => onUnbuild(menu.open)}>
-            Take it apart
+            Destroy it, and get half back
           </button>
         )}
       </div>
@@ -2363,6 +2406,7 @@ export default function ChasingUtopia() {
             onMake={(id, n) => game.current?.make(id, n)}
             onAsk={(id, n) => game.current?.askFor(id, n)}
             onTakeApart={(id) => game.current?.takeApart(id)}
+            onWreck={(id) => game.current?.wreck(id)}
             onClose={() => game.current?.closeMenu()}
           />
         )}

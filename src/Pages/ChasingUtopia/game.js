@@ -1072,6 +1072,7 @@ export const CFG = {
   // Nothing, flint and bone. The old man's axe counts as flint, so that's what the boy starts from when he chops.
   tools: [1, 1.5, 2],
   sawTime: 4, // seconds for each log at the workbench
+  wreck: 1.5, // seconds to destroy something he built. Half of what it took comes back
   smartHaul: 2, // from this level on, haulers bring ingredients along when they go to get what's done
   benchHold: 6, // logs haulers leave on one workbench. The rest go in storage
   logSpare: 4, // and storage always keeps this many slots free of logs
@@ -2458,6 +2459,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // something that happens once it closes
     placing = null, // what you're choosing a spot for: { k, x, y }
     working = false, // building something
+    wreck = null, // destroying something: { id, t }
     openedAt = 0, // when the last conversation opened
     heldSpace = false,
     regrow = CFG.trailRegrow,
@@ -4450,6 +4452,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     );
   function hutOption() {
     if (working) return { l: "Take a break", f: () => (working = false) };
+    if (wreck) return { l: "Stop", f: () => (wreck = null) };
     const q = abode(hutIn.h),
       p = host();
     if (siteHere()) return siteOption();
@@ -4563,6 +4566,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // What the action button does in there
   function denOption() {
     if (working) return { l: "Take a break", f: () => (working = false) };
+    if (wreck) return { l: "Stop", f: () => (wreck = null) };
     const { fire } = floor();
     if (siteHere()) return siteOption();
     if (down.f < S.den.floors.length - 1 && near(ROOM.down, 24))
@@ -4774,7 +4778,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         [chop, "chop", 0.42],
         [sawing, "saw", 0.5],
         [cooking, "sizzle", 0.55],
-        [working, "knock", 0.36],
+        [working || wreck, "knock", 0.36],
         [sewing, "sew", 0.3],
         [grab, "rustle", 0.26],
         [fishing?.phase === "reel" && holding, "reel", 0.09],
@@ -6531,16 +6535,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   function unbuild(id) {
     const q = S.stores.find((o) => o.id === id);
-    if (menu !== "store" || !q) return;
-    const side = here(),
-      gone = () => {
-        S.stores = S.stores.filter((o) => o !== q);
-        const left = layout(side);
-        return left.length ? left.every((o) => o.used <= o.size) : !Object.keys(q.has || {}).length;
-      };
-    if (!takeBack(RECIPES[q.shed ? "shed" : "stock"].needs, gone)) return emit();
-    toast(`You took the ${q.shed ? "storehouse" : "stockpile"} apart and kept everything.`);
-    closeMenu();
+    if (menu === "store" && q) startWreck(`${q.shed ? "shed" : "stock"}|${id}`);
   }
   // ---------- From a stockpile to a storehouse ----------
   // It closes with everything in it, and takes what it needs for the storehouse out of that first. The stockpile's own
@@ -7307,6 +7302,272 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (working === site) working = false;
     S.sites = S.sites.filter((q) => q !== site);
     toast(site.up ? `${site.name} is open again.` : "You took it apart and kept everything.");
+    save();
+    emit();
+  }
+  // ---------- Destroying things ----------
+  // Everything he built on this side of the river, on this floor of the den, or in this hut:
+  // { id, k, name, x, y, info: what's worth knowing first, inside: what's in it, stays: why it can't go, gone() }
+  const halfOf = (k) =>
+    Object.fromEntries(
+      Object.entries(RECIPES[k].needs)
+        .map(([m, n]) => [m, k === "lamp" ? n : Math.floor(n / 2)])
+        .filter(([, n]) => n > 0),
+    );
+  // Whoever worked there looks for another place, or goes back to what they do best
+  function quit(id, home) {
+    for (const o of crewOf(id)) {
+      if (o.mat) dropMat(o);
+      Object.assign(o, { work: null, pair: null, sn: 0 });
+      if (home && o.job === id.split("|")[0].replace("post", "guard").replace("shop", "trade"))
+        setJob(o.id, ownJob(o) || "rest");
+    }
+  }
+  const onlySome = (o) => Object.fromEntries(Object.entries(o).filter(([, n]) => n > 0)),
+    onFire = (f, stove) => onlySome({ meat: f.n + (stove?.n || 0), cooked: f.ready + (stove?.ready || 0) }),
+    has = (o) => (Object.keys(o).length ? `${list(o)} in it` : "");
+  function builtHere() {
+    const out = [],
+      add = (k, key, at, gone, more = {}) =>
+        out.push({
+          id: `${k}|${key}`,
+          k,
+          name: RECIPES[k].name,
+          x: at.x,
+          y: at.y,
+          gone,
+          inside: {},
+          ...more,
+        });
+    if (hutIn) {
+      const q = abode(hutIn.h);
+      for (const [s, k] of Object.entries(q.has))
+        if (RECIPES[k]) add(k, s, boy(), () => delete q.has[s], { near: true });
+      return out;
+    }
+    if (down) {
+      const f = down.f,
+        o = floor();
+      if (o.fire) add("fire", "den", boy(), () => (o.fire = null), { near: true, inside: onFire(o.fire) });
+      if (o.bunk) add("bunk", "den", boy(), () => (o.bunk = false), { near: true });
+      S.beds.forEach((q, i) => {
+        if (q.f !== f) return;
+        const w = wolves()[i];
+        add("bed", `${q.f}-${q.s}`, boy(), () => (S.beds = S.beds.filter((p) => p !== q)), {
+          near: true,
+          info: w ? `${w.name} sleeps in it` : "",
+        });
+      });
+      return out;
+    }
+    const side = here(),
+      mine = (q) => q && sideOf(q) === side,
+      drop = (name, q) => () => (S[name] = S[name].filter((o) => o !== q)),
+      each = (name, k, more = () => ({})) => {
+        for (const q of S[name].filter(mine)) add(k, flat(q), q, drop(name, q), more(q));
+      };
+    S.huts.forEach((q, i) => {
+      if (!mine(q)) return;
+      const p = [...S.people, ...S.kin].find((o) => o.id === q.who),
+        tent = tents.findIndex((_, n) => !S.people.some((o) => o.tent === n)),
+        // What's inside gets destroyed with it. What was only half built in there comes back whole.
+        half = {};
+      for (const k of Object.values(q.has || {}))
+        for (const [m, n] of Object.entries(RECIPES[k] ? halfOf(k) : {})) half[m] = (half[m] || 0) + n;
+      for (const c of S.sites)
+        if (c.at?.h === "h" + i) for (const [m, n] of Object.entries(c.has)) half[m] = (half[m] || 0) + n;
+      const villager = p && S.people.includes(p);
+      add(
+        "hut",
+        flat(q),
+        q,
+        () => {
+          S.huts = S.huts.filter((o) => o !== q);
+          S.sites = S.sites.filter((c) => c.at?.h !== "h" + i);
+          for (const c of S.sites) {
+            const n = c.at?.h?.[0] === "h" ? +c.at.h.slice(1) : -1;
+            if (n > i) c.at.h = "h" + (n - 1);
+          }
+          if (villager && !hutOf(p)) {
+            p.tent = tent;
+            note(`${p.name} is back in a tent.`);
+          }
+        },
+        {
+          info: [
+            p
+              ? `${p.name} lives here${villager ? ", and goes back to a tent" : ""}`
+              : q.mine
+                ? "It's yours"
+                : "",
+            Object.keys(q.has || {}).length ? "Everything inside goes too" : "",
+          ]
+            .filter(Boolean)
+            .join(". "),
+          extra: half,
+          stays: villager && tent < 0 ? `There's no tent left for ${low(p.name)}` : "",
+        },
+      );
+    });
+    for (const f of ownFires().filter(mine)) {
+      const main = f === S.fire;
+      add(
+        "fire",
+        flat(f),
+        f,
+        () => {
+          if (cooking === f) endCook();
+          S.fires = S.fires.filter((o) => o !== f);
+          if (!main) return;
+          S.stove.forest = { ...S.stove.forest, n: 0, ready: 0, left: 0 };
+          // The cook moves on to the next one
+          S.fire = S.fires.find(inForest) || null;
+          S.fires = S.fires.filter((o) => o !== S.fire);
+        },
+        { inside: onFire(f, main && S.stove.forest) },
+      );
+    }
+    if (!S.den)
+      for (const q of S.beds.filter(mine)) {
+        const w = wolves()[S.beds.indexOf(q)];
+        add("bed", flat(q), q, drop("beds", q), { info: w ? `${w.name} sleeps in it` : "" });
+      }
+    each("heaps", "heap");
+    for (const q of ownChairs().filter(mine))
+      add("chair", flat(q), q, () => {
+        const left = ownChairs().filter((o) => o !== q);
+        S.chair = left[0] || null;
+        S.chairs = left.slice(1);
+      });
+    each("lamps", "lamp");
+    const crewed = (name, k, inside) =>
+      each(name, k, (q) => ({
+        inside: onlySome(inside(q)),
+        gone: () => {
+          quit(`${k}|${flat(q)}`);
+          S[name] = S[name].filter((o) => o !== q);
+        },
+      }));
+    const stocked = (q) => {
+      const o = { ...(q.has || {}) };
+      for (const [k, n] of Object.entries(q.out || {})) o[k] = (o[k] || 0) + n;
+      return o;
+    };
+    crewed("spots", "spot", stocked);
+    crewed("looms", "loom", stocked);
+    crewed("benches", "bench", (q) => ({ log: q.n, board: q.ready }));
+    crewed("patches", "patch", (q) => {
+      // Whatever is ready to pick comes along
+      const ripe = {};
+      q.plots.forEach((n, n1) => {
+        if (n === 3) ripe[grown(q, n1)] = (ripe[grown(q, n1)] || 0) + 1;
+      });
+      return ripe;
+    });
+    for (const q of S.stores.filter((o) => mine(o) && !o.up)) {
+      const now = layout(side).find((o) => o.id === q.id);
+      add(
+        q.shed ? "shed" : "stock",
+        q.id,
+        q,
+        () => {
+          const all = { ...now.has };
+          for (const [k, n] of Object.entries(all)) S[key(side, k)] -= n;
+          S.stores = S.stores.filter((o) => o.id !== q.id);
+          // Into the other storage first. Only the rest is for him.
+          if (places(side).length) for (const k of Object.keys(all)) all[k] -= shelve(side, k, all[k]);
+          return onlySome(all);
+        },
+        {
+          name: now.name,
+          info:
+            has(onlySome(now.has)) &&
+            `${has(onlySome(now.has))}. It moves to your other storage, if there's room`,
+        },
+      );
+    }
+    for (const q of S.docks.filter(mine))
+      add("dock", q.id, q, () => (quit(`dock|${q.id}`), (S.docks = S.docks.filter((o) => o !== q))));
+    for (const q of S.grounds.filter(mine))
+      add("ground", q.id, q, () => (quit(`ground|${q.id}`), (S.grounds = S.grounds.filter((o) => o !== q))));
+    for (const q of S.posts.filter(mine))
+      add("post", q.id, q, () => {
+        const w = guardAt(q);
+        if (w) setJob(w.id, ownJob(w) || "rest");
+        S.posts = S.posts.filter((o) => o !== q);
+      });
+    each("mails", "mailbox");
+    each("bells", "bell");
+    if (mine(S.stall))
+      add("stall", "village", S.stall, () => (quit("shop|village", true), (S.stall = null)), {
+        stays: S.running ? "Finish running the shop first" : "",
+      });
+    if (mine(S.stand)) add("stand", "forest", S.stand, () => (quit("shop|forest", true), (S.stand = null)));
+    return out.sort((p, q) => dist(p, boy()) - dist(q, boy()));
+  }
+  // Which way to walk
+  function wayTo(q) {
+    const me = boy(),
+      d = dist(q, me);
+    if (q.near) return "";
+    if (d < 70) return "Right here";
+    const ns = Math.abs(q.y - me.y) > d * 0.4 ? (q.y < me.y ? "north" : "south") : "",
+      ew = Math.abs(q.x - me.x) > d * 0.4 ? (q.x < me.x ? "west" : "east") : "";
+    return `${d < 260 ? "Close by" : "Far away"}, to the ${ns}${ew}`;
+  }
+  const backFrom = (q) => {
+    const all = halfOf(q.k);
+    for (const o of [q.inside, q.extra || {}])
+      for (const [k, n] of Object.entries(o)) all[k] = (all[k] || 0) + n;
+    return all;
+  };
+  const builtRows = () =>
+    builtHere().map((q) => {
+      const back = backFrom(q);
+      return {
+        id: q.id,
+        name: q.name,
+        info: [wayTo(q), q.info || has(q.inside)].filter(Boolean).join(". "),
+        back: Object.keys(back).length ? `Gives back ${list(back)}.` : "Nothing comes back.",
+        stays: q.stays || "",
+      };
+    });
+  function startWreck(id) {
+    const q = builtHere().find((o) => o.id === id);
+    if (!q || q.stays) return toast(q?.stays || "It isn't here anymore.");
+    if (menu) closeMenu();
+    sitting = working = lying = false;
+    rocking = null;
+    wreck = { id, t: 0, name: q.name };
+    emit();
+  }
+  function wrecking(dt) {
+    wreck.t += dt;
+    if (wreck.t < CFG.wreck) return;
+    const q = builtHere().find((o) => o.id === wreck.id);
+    wreck = null;
+    if (!q || q.stays) return;
+    const back = backFrom(q);
+    if (rocking) rocking = null;
+    const rest = q.gone();
+    if (["stock", "shed"].includes(q.k))
+      for (const [k, n] of Object.entries(rest)) back[k] = (back[k] || 0) + n;
+    // Into his pockets, and then onto the ground
+    const me = boy(),
+      fell1 = {};
+    for (const [k, n] of Object.entries(back)) {
+      const mine = Math.min(n, fits(k));
+      if (mine > 0) S.pocket[k] = pocket(k) + mine;
+      if (n - mine < 1) continue;
+      fell1[k] = n - mine;
+      if (k === "log") dropLogs(me, n - mine);
+      else dropAt(k, n - mine);
+    }
+    sfx("done");
+    if (Object.keys(back).length) pop(me.x, me.y - 28, list(back, "+"), "#e0b98a");
+    toast(
+      `You destroyed the ${low(q.name)}.${Object.keys(fell1).length ? ` ${list(fell1)} fell on the ground${hutIn || down ? " outside the door" : ""}.` : ""}`,
+    );
     save();
     emit();
   }
@@ -8665,23 +8926,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       [
         ...(side === "village" ? [["Buy and sell", () => openShop()]] : []),
         ["Pick what it sells", () => goodsTalk(side)],
-        ...(side === "forest"
-          ? [
-              [
-                "Take it apart",
-                () => {
-                  if (!takeBack(RECIPES.stand.needs)) return;
-                  if (now) {
-                    setJob(now.id, ownJob(now) || "rest");
-                    now.work = null;
-                  }
-                  S.stand = null;
-                  toast("You took the trading hut apart and kept everything.");
-                  save();
-                },
-              ],
-            ]
-          : []),
+        ...(side === "forest" ? [["Destroy it", () => startWreck("stand|forest")]] : []),
         ["Leave", null],
       ],
       { crew: `shop|${side}`, redo: () => shopTalk(side) },
@@ -9487,27 +9732,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
               ],
             ]
           : []),
-        ...(f.n || !own
-          ? []
-          : [
-              [
-                "Put it out",
-                () => {
-                  // The branches are gone, but you keep everything else
-                  const { flint, stone } = RECIPES.fire.needs;
-                  if (!takeBack({ flint, stone })) return;
-                  S.fires = S.fires.filter((o) => o !== f);
-                  for (const o of S.den?.floors || []) if (o.fire === f) o.fire = null;
-                  // The cook moves on to the next one
-                  if (main) {
-                    S.fire = S.fires.find(inForest) || null;
-                    S.fires = S.fires.filter((o) => o !== S.fire);
-                  }
-                  toast("You put out the fire and kept the stones and flint.");
-                  save();
-                },
-              ],
-            ]),
+        ...(f.n || !own ? [] : [["Put it out", () => startWreck(`fire|${down ? "den" : flat(f)}`)]]),
         ["Leave", null],
       ],
       {
@@ -11628,19 +11853,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
         .filter(Boolean)
         .join(" "),
       [
-        ["Take it apart", () => dropPost(q)],
+        ["Destroy it", () => startWreck(`post|${q.id}`)],
         ["Leave", null],
       ],
       { crew: `post|${q.id}`, redo: () => postTalk(q) },
     );
-  }
-  function dropPost(q) {
-    const now = guardAt(q);
-    if (!takeBack(RECIPES.post.needs)) return;
-    if (now) setJob(now.id, ownJob(now) || "rest");
-    S.posts = S.posts.filter((o) => o !== q);
-    toast("You took the guard post apart and kept everything.");
-    save();
   }
   // ---------- Hunting together ----------
   // Two hunters share a spot. Whoever is better leads, the other one stays close and learns twice as fast.
@@ -11682,16 +11899,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? `${a.name} hunts here, and there's room for one more. A person and a wolf are the best team.`
           : "There's room for two hunters. Whoever is better at it teaches the other one.",
       [
-        [
-          "Take it apart",
-          () => {
-            if (!takeBack(RECIPES.ground.needs)) return;
-            for (const o of crewOf(`ground|${q.id}`)) o.pair = o.work = null;
-            S.grounds = S.grounds.filter((o) => o !== q);
-            toast("You took the hunting spot apart and kept everything.");
-            save();
-          },
-        ],
+        ["Destroy it", () => startWreck(`ground|${q.id}`)],
         ["Leave", null],
       ],
       { crew: `ground|${q.id}`, redo: () => groundTalk(q) },
@@ -12568,6 +12776,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (S.stage === "play" && near.d < 30 && !(thing && dist(thing, me) < near.d)) return near;
     // What you're building comes before any tracks that happen to run past it
     if (working) return { l: "Take a break", f: () => (working = false) };
+    if (wreck) return { l: "Stop", f: () => (wreck = null) };
     if (siteHere()) return siteOption();
     const t = clear("track") && trails.find((t) => dist(t.marks[t.i], me) < 20);
     if (t) {
@@ -12946,7 +13155,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     menu = which;
     sfx("open");
     working = false;
-    sawing = sewing = null;
+    wreck = sawing = sewing = null;
     openedAt = performance.now();
     keys = {};
     stick = null;
@@ -12983,6 +13192,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const b = by(id) || person(id);
     if (b && job === "work") return backToWork(b);
     if (b && cantHear(b)) return toast(`${nameOf(b)} doesn't understand you.`);
+    // Hunting is the one job that doesn't need a station, so they leave the one they had
+    if (b && job === "solo") {
+      if (b.mat) dropMat(b);
+      Object.assign(b, { work: null, pair: null });
+      job = "hunt";
+    }
     if (b && !b.human && !S.payKnown) return; // they've never heard of jobs
     if (b && id !== "boy") {
       if (b.load || (b.carry && job !== "scav")) setDown(b);
@@ -13761,16 +13976,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       }${flooded() ? " The river's too fast for people right now, but wolves don't mind." : ""}`,
       [
         ...(S.pole && byWater() ? [["Fish here yourself", castLine]] : []),
-        [
-          "Take it apart",
-          () => {
-            if (!takeBack(RECIPES.dock.needs)) return;
-            for (const o of crewOf(id)) o.work = null;
-            S.docks = S.docks.filter((o) => o !== q);
-            toast("You took the fishing spot apart and kept everything.");
-            save();
-          },
-        ],
+        ["Destroy it", () => startWreck(id)],
         ["Leave", null],
       ],
       { crew: id, redo: () => dockTalk(q) },
@@ -15089,6 +15295,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     drifting(dt);
     if (fishing) runFishing(dt);
     if (working && !me.mv) build(dt);
+    if (wreck) me.mv ? (wreck = null) : wrecking(dt);
     if (carving) carve(dt);
     if (talking) return;
     if (chop && !me.mv) chopping(dt);
@@ -16160,10 +16367,25 @@ export function createGame(canvas, onUi, saveNo = 1) {
 
   // Everything the React side needs to draw. It only hears about it when something changed.
   let lastUi = "";
+  const IN_HUT = "Inside a hut",
+    IN_DEN = "Inside the den",
+    // Things that fit where he is come first
+    shelfOf = (id) =>
+      id === "fire" && hutIn
+        ? IN_HUT
+        : (id === "fire" && down) || (id === "bed" && S.den)
+          ? IN_DEN
+          : SHELF[id] || "Work",
+    shelfRank = (id) => {
+      const name = shelfOf(id);
+      if (name === (hutIn ? IN_HUT : down ? IN_DEN : "")) return 0;
+      return name === IN_HUT ? 3 : name === IN_DEN ? 2 : 1;
+    };
   const SHELF = Object.fromEntries(
     Object.entries({
-      "Homes and beds":
-        "den floor bunk bed heap hut chair fire lamp furbed woodbed tree table sculpture".split(" "),
+      "Homes and beds": "den bed heap hut chair fire lamp".split(" "),
+      [IN_HUT]: "furbed woodbed tree table sculpture".split(" "),
+      [IN_DEN]: ["floor", "bunk"],
       Growing: ["patch", "post"],
       Work: ["spot", "loom", "ground", "dock", "stand", "bench", "stock", "shed", "stall", "mailbox", "bell"],
       Tools: ["whistle", "pole", ...Object.keys(TOOLS)],
@@ -16195,7 +16417,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       need: n,
     })),
     cannot: cannot(id),
-    group: SHELF[id] || "Work",
+    group: shelfOf(id),
     gives: !!RECIPES[id].gives,
     // The first bag is a lesson, so there's only one of those
     most:
@@ -16227,8 +16449,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
             : "in the village",
       needs: list(lacking(q)),
     })),
+    place: hutIn ? "hut" : down ? "den" : "world",
+    built: builtRows(),
+    builtNote: hutIn ? "in this hut" : down ? "on this floor" : `in the ${here()}`,
     recipes: known()
       .filter((k) => !RECIPES[k].gives)
+      .sort((p, q) => shelfRank(p) - shelfRank(q))
       .map(recipeRow),
   });
   // Everything he can make at the one he walked up to, by himself or by asking a crafter
@@ -16629,7 +16855,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     id: b.id,
     name: b.name,
     pelt: !!b.pelt,
-    job: WORK.includes(b.job) ? "work" : b.job,
+    job: b.job === "hunt" && !b.pair ? "solo" : WORK.includes(b.job) ? "work" : b.job,
     doing: doing(b),
     hungry: b.hungry,
     // The cook can come along once the hunter can, but nobody points it out
@@ -16641,13 +16867,32 @@ export function createGame(canvas, onUi, saveNo = 1) {
       (b.human && (!S.helping || (b.id === "cook" && !S.taught)))
         ? []
         : [
-            [
-              "work",
-              "Work",
-              costOf(b),
-              // What pressing it sends them to do
-              workLine(b),
-            ],
+            // Without a station, a hunter's work is the button right next to it
+            ...(canDo(b).includes("hunt") && !workOf(b) && jobOf(b) === "hunt"
+              ? []
+              : [
+                  [
+                    "work",
+                    "Work",
+                    costOf(b),
+                    // What pressing it sends them to do
+                    workLine(b),
+                  ],
+                ]),
+            ...(canDo(b).includes("hunt")
+              ? [
+                  [
+                    "solo",
+                    "Hunt",
+                    !extra(b, "hunt")
+                      ? "free"
+                      : `${price(b)} a day${isPaid(b, "hunt") ? ", paid today" : ""}`,
+                    (b.human ? mayRoam(b) : !tooTame(b))
+                      ? "Anywhere in the forest"
+                      : `Too tame. Has to be ${CFG.deaf} wild`,
+                  ],
+                ]
+              : []),
             ["follow", "Follow"],
             ["rest", b.human ? "Home" : "Rest"],
           ],
@@ -17934,7 +18179,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     } else if (sitting) spr(SIT, b.x, b.y, b.f);
     else {
       spr(
-        working || chop || carving || grab || sawing || sewing
+        working || wreck || chop || carving || grab || sawing || sewing
           ? me.s[((clock * 5) | 0) % 2]
           : me[faceY][faceY === "s" ? (b.mv ? ((clock * 8) | 0) % 2 : 0) : n],
         b.x,
@@ -17954,6 +18199,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       );
       if (b.shirt) drawShirt(b, BOY.s[0]);
       if (b.neck && faceY !== "u") drawNeck(b, BOY.s[0]);
+      if (wreck) drawBar(b.x, b.y, 38, wreck.t / CFG.wreck);
     }
   }
   function drawWolf(b) {
@@ -19225,7 +19471,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     rocking = null;
     checked = -9;
     rally = station = null;
-    lesson = shoo = cooking = sawing = sewing = carving = grab = null;
+    wreck = lesson = shoo = cooking = sawing = sewing = carving = grab = null;
     told = placing = report = afterReport = scene = chop = inside = down = hutIn = shop = lessonAt = null;
     setLand([]);
     townStones();
@@ -19743,6 +19989,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     plan,
     onThem,
     haulStep,
+    builtRows,
     fell,
     get carving() {
       return carving;
@@ -19958,6 +20205,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     lookIn,
     swap,
     unbuild,
+    wreck: startWreck,
     upgrade,
     slot: openSlot,
     craft: () => openMenu("craft"),
