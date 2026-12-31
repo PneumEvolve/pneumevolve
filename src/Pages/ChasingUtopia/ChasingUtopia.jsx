@@ -954,6 +954,104 @@ function Slots({ label, slots, off, onPick, tall }) {
   );
 }
 
+// What somebody has on: one slot for each kind of thing. Clicking on a slot shows what could go in it.
+const BOX = {
+  display: "grid",
+  placeItems: "center",
+  width: 58,
+  height: 52,
+  padding: 0,
+  background: "#0f211c",
+  color: "var(--cu-ink)",
+};
+const PICTURE = { width: 36, height: 36, objectFit: "contain", imageRendering: "pixelated" };
+const PICK = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  minHeight: 50,
+  padding: "4px 12px 4px 8px",
+  background: "#0f211c",
+  color: "var(--cu-ink)",
+  border: "2px solid var(--cu-leaf)",
+  textAlign: "left",
+};
+function Choices({ slot, onPick }) {
+  const box = useRef(null);
+  // It can open below the bottom of the page
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <div
+      ref={box}
+      role="group"
+      aria-label={`${slot.use}: what to put here`}
+      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 8 }}
+    >
+      {slot.picks.map(([id, icon, name, n, way, note]) => (
+        <button key={id} style={PICK} onClick={() => onPick(id)}>
+          <img src={ICONS[icon]} alt="" style={PICTURE} />
+          <span>
+            <strong>{name}</strong> {n > 1 && <b>({n})</b>}
+            <small style={{ display: "block" }}>{way ? <Wild n={way}> wildness a night</Wild> : note}</small>
+          </span>
+        </button>
+      ))}
+      {slot.off && (
+        <button
+          style={{ ...PICK, padding: "4px 14px", borderColor: "var(--cu-line)" }}
+          onClick={() => onPick(slot.off)}
+        >
+          Take off
+        </button>
+      )}
+      {!slot.picks.length && !slot.off && <small>{slot.none}</small>}
+    </div>
+  );
+}
+function Gear({ slots, off, onPick }) {
+  const box = useRef(null);
+  const [at, setAt] = useState(null);
+  const open = !off && slots.find((q) => q.id === at);
+  return (
+    <div ref={box} style={{ gridColumn: "1 / -1" }}>
+      <div role="group" aria-label="Wearing" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+        {slots.map((q) => (
+          <span key={q.id} style={{ textAlign: "center" }}>
+            <button
+              data-slot={q.id}
+              disabled={off}
+              title={q.name || `${q.use}: empty`}
+              aria-label={`${q.use}: ${q.name || "empty"}`}
+              aria-expanded={open === q}
+              style={{
+                ...BOX,
+                border: `3px ${q.on ? "solid" : "dashed"} ${open === q ? "var(--cu-leaf)" : "var(--cu-line)"}`,
+              }}
+              onClick={() => setAt(open === q ? null : q.id)}
+            >
+              {q.on && <img src={ICONS[q.on]} alt="" style={PICTURE} />}
+            </button>
+            <small>{q.use}</small>
+          </span>
+        ))}
+      </div>
+      {open && (
+        <Choices
+          slot={open}
+          onPick={(id) => {
+            // The button he pressed is about to disappear
+            box.current?.querySelector(`[data-slot="${open.id}"]`)?.focus({ preventScroll: true });
+            setAt(null);
+            onPick(id);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 // One wolf or person, from clicking on them
 function Who({ menu, onGesture, onSwap, onJob, onClose }) {
   const box = useRef(null);
@@ -988,6 +1086,9 @@ function Who({ menu, onGesture, onSwap, onJob, onClose }) {
               ))}
               {menu.hint && <small>{menu.hint}</small>}
             </div>
+          )}
+          {menu.gear.length > 0 && (
+            <Gear key={who.id} slots={menu.gear} off={!menu.near} onPick={onGesture} />
           )}
           {menu.swap && (
             <div className="cu-swaps">
@@ -1033,19 +1134,10 @@ function Supplies({ title, things }) {
   );
 }
 
-const WEAR = {
-  width: "100%",
-  minHeight: 40,
-  marginTop: 6,
-  padding: "2px 4px",
-  background: "#0f211c",
-  border: "2px solid var(--cu-leaf)",
-  fontSize: 14,
-  lineHeight: 1.15,
-};
 // You, the wolves and the people. Opens anywhere.
 function Panel({ menu, onTab, onJob, onWear, onClose }) {
   const box = useRef(null);
+  const [worn, setWorn] = useState(null); // which of his own slots is open
   const [open, setOpen] = useState(null);
   useEffect(() => {
     box.current?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
@@ -1135,37 +1227,58 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
             <section>
               <h3>Equipped</h3>
               <ul style={{ display: "flex", flexWrap: "wrap", gap: 8, listStyle: "none", padding: 0 }}>
-                {you.gear.map(([use, icon, name, acts = []]) => (
-                  <li key={use} style={{ width: 92, textAlign: "center", lineHeight: 1.2 }}>
-                    <span
-                      style={{
-                        display: "grid",
-                        placeItems: "center",
-                        height: 58,
-                        marginBottom: 4,
-                        background: "#0f211c",
-                        border: `3px ${name ? "solid" : "dashed"} var(--cu-line)`,
-                      }}
-                    >
-                      {name && (
-                        <img
-                          src={ICONS[icon]}
-                          alt=""
-                          style={{ width: 42, height: 42, objectFit: "contain", imageRendering: "pixelated" }}
-                        />
+                {you.gear.map(([use, icon, name, slot]) => {
+                  const picture = name && (
+                      <img
+                        src={ICONS[icon]}
+                        alt=""
+                        style={{ width: 42, height: 42, objectFit: "contain", imageRendering: "pixelated" }}
+                      />
+                    ),
+                    on = slot && worn === slot.id,
+                    box = {
+                      display: "grid",
+                      placeItems: "center",
+                      width: "100%",
+                      height: 58,
+                      padding: 0,
+                      marginBottom: 4,
+                      background: "#0f211c",
+                      border: `3px ${name ? "solid" : "dashed"} var(--cu-${on ? "leaf" : "line"})`,
+                    };
+                  return (
+                    <li key={use} style={{ width: 92, textAlign: "center", lineHeight: 1.2 }}>
+                      {/* Clothes and things for his neck can be changed. Tools can't. */}
+                      {slot ? (
+                        <button
+                          style={box}
+                          aria-label={`${use}: ${name || "empty"}`}
+                          aria-expanded={on}
+                          onClick={() => setWorn(on ? null : slot.id)}
+                        >
+                          {picture}
+                        </button>
+                      ) : (
+                        <span style={box}>{picture}</span>
                       )}
-                    </span>
-                    <strong style={{ fontSize: 14 }}>{name || "Nothing yet"}</strong>
-                    <small style={{ display: "block", color: "var(--cu-soft)" }}>{use}</small>
-                    {/* Clothes and things for his neck come off. Tools don't. */}
-                    {acts.map(([id, label]) => (
-                      <button key={id} style={WEAR} onClick={() => onWear(id)}>
-                        {label}
-                      </button>
-                    ))}
-                  </li>
-                ))}
+                      <strong style={{ fontSize: 14 }}>{name || "Nothing yet"}</strong>
+                      <small style={{ display: "block", color: "var(--cu-soft)" }}>{use}</small>
+                    </li>
+                  );
+                })}
               </ul>
+              {you.gear
+                .filter(([, , , slot]) => slot && slot.id === worn)
+                .map(([use, , , slot]) => (
+                  <Choices
+                    key={use}
+                    slot={slot}
+                    onPick={(id) => {
+                      setWorn(null);
+                      onWear(id);
+                    }}
+                  />
+                ))}
               <p>Tools don&apos;t take up a slot, and you use the right one by yourself.</p>
             </section>
           )}
