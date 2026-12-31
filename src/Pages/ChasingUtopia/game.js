@@ -3233,7 +3233,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
 
   // Move somebody toward wild (up) or tame (down)
   const deaf = () => boy().wild < CFG.deaf,
-    feral = () => S.tamed && boy().wild > CFG.feral;
+    feral = () => S.tamed && boy().wild > CFG.feral,
+    // The villagers don't let him into their houses like that. His own huts are always open, and so are the forest's.
+    shutOut = (q) => S.tamed && boy().wild >= CFG.feral && !!q.who && inVillage(q);
   function shift(b, n) {
     const wasFeral = feral(),
       was = b.wild,
@@ -3812,7 +3814,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "You forgot how to talk to people",
-              `The village won't understand a thing you say. They've all gone back to their own jobs, and the trader won't trade with you.\n\nEat cooked meals, sit in your chair, sleep in a hut and don't howl, until you're ${CFG.feral} wild again.`,
+              `The village won't understand a thing you say. They've all gone back to their own jobs, and the trader won't trade with you. Nobody lets you into their house, either. You can still sleep in your own hut.\n\nEat cooked meals, sit in your chair, sleep in a village hut and don't howl, until you're ${CFG.feral} wild again.`,
               [["Okay", save]],
             ),
         ],
@@ -12737,6 +12739,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // Something he's building inside doesn't get in the way of the door
     if (inn && !working && !S.sites.some((q) => !q.at && dist(q, me) < 20)) {
       const p = inn.who && person(inn.who);
+      if (shutOut(inn))
+        return {
+          l: "Too wild to go in",
+          f: () => {
+            sfx("close");
+            toast(
+              `${p ? `${nameOf(p)} doesn't let you in` : "The door doesn't open"}. You have to be less than ${CFG.feral} wild. You're at ${Math.round(me.wild)}.`,
+            );
+          },
+        };
       return { l: p ? `Go into ${low(nameOf(p))}'s house` : "Go inside", f: () => goIn(inn) };
     }
     // Whoever is closest, or the town fire
