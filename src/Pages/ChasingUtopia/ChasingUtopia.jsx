@@ -1178,10 +1178,15 @@ function Good({ side, have }) {
     </>
   );
 }
-function Supplies({ title, things }) {
+function Supplies({ title, things, full = [0, 0] }) {
   return (
     <p className="cu-carry cu-supplies">
       {title}
+      {full[1] > 0 && (
+        <small className={full[0] >= full[1] ? "cu-warn" : undefined}>
+          {full[0]} of {full[1]} slots full
+        </small>
+      )}
       {things.length === 0 && " nothing right now."}
       {things.map(([id, name, n]) => (
         <span key={name}>
@@ -1400,7 +1405,7 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
               <Good side={menu.forest} have={menu.forest.have} />
             </p>
           )}
-          <Supplies title="The forest has" things={menu.woods} />
+          <Supplies title="The forest has" things={menu.woods} full={menu.full.forest} />
           {cards(menu.wolves)}
         </>
       )}
@@ -1417,7 +1422,7 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
           )}
           {menu.stock && (
             <>
-              <Supplies title="The village has" things={menu.stock.things} />
+              <Supplies title="The village has" things={menu.stock.things} full={menu.full.village} />
               <p className="cu-note">
                 The village eats {menu.stock.eats} cooked meat a day.
                 {menu.stock.farm !== null && ` The farm has ${menu.stock.farm} chickens.`}
@@ -1773,11 +1778,16 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onClose }) {
         <div className="cu-recipe" key={q.id}>
           <div>
             <h3>
-              {q.name}, half built {q.where}
+              {q.up ? `${q.up} ${q.where}, turning into a storehouse` : `${q.name}, half built ${q.where}`}
             </h3>
-            <p>{q.needs ? `It still needs ${q.needs}. ` : ""}Taking it apart gives everything back.</p>
+            <p>
+              {q.needs ? `It still needs ${q.needs}. ` : ""}
+              {q.up
+                ? "Stopping opens it again, and gives everything back."
+                : "Taking it apart gives everything back."}
+            </p>
           </div>
-          <button onClick={() => onTakeApart(q.id)}>Take it apart</button>
+          <button onClick={() => onTakeApart(q.id)}>{q.up ? "Stop" : "Take it apart"}</button>
         </div>
       ))}
       {!fold && menu.recipes.map(recipe)}
@@ -1801,7 +1811,7 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onClose }) {
 }
 
 // What's in storage on this side of the river: one page for each stockpile, with its own things in it
-function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onOpen, onClose }) {
+function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onUpgrade, onOpen, onClose }) {
   const box = useRef(null);
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
@@ -1893,6 +1903,22 @@ function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onOpen, on
           </button>
         )}
       </div>
+      {menu.upgrade && (
+        <div className="cu-recipe">
+          <div>
+            <h3>Turn it into a storehouse</h3>
+            <p>{menu.upgrade.about}</p>
+            <p>Needs {menu.upgrade.needs.join(" and ")}.</p>
+            {menu.upgrade.food && <p className="cu-warn">{menu.upgrade.food}</p>}
+            {menu.upgrade.only && (
+              <p className="cu-warn">
+                It's the only one open on this side, so there won't be any storage here until it's done.
+              </p>
+            )}
+          </div>
+          <button onClick={() => onUpgrade(menu.upgrade.id)}>Upgrade</button>
+        </div>
+      )}
       <p className="cu-note">
         {menu.note} You're using {menu.slots} slots.
       </p>
@@ -2374,6 +2400,7 @@ export default function ChasingUtopia() {
             onAll={(put) => game.current?.moveAll(put)}
             onKeep={(id, group) => game.current?.keep(id, group)}
             onUnbuild={(id) => game.current?.unbuild(id)}
+            onUpgrade={(id) => game.current?.upgrade(id)}
             onOpen={(id) => game.current?.lookIn(id)}
             onClose={() => game.current?.closeMenu()}
           />

@@ -1072,6 +1072,7 @@ export const CFG = {
   // Nothing, flint and bone. The old man's axe counts as flint, so that's what the boy starts from when he chops.
   tools: [1, 1.5, 2],
   sawTime: 4, // seconds for each log at the workbench
+  smartHaul: 2, // from this level on, haulers bring ingredients along when they go to get what's done
   benchHold: 6, // logs haulers leave on one workbench. The rest go in storage
   logSpare: 4, // and storage always keeps this many slots free of logs
   sawn: 4, // boards from one log
@@ -2286,7 +2287,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     houseKeep: { ...ALL }, // what the village's first stockpile is for
     meatOnly: false, // he's saved it for the meat once, so the quest is done
     houseHas: {}, // and what's in it
-    stores: [], // stockpiles on both sides: { id, x, y, keep, has }
+    houseUp: false, // it's being turned into a storehouse
+    shedDone: false, // he has built one
+    stores: [], // stockpiles on both sides: { id, x, y, keep, has, shed, up }
     townStock: false, // he brought the stockpile back to the village
     shopAsk: false, // he understood what the trader wants
     townHowl: false, // the village howls too
@@ -2617,7 +2620,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // What the village's first one is called
   const barn = () => (S.shed ? "storehouse" : "stockpile");
   // Everywhere things can go on one side
-  const places = (side) => [
+  const allPlaces = (side) => [
     ...(side === "village"
       ? [
           {
@@ -2629,6 +2632,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
                 : "Stockpile",
             size: S.shed ? CFG.shed : CFG.house,
             keep: S.houseKeep,
+            shed: S.shed,
+            up: S.houseUp,
             x: STORE.x,
             y: STORE.y,
           },
@@ -2648,6 +2653,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
         };
       }),
   ];
+  // While one is being turned into a storehouse, it's closed, and nobody can use what's inside. If it's the only one,
+  // there's nowhere to put things.
+  const CLOSED = Object.fromEntries(Object.keys(ALL).map((k) => [k, false]));
+  const places = (side) => {
+    const all = allPlaces(side),
+      open = all.filter((q) => !q.up);
+    return open.length || !all.length ? open : [{ ...all[0], size: 0, keep: CLOSED }];
+  };
   // Every place keeps its own things. S.town, S.branch and the rest are the totals for a side, so whenever one of
   // those changes, this works out which place it went into or came out of.
   // It's the same slots as his pockets.
@@ -2665,7 +2678,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         .sort((a, b) => !!a.keep[groupOf(k)] - !!b.keep[groupOf(k)] || picky(b) - picky(a));
   function layout(side) {
     const list = places(side).map((q) => {
-      const has = bin(q.id);
+      const has = q.up ? {} : bin(q.id);
       return { ...q, has, used: usedBy(has) };
     });
     if (!list.length) return list;
@@ -2809,7 +2822,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // ---------- What's lying on the ground ----------
   // Whatever gets caught stays where it fell until somebody harvests it. Then it's meat and fur, and anybody can take it.
   const slotsOf = (b) => (b.human ? CFG.slots.person : CFG.slots.wolf) + bagSize(b),
-    onThem = (b) => ({ meat: b.meat, fur: b.fur, bones: b.bones }),
+    // Everything on them: what's theirs, and what they're hauling. It all goes in the same slots.
+    onThem = (b) => {
+      const o = { meat: b.meat || 0, fur: b.fur || 0, bones: b.bones || 0 };
+      for (const [k, n] of Object.entries(b.carry || {})) o[k] = (o[k] || 0) + n;
+      return o;
+    },
     // Only what there's any of, for lists
     onThemNow = (b) => Object.fromEntries(Object.entries(onThem(b)).filter(([, n]) => n > 0)),
     spare = (b) => roomIn(onThem(b), slotsOf(b), "meat"),
@@ -5180,11 +5198,27 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Move one slot of something between him and somebody else
   function swap(k, n, take) {
     const w = who();
-    if (menu !== "who" || !w || !canSwap(w) || !beside(w) || !PART[k]) return;
+    if (
+      menu !== "who" ||
+      !w ||
+      !canSwap(w) ||
+      !beside(w) ||
+      !(take ? onThem(w)[k] > 0 && k !== "log" : PART[k])
+    )
+      return;
     swapNote = "";
     if (take) {
-      n = pocketIn(k, Math.min(n, w[k]));
-      w[k] -= n;
+      n = pocketIn(k, Math.min(n, onThem(w)[k]));
+      // What it's hauling comes last
+      const own = Math.min(n, w[k] || 0),
+        load = n - own;
+      if (own) w[k] -= own;
+      if (load) {
+        w.carry[k] -= load;
+        if (!w.carry[k]) delete w.carry[k];
+        if (!Object.keys(w.carry).length) w.carry = null;
+        if (w.fresh?.[k]) w.fresh[k] = Math.min(w.fresh[k], w.carry?.[k] || 0);
+      }
       if (!n) swapNote = "You can't carry any more.";
     } else {
       n = Math.min(n, pocket(k), k === "meat" ? spare(w) : bagRoom(w, k));
@@ -6508,6 +6542,83 @@ export function createGame(canvas, onUi, saveNo = 1) {
     toast(`You took the ${q.shed ? "storehouse" : "stockpile"} apart and kept everything.`);
     closeMenu();
   }
+  // ---------- From a stockpile to a storehouse ----------
+  // It closes with everything in it, and takes what it needs for the storehouse out of that first. The stockpile's own
+  // stones count too. Haulers and crafters can do the rest, like with everything else that gets built.
+  const upgradeOwn = () => {
+      const own = RECIPES.stock.needs,
+        all = RECIPES.shed.needs;
+      return Object.fromEntries(
+        Object.keys(all)
+          .map((k) => [k, Math.min(all[k], own[k] || 0)])
+          .filter(([, n]) => n > 0),
+      );
+    },
+    upgradeInfo = (q) => {
+      const own = upgradeOwn(),
+        food = list(
+          Object.fromEntries(
+            ["meat", "cooked", "berries", "carrot"].map((k) => [k, q.has[k] || 0]).filter(([, n]) => n > 0),
+          ),
+        );
+      return {
+        id: q.id,
+        about: `${CFG.shed} slots instead of ${CFG.house}. It's closed until it's done, and nobody can use what's inside. What it needs comes out of there first.`,
+        needs: Object.entries(RECIPES.shed.needs).map(([k, need]) => {
+          const left = need - (own[k] || 0),
+            here1 = Math.min(left, q.has[k] || 0);
+          return `${list({ [k]: left })}${here1 ? ` (${here1 === left ? "all" : here1} in here already)` : ""}`;
+        }),
+        food: food ? `That locks up ${food}.` : "",
+        only: allPlaces(here()).filter((o) => !o.up).length < 2,
+      };
+    };
+  function upgrade(id) {
+    const side = here(),
+      q = layout(side).find((o) => o.id === id);
+    if (menu !== "store" || !q || q.shed || q.up || !shedKnown()) return;
+    closeMenu();
+    const has = q.has,
+      own = upgradeOwn(),
+      out = {},
+      put = { ...own };
+    // Everything in there stops counting as this side's storage
+    for (const [k, n] of Object.entries(has)) S[key(side, k)] -= n;
+    for (const [k, need] of Object.entries(RECIPES.shed.needs)) {
+      const n = Math.min(need - (put[k] || 0), has[k] || 0);
+      if (n < 1) continue;
+      out[k] = n;
+      put[k] = (put[k] || 0) + n;
+      has[k] -= n;
+      if (!has[k]) delete has[k];
+    }
+    const real = S.stores.find((o) => o.id === id);
+    if (real) real.up = true;
+    else S.houseUp = true;
+    startSite({ k: "shed", x: q.x, y: q.y, up: id, name: q.name, own, out });
+    S.sites[S.sites.length - 1].has = put;
+    if (Object.keys(out).length) pop(q.x, q.y - 26, `+${list(out)}`, "#e0b98a");
+    toast(`${q.name} is closed until it's a storehouse.`);
+    save();
+    emit();
+  }
+  // Open it again, as a storehouse or the way it was. Whatever is inside counts again.
+  function reopen(site, shed) {
+    const side = sideOf(site),
+      real = S.stores.find((o) => o.id === site.up),
+      has = real ? (real.has ||= {}) : S.houseHas;
+    if (!shed) for (const [k, n] of Object.entries(site.out)) has[k] = (has[k] || 0) + n;
+    // The branches the stockpile was made of aren't needed anymore
+    else has.branch = (has.branch || 0) + RECIPES.stock.needs.branch;
+    for (const [k, n] of Object.entries(has)) S[key(side, k)] += n;
+    if (real) {
+      delete real.up;
+      if (shed) real.shed = true;
+    } else {
+      S.houseUp = false;
+      if (shed) S.shed = true;
+    }
+  }
   // He put things away. Whoever is following him sees how it's done.
   function putAway() {
     const { by, raw } = moved,
@@ -6553,7 +6664,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
           }`
         : "",
       keep: q ? Object.keys(GROUPS).map((id) => [id, GROUPS[id][0], !!q.keep[id]]) : [],
-      built: !!q && q.id !== "house",
+      built: !!q && !q.up && q.id !== "house",
+      upgrade: q && !q.shed && !q.up && shedKnown() ? upgradeInfo(q) : null,
       note:
         side === "village"
           ? [
@@ -7184,10 +7296,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   function takeApart(id) {
     const site = S.sites.find((q) => q.id === id);
-    if (!site || !takeBack(site.has)) return emit();
+    // What came out of the stockpile goes back in there. Only what was brought to it goes to him.
+    const extra = Object.fromEntries(
+      Object.entries(site?.has || {})
+        .map(([k, n]) => [k, n - (site.own?.[k] || 0) - (site.out?.[k] || 0)])
+        .filter(([, n]) => n > 0),
+    );
+    if (!site || !takeBack(extra)) return emit();
+    if (site.up) reopen(site);
     if (working === site) working = false;
     S.sites = S.sites.filter((q) => q !== site);
-    toast("You took it apart and kept everything.");
+    toast(site.up ? `${site.name} is open again.` : "You took it apart and kept everything.");
     save();
     emit();
   }
@@ -7331,7 +7450,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? "The lantern lights up the pile. Nobody is scared of it."
           : "The lantern is lit, but the pile is too far away.",
       );
+    } else if (site.up) {
+      reopen(site, true);
+      S.shedDone = true;
+      told(
+        `You built a storehouse out of ${low(site.name)}. It has ${CFG.shed} slots, and everything is still in it.`,
+      );
     } else if (site.k === "stock" || site.k === "shed") {
+      if (site.k === "shed") S.shedDone = true;
       const shed = site.k === "shed",
         q = { id: "s" + S.day + "-" + (Date.now() % 1e6), x: site.x, y: site.y, keep: { ...ALL } };
       S.stores.push(shed ? { ...q, shed } : q);
@@ -7442,7 +7568,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           : null,
     },
     teamRoom = (side) => {
-      const more = places(side).length - 1;
+      const more = allPlaces(side).length - 1;
       return Object.fromEntries(Object.entries(CFG.crew.store).map(([job, n]) => [job, n + more]));
     },
     findWork = (id) => {
@@ -7805,7 +7931,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     return {
       id,
       note:
-        w.kind === "store" && places(w.side).length > 1
+        w.kind === "store" && allPlaces(w.side).length > 1
           ? `Everybody here works for all of the ${w.side}'s storage. Each one you build makes room for one more hauler and scavenger. Whoever is best at it teaches the others twice as fast.`
           : Object.values(w.jobs).some((n) => n > 1) && w.kind !== "ground"
             ? "Whoever is better at it teaches the other one twice as fast, even if they've never done it before."
@@ -8117,7 +8243,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   const stuck = (side, k, n, help) =>
     room(side, k) < 1
-      ? `There's no room for ${low(THINGS[k])} in storage`
+      ? `No room for ${low(THINGS[k])} in the ${side} storage`
       : help
         ? `Waiting for a hauler to take ${list({ [k]: n })} to storage`
         : `Taking ${list({ [k]: n })} to storage`;
@@ -8665,15 +8791,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
         const taken = [...haulers("village"), ...haulers("forest")].reduce(
             (a, h) =>
               a +
-              (h !== b && !h.carry && h.load?.to === "mail" && h.load.src === side && h.load.k === k
-                ? h.load.n
+              (h !== b && h.load?.act === "stock" && h.load.src === side && h.drops[0]?.k === k
+                ? h.drops[0].n
                 : 0),
             0,
           ),
           most = loadOf(b, k),
           n = Math.min(most, held(side, k) - o.keep - taken);
-        if (n >= Math.min(most, CFG.mail.batch) && n > 0)
-          return { k, n, from: "store", to: "mail", src: side };
+        if (n >= Math.min(most, CFG.mail.batch) && n > 0) return { k, n, src: side };
       }
     return null;
   }
@@ -9510,54 +9635,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     hasCook = (side) =>
       (side === "village" || !!S.fire) &&
       onSide(side).some((b) => b.job === "cook" && !b.with && !novice(b) && (b.human || b.cook >= 1));
-  // Logs go to a workbench that needs them, and then to storage. Everybody can drag at least one.
-  const logLoad = (b) => Math.max(1, loadOf(b, "log")),
-    benchOf = (l) => S.benches.find((q) => flat(q) === l.bench);
-  function logErrand(b, urgent) {
-    const side = mySide(b),
-      others = haulers(side).filter((o) => o !== b && o.load?.k === "log"),
-      coming = (ok) => others.reduce((a, o) => a + (ok(o.load) ? o.load.n : 0), 0),
-      gap = (q) =>
-        Math.min(CFG.benchHold, q.want > 0 ? q.want : CFG.benchHold) -
-        q.n -
-        coming((l) => l.to === "bench" && l.bench === flat(q)),
-      bench = S.benches
-        .filter((q) => sideOf(q) === side && (q.want > 0 || (wantOf(q) && crewOf(benchId(q)).length)))
-        .filter((q) => gap(q) > 0)
-        .sort((p, q) => p.n - q.n)[0],
-      to = bench ? { to: "bench", bench: flat(bench) } : { to: "store" },
-      one = looseLogs(b).find((q) => !others.some((o) => o.load.id === q.id));
-    if (urgent && !bench) return null;
-    if (one && (bench || logRoom(side) - coming((l) => l.to === "store") > 0))
-      return { k: "log", n: logLoad(b), from: "log", id: one.id, kinds: [], ...to };
-    const n = bench ? Math.min(gap(bench), logLoad(b), held(side, "log")) : 0;
-    return n > 0 ? { k: "log", n, from: "store", ...to } : null;
-  }
+  const benchOf = (l) => S.benches.find((q) => flat(q) === l.bench);
   // Storage doesn't fill up with logs, so there's always room for food
   const logRoom = (side) => {
     const free = layout(side).reduce((a, q) => a + Math.max(0, q.size - q.used), 0);
     return Math.min(room(side, "log"), Math.floor((free - CFG.logSpare) / CFG.huge.log));
   };
-  // Pick up what's here, and then whatever else is close by
-  function logStep(b, l) {
-    const q = l.id && S.logs.find((o) => o.id === l.id);
-    if (!q) {
-      l.id = null;
-      if (!b.carry) b.load = null;
-      return null;
-    }
-    return {
-      at: q,
-      then: () => {
-        const has = b.carry?.log || 0,
-          n = Math.min(q.n, logLoad(b) - has);
-        takeLogs(q, n);
-        b.carry = { log: has + n };
-        const next = has + n < logLoad(b) && looseLogs(b)[0];
-        l.id = next && dist(next, b) < 160 ? next.id : null;
-      },
-    };
-  }
   // ---------- Keeping the stations going ----------
   // Whoever cooks or crafts makes one stack of something, and then it's up to the haulers: they take it to storage, and
   // bring what the next stack takes. That comes before everything else they do.
@@ -9592,7 +9675,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function madeErrand(b, full) {
     const side = mySide(b),
       f = (b.human || likesFire(b)) && (side === "forest" ? S.fire : S.hearth),
-      others = haulers(side).filter((o) => o !== b && o.load && !o.carry),
+      others = haulers(side).filter((o) => o !== b && o.load?.act === "take"),
       all = [
         ...(f
           ? [
@@ -9623,27 +9706,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
               0,
             ),
         }))
-        .filter((o) => o.left > 0 && (full ? o.n >= stackOf(o.k) : !o.his) && room(side, o.k) > 0)
+        .filter((o) => o.left > 0 && (full ? o.n >= stackOf(o.k) : !o.his) && takeable(b, o.k) > 0)
         .sort((p, q) => q.left - p.left),
       [o] = all;
     if (!o) return null;
     const { from, k, st, bench } = o;
-    return { k, n: Math.min(o.left, loadOf(b, k), room(side, k)), from, to: "store", st, bench };
-  }
-  // Bring what the next stack takes. Whoever has nothing left to work with comes first.
-  function feedErrand(b) {
-    const side = mySide(b),
-      others = haulers(side).filter((o) => o !== b && o.load?.to === "station");
-    for (const q of stationsOn(side).sort((p, o) => sum(p.has || {}) - sum(o.has || {}))) {
-      const st = stationId(q);
-      for (const [k, units] of wantsAt(q))
-        for (const [m, need] of Object.entries(RECIPES[k].needs)) {
-          const coming = others.reduce((a, { load: l }) => a + (l.st === st && l.k === m ? l.n : 0), 0),
-            n = Math.min(need * units - (q.has?.[m] || 0) - coming, held(side, m), loadOf(b, m));
-          if (n > 0) return { k: m, n, from: "store", to: "station", st };
-        }
-    }
-    return null;
+    return { act: "take", k, n: Math.min(o.left, takeable(b, k)), from, st, bench };
   }
   // Nobody is going to use this anymore, so it goes back
   function backErrand(b) {
@@ -9652,304 +9720,494 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (sewing?.at === q) continue;
       const uses = wantsAt(q).flatMap(([k]) => Object.keys(RECIPES[k].needs));
       for (const [k, n] of Object.entries(q.has || {}))
-        if (!uses.includes(k) && room(side, k) > 0 && !haulers(side).some((o) => o !== b && o.load?.back))
+        if (!uses.includes(k) && takeable(b, k) > 0 && !haulers(side).some((o) => o !== b && o.load?.back))
           return {
+            act: "take",
             k,
-            n: Math.min(n, loadOf(b, k), room(side, k)),
+            n: Math.min(n, takeable(b, k)),
             from: "station",
-            to: "store",
             st: stationId(q),
             back: true,
           };
     }
     return null;
   }
-  // The next thing to carry: { k, n, from, to }. The places are "store", "site", "fire" (what the boy is
-  // cooking), "stove" (what the cook is cooking), "station", "bench", "log" and "body" (something lying in the forest).
-  function errand(b) {
-    const side = mySide(b),
-      most = loadOf(b),
-      others = haulers(side).filter((o) => o !== b && o.load),
-      coming = (to, k) => others.reduce((a, o) => a + (o.load.to === to && o.load.k === k ? o.load.n : 0), 0),
-      day = !night(),
-      f = (b.human || likesFire(b)) && (side === "forest" ? S.fire : S.hearth),
-      st = S.stove[side],
-      cook = f && day && hasCook(side),
-      waiting = st.n + coming("stove", "meat"),
-      feed = () => {
-        const n = Math.min(CFG.stove - waiting, ordered(side) - waiting, held(side, "meat"), most);
-        return n > 0 ? { k: "meat", n, from: "store", to: "stove" } : null;
-      };
-    const q = nextBody(b),
-      body = q && { k: "meat", n: 0, from: "body", to: "store", id: q.id, kinds: [] };
-    if (!day) return body || null;
-    // The stations come first: whole stacks out, and then whatever they'll need next
-    const done = madeErrand(b, true);
-    if (done) return done;
-    if (f) {
-      const raw = Math.min(f.want - coming("fire", "meat"), held(side, "meat"), most);
-      if (raw > 0) return { k: "meat", n: raw, from: "store", to: "fire" };
-      if (cook && waiting < CFG.stack && feed()) return feed();
-    }
-    // Without any meat, the fire's next
-    if (body && held(side, "meat") < CFG.stack) return body;
-    const next = feedErrand(b) || logErrand(b, true);
-    if (next) return next;
-    for (const site of S.sites.filter((o) => sideOf(o) === side))
-      for (const [k, need] of Object.entries(lacking(site))) {
-        const taken = others.reduce(
-            (a, o) => a + (o.load.site === site.id && o.load.k === k ? o.load.n : 0),
-            0,
-          ),
-          n = KINDS.includes(k) ? Math.min(need - taken, held(side, k), loadOf(b, k)) : 0;
-        if (n > 0) return { k, n, from: "store", to: "site", site: site.id };
+  // ---------- One trip after another ----------
+  // A hauler has one inventory, and packs it as full as it can. Every stop is one of these:
+  // take: pick up something that's done, or lying on the ground
+  // stock: go to storage, put away what's in the bag, and load what a few places need
+  // drop: bring some of that to one of them
+  // stow: put everything away, because the bag is full or there's nothing else to do
+  // b.drops is what's in the bag for somewhere special: { to, id, k, n, got }. Everything else is for storage.
+  const slotsFree = (b, k) => {
+      const o = onThem(b);
+      // Without a bag there's only its mouth, and its breakfast doesn't count
+      if (!b.human && !b.bag) o.meat = Math.max(0, o.meat - 1);
+      const n = roomIn(o, slotsOf(b), k);
+      // Everybody can drag at least one log
+      return k === "log" && !b.carry ? Math.max(1, n) : n;
+    },
+    bagFull = (b) => {
+      const o = onThem(b);
+      if (!b.human && !b.bag) o.meat = Math.max(0, o.meat - 1);
+      return usedBy(o) >= slotsOf(b);
+    },
+    promised = (b, k) => (b.drops || []).reduce((a, d) => a + (d.got && d.k === k ? d.n : 0), 0),
+    // What's in the bag that isn't for anywhere special
+    spareIn = (b) =>
+      Object.fromEntries(
+        Object.entries(b.carry || {})
+          .map(([k, n]) => [k, n - promised(b, k)])
+          .filter(([, n]) => n > 0),
+      ),
+    // Nobody picks up something that there's no room for in storage
+    takeable = (b, k) => Math.min(slotsFree(b, k), room(mySide(b), k) - (spareIn(b)[k] || 0)),
+    // What would go in storage right now: [kind, how many]
+    stowable = (b) => {
+      const side = mySide(b),
+        all = { ...spareIn(b) };
+      for (const k of Object.keys(PART)) {
+        const n = (b[k] || 0) - (!b.human && k === "meat" ? 1 : 0);
+        if (n > 0) all[k] = (all[k] || 0) + n;
       }
-    const rest = body || logErrand(b) || orderFor(b) || madeErrand(b) || backErrand(b);
-    if (rest) return rest;
-    // With nothing better to do, take things to the stockpile they belong in, one load at a time
-    for (const o of strays(side)) {
-      const taken = haulers(side).reduce(
-          (a, h) => a + (h !== b && h.load?.sort && h.load.k === o.k ? h.load.n : 0),
+      return Object.entries(all)
+        .map(([k, n]) => [k, places(side).length ? Math.min(n, room(side, k)) : n])
+        .filter(([, n]) => n > 0);
+    },
+    madeAt = (l) => l.st || (l.bench ? `bench|${l.bench}` : l.from);
+  // What everybody on this side is waiting for, the most important first: { to, id, k, n, now }.
+  // now: a station that somebody works at, so it comes before building.
+  function needsOn(b) {
+    const side = mySide(b),
+      crew = haulers(side),
+      coming = (id, k) =>
+        crew.reduce(
+          (a, o) =>
+            a +
+            (o.drops || []).reduce(
+              (c, d) => c + (d.id === id && d.k === k && (d.got || o.load?.act === "stock") ? d.n : 0),
+              0,
+            ),
           0,
         ),
-        n = Math.min(o.n - taken, o.fits - taken, loadOf(b, o.k));
-      if (n > 0) return { k: o.k, n, from: "store", to: "store", sort: true };
+      f = (b.human || likesFire(b)) && (side === "forest" ? S.fire : S.hearth),
+      out = [],
+      add = (to, id, k, n, now) => {
+        n -= coming(id, k);
+        if (n > 0) out.push({ to, id, k, n, now });
+      };
+    if (night()) return out;
+    if (f) {
+      add("fire", "fire", "meat", f.want || 0, true);
+      const on = S.stove[side].n + coming("stove", "meat");
+      if (hasCook(side) && on < CFG.stack)
+        out.push({
+          to: "stove",
+          id: "stove",
+          k: "meat",
+          n: Math.min(CFG.stove, ordered(side)) - on,
+          now: true,
+        });
+    }
+    for (const q of stationsOn(side).sort((p, o) => sum(p.has || {}) - sum(o.has || {})))
+      for (const [k, units] of wantsAt(q))
+        for (const [m, need] of Object.entries(RECIPES[k].needs))
+          add("station", stationId(q), m, need * units - (q.has?.[m] || 0), true);
+    for (const q of S.benches)
+      if (sideOf(q) === side && (q.want > 0 || (wantOf(q) && crewOf(benchId(q)).length)))
+        add(
+          "bench",
+          benchId(q),
+          "log",
+          Math.min(CFG.benchHold, q.want > 0 ? q.want : CFG.benchHold) - q.n,
+          true,
+        );
+    for (const site of S.sites)
+      if (sideOf(site) === side)
+        for (const [k, n] of Object.entries(lacking(site)))
+          if (KINDS.includes(k)) add("site", `site|${site.id}`, k, n, false);
+    return out.filter((d) => d.n > 0);
+  }
+  // Where one of those places is, or nothing if it's gone
+  function dropAtSpot(b, d) {
+    const side = mySide(b),
+      id = d.id.split("|").slice(1).join("|");
+    if (d.to === "station") {
+      const q = stationOf({ st: d.id });
+      return q && { q, x: q.x - 14, y: q.y + 9 };
+    }
+    if (d.to === "bench") {
+      const q = benchOf({ bench: id });
+      return q && { q, x: q.x, y: q.y + 14 };
+    }
+    if (d.to === "site") {
+      const q = S.sites.find((o) => o.id === id);
+      return q && { q, x: q.x, y: q.y + 14 };
+    }
+    if (d.to === "mail") {
+      const q = mayPost(b) && [...S.mails].sort((p, o) => dist(p, b) - dist(o, b))[0];
+      return q && { q, x: q.x + 4, y: q.y + 10 };
+    }
+    const f = side === "forest" ? S.fire : FIRE;
+    return f && { q: f, x: f.x - 17, y: f.y + 9 };
+  }
+  // Fill the bag for as many places as it can. first: which one matters most
+  function packFor(b, needs, first) {
+    const side = mySide(b),
+      bag = onThem(b),
+      left = {};
+    // What's in there now gets put away before anything goes in
+    for (const [k, n] of stowable(b)) bag[k] -= n;
+    if (!b.human && !b.bag) bag.meat = 0;
+    const drops = [];
+    for (const d of [...needs].sort((p, q) => (q.id === first) - (p.id === first))) {
+      left[d.k] ??=
+        held(side, d.k) -
+        haulers(side).reduce(
+          (a, o) =>
+            a +
+            (o !== b && o.load?.act === "stock"
+              ? (o.drops || []).reduce((c, x) => c + (!x.got && x.k === d.k ? x.n : 0), 0)
+              : 0),
+          0,
+        );
+      const fit = roomIn(bag, slotsOf(b), d.k),
+        n = Math.min(d.n, left[d.k], d.k === "log" && !usedBy(bag) ? Math.max(1, fit) : fit);
+      if (n < 1) continue;
+      bag[d.k] = (bag[d.k] || 0) + n;
+      left[d.k] -= n;
+      drops.push({ to: d.to, id: d.id, k: d.k, n, got: false, now: d.now });
+    }
+    return drops;
+  }
+  // What to do next, without doing it yet: { load, drops }. Null means there's nothing to do.
+  function plan(b) {
+    const side = mySide(b),
+      day = !night(),
+      kept = (b.drops || []).filter((d) => d.got && b.carry?.[d.k] > 0 && dropAtSpot(b, d)),
+      me = { ...b, drops: kept },
+      go = (load, drops = kept) => ({ load, drops }),
+      goods = Object.keys(spareIn(me)).length > 0,
+      stow = () => (stowable(me).length ? go({ act: "stow" }) : null);
+    // Whatever is already packed for somewhere goes there first, the closest one before the others
+    if (kept.length) {
+      const [d] = [...kept].sort((p, q) => dist(dropAtSpot(b, p), b) - dist(dropAtSpot(b, q), b));
+      return go({ act: "drop", to: d.to, id: d.id });
+    }
+    const needs = needsOn(me),
+      // Something in the bag could go straight to somebody who's waiting for it, like logs to a workbench
+      bag = spareIn(me),
+      direct = needs.flatMap((d) => {
+        const n = Math.min(d.n, bag[d.k] || 0);
+        if (n < 1) return [];
+        bag[d.k] -= n;
+        return [{ ...d, n, got: true }];
+      }),
+      hand = () => go({ act: "drop", to: direct[0].to, id: direct[0].id }, direct);
+    // The first time it's full, everything goes. If the last stack isn't full yet, and there's more right here, take that too.
+    const q = nextBody(me),
+      body = q &&
+        Object.keys(onIt(q)).some((k) => takeable(me, k) > 0) && {
+          act: "take",
+          from: "body",
+          id: q.id,
+          at: q,
+        };
+    if (bagFull(me) && !(body && dist(q, b) < 90)) {
+      if (direct.length) return hand();
+      const s = stow();
+      if (s) return s;
+    }
+    if (!day) return body ? go(body) : direct.length ? hand() : stow();
+    const smart = b.haul >= CFG.smartHaul,
+      ready = clock > (b.noStock || 0),
+      packed = (list, first) => (ready ? packFor(me, list, first) : []),
+      now = needs.filter((d) => d.now),
+      made = madeErrand(me, true),
+      // Something else on the way, before it goes back to storage
+      close = (l, far = 220) => l && goods && dist(l.at || takeSpot(me, l), b) < far,
+      log = looseLogs(me).find((o) => !haulers(side).some((h) => h !== b && h.load?.id === o.id)),
+      wood = log &&
+        slotsFree(me, "log") > 0 &&
+        (needs.some((d) => d.to === "bench") || logRoom(side) - (bag.log || 0) > 0) && {
+          act: "take",
+          from: "log",
+          k: "log",
+          id: log.id,
+          at: log,
+        },
+      some = madeErrand(me);
+    if (made) {
+      // A good hauler brings what the next stack takes, and only then picks up the last one
+      const at = madeAt(made),
+        bring = smart && !goods && now.some((d) => d.id === at) ? packed(now, at) : [];
+      return bring.some((d) => d.id === at) ? go({ act: "stock" }, bring) : go(made);
+    }
+    if (body && held(side, "meat") < CFG.stack) return go(body);
+    // Then whoever is waiting for something, and what's being built. It all goes in the same trip.
+    const bring = needs.length ? packed(needs) : [];
+    if (bring.length || direct.length) {
+      for (const l of [some, body, wood]) if (close(l)) return go(l);
+      return direct.length ? hand() : go({ act: "stock" }, bring);
+    }
+    if (body) return go(body);
+    if (wood) return go(wood);
+    if (some) return go(some);
+    const post = !b.carry && ready && orderFor(b);
+    if (post)
+      return go({ act: "stock", to: "mail", src: post.src }, [
+        { to: "mail", id: "mail|", k: post.k, n: post.n, got: false },
+      ]);
+    const back = backErrand(me);
+    if (back) return go(back);
+    // With nothing better to do, put it all away, and then take things to the stockpile they belong in
+    if (stow()) return stow();
+    for (const o of strays(side)) {
+      const taken = haulers(side).reduce(
+          (a, h) => a + (h !== b && h.load?.sort?.k === o.k ? h.load.sort.n : 0),
+          0,
+        ),
+        n = Math.min(o.n - taken, o.fits - taken, slotsFree(me, o.k));
+      if (n > 0 && ready) return go({ act: "stock", sort: { k: o.k, n } });
     }
     return null;
   }
   // Where to walk for this. Stand in front of it, not on it.
-  const siteFor = (l) => S.sites.find((q) => q.id === l.site);
-  function errandSpot(b, where, k, side = mySide(b)) {
-    if (where === "site") {
-      const q = siteFor(b.load);
-      return q && { x: q.x, y: q.y + 14 };
-    }
-    if (where === "bench") {
-      const q = benchOf(b.load);
-      return { x: q.x, y: q.y + 14 };
-    }
-    if (where === "station") {
-      const q = stationOf(b.load);
-      return { x: q.x - 14, y: q.y + 9 };
-    }
-    if (where === "fire" || where === "stove") {
-      const f = side === "forest" ? S.fire : FIRE;
-      return f && { x: f.x - 17, y: f.y + 9 };
-    }
+  function storeSpot(b, k, out, side = mySide(b)) {
     const list = layout(side),
-      q = (b.carry ? takers(list, k).find((o) => spaceFor(o, k) > 0) : givers(list, k)[0]) || list[0];
+      q = (out ? givers(list, k)[0] : takers(list, k).find((o) => spaceFor(o, k) > 0)) || list[0];
     return q ? { x: q.x + 5, y: q.y + 15 } : { x: b.x, y: b.y };
   }
-  // Out in the forest: fill up on whatever is lying around, then home. They never take a whole animal.
-  function bodyStep(b, l) {
-    const q = l.id && S.bodies.find((o) => o.id === l.id && !o.whole);
-    if (!q) {
-      // Somebody else got to it first
-      l.id = null;
-      if (!b.carry) b.load = null;
-      return null;
+  // Everybody else still says it like this: carry is empty when they're getting something
+  const errandSpot = (b, where, k, side = mySide(b)) => storeSpot(b, k, !b.carry, side);
+  function takeSpot(b, l) {
+    if (l.from === "station") {
+      const q = stationOf(l);
+      return { x: q.x + 14, y: q.y + 9 };
     }
-    return {
-      at: q,
-      then: () => {
-        if (!b.carry && both(b)) b.base = hungrier(b);
-        const has = (b.carry ||= {}),
-          left = (k) => Math.min(roomIn(has, slotsOf(b), k), Math.max(0, room(mySide(b), k) - (has[k] || 0)));
-        for (const k of Object.keys(PART)) {
-          const n = takeFrom(q, k, left(k));
-          if (n) has[k] = (has[k] || 0) + n;
-        }
-        const next = Object.keys(PART).some((k) => left(k) > 0) && nextBody(b),
-          use = next && Object.keys(onIt(next)).some((k) => left(k) > 0);
-        l.id = use && dist(next, b) < 220 ? next.id : null;
-        if (l.id) return;
-        // It was gone, or there's no room for it anymore, so there's nothing to bring home
-        if (!Object.keys(has).length) return void (b.carry = b.load = null);
-        // Straight to the fire, if somebody there is waiting for it
-        const side = mySide(b),
-          fire = (b.human || likesFire(b)) && !night() && (side === "forest" ? S.fire : S.hearth);
-        l.to = !has.meat
-          ? "store"
-          : fire?.want
-            ? "fire"
-            : fire && hasCook(side) && S.stove[side].n < Math.min(3, ordered(side))
-              ? "stove"
-              : "store";
-      },
-    };
+    if (l.from === "bench") {
+      const q = benchOf(l);
+      return { x: q.x, y: q.y + 14 };
+    }
+    const f = mySide(b) === "forest" ? S.fire : FIRE;
+    return { x: f.x - 17, y: f.y + 9 };
+  }
+  // Into the bag. isNew: it wasn't in storage before, so it counts when it gets there.
+  function bagIn(b, k, n, isNew) {
+    if (n < 1) return;
+    b.carry ||= {};
+    b.carry[k] = (b.carry[k] || 0) + n;
+    if (isNew) (b.fresh ||= {})[k] = (b.fresh[k] || 0) + n;
+  }
+  function bagOut(b, k, n) {
+    n = Math.min(n, b.carry?.[k] || 0);
+    if (n < 1) return 0;
+    const side = mySide(b),
+      isNew = Math.min(n, b.fresh?.[k] || 0);
+    b.carry[k] -= n;
+    if (!b.carry[k]) delete b.carry[k];
+    if (!Object.keys(b.carry).length) b.carry = null;
+    if (isNew) {
+      b.fresh[k] -= isNew;
+      S.got[key(side, k)] = (S.got[key(side, k)] || 0) + isNew;
+      // What the cook cooked was counted when it was raw
+      if (b.human && k !== "cooked") putIn(k, isNew);
+      if (PART[k] || k === "log") {
+        const mine = (S.brought[b.id] ||= {});
+        mine[k] = (mine[k] || 0) + isNew;
+      }
+    }
+    if (!b.carry) b.fresh = {};
+    return n;
+  }
+  // Put away everything there's room for
+  function stowAll(b) {
+    const side = mySide(b),
+      told = {};
+    for (const [k, n] of Object.entries(spareIn(b))) {
+      const put = bagOut(b, k, places(side).length ? Math.min(n, room(side, k)) : n);
+      if (!put) continue;
+      S[key(side, k)] += put;
+      told[k] = put;
+    }
+    if (Object.keys(told).length) pop(b.x, b.y - (b.human ? 28 : 18), list(told, "+"), "#e0b98a");
+    empty(b, Object.keys(PART));
+    return Object.keys(told).length > 0;
   }
   // One step of the job. Returns where to go, and what to do there. Null means there's nothing to carry.
   function haulStep(b) {
-    if (!b.load && !b.carry) b.load = errand(b);
+    if (!b.load) {
+      const next = plan(b);
+      if (!next) return void (b.drops = []) || null;
+      Object.assign(b, next);
+    }
     const l = b.load,
-      // An order can come from the other side's storage
-      side = (!b.carry && l?.src) || mySide(b),
-      f = side === "forest" ? S.fire : S.hearth,
-      st = S.stove[side];
-    if (!l) return null;
-    if (l.from === "body" && l.id) {
-      const e = bodyStep(b, l);
-      if (e || !b.load) return e;
-    }
-    if (l.from === "log" && l.id) {
-      const e = logStep(b, l);
-      if (e || !b.load) return e;
-    }
-    if (!b.carry) {
-      // Is it still there?
-      const there =
-        l.from === "fire"
-          ? f?.ready || 0
-          : l.from === "stove"
-            ? st.ready
-            : l.from === "station"
-              ? stationOf(l)?.[l.back ? "has" : "out"]?.[l.k] || 0
-              : l.from === "bench"
-                ? benchOf(l)?.ready || 0
-                : l.sort
-                  ? strays(side).find((o) => o.k === l.k)?.n || 0
-                  : held(side, l.k);
-      if (
-        there < 1 ||
-        (l.to === "bench" && !benchOf(l)) ||
-        (l.to === "site" && !(siteFor(l) && lacking(siteFor(l))[l.k])) ||
-        (l.to === "mail" && !(S.standing[l.k].on && S.mails.length && mayPost(b))) ||
-        (["fire", "stove"].includes(l.to) && !f)
-      ) {
+      side = mySide(b),
+      // On to the next thing right away
+      done = () => {
         b.load = null;
-        return null;
+        b.worked = true;
+        Object.assign(b, plan(b));
+      },
+      gone = () => ((b.load = null), null);
+    if (l.act === "take") {
+      if (l.from === "body" || l.from === "log") {
+        const q = (l.from === "body" ? S.bodies : S.logs).find((o) => o.id === l.id && !o.whole);
+        if (!q) return gone();
+        return {
+          at: q,
+          then: () => {
+            if (l.from === "log") {
+              const bench = needsOn(b).some((d) => d.to === "bench"),
+                n = Math.min(
+                  q.n,
+                  slotsFree(b, "log"),
+                  bench ? Infinity : Math.max(0, logRoom(side) - (spareIn(b).log || 0)),
+                );
+              takeLogs(q, n);
+              bagIn(b, "log", n, true);
+            } else {
+              if (!b.carry && both(b)) b.base = hungrier(b);
+              for (const k of Object.keys(PART))
+                bagIn(b, k, takeFrom(q, k, Math.max(0, takeable(b, k))), true);
+            }
+            done();
+          },
+        };
       }
+      const from =
+          l.from === "station"
+            ? stationOf(l)?.[l.back ? "has" : "out"]
+            : l.from === "bench"
+              ? benchOf(l)
+              : l.from === "stove"
+                ? S.stove[side]
+                : fireOf(side),
+        at = l.from === "station" ? l.k : "ready";
+      if (!(from?.[at] > 0)) return gone();
       return {
-        at: errandSpot(b, l.from, l.k, side),
+        at: takeSpot(b, l),
         then: () => {
-          const n = Math.min(l.n, there);
-          if (l.from === "fire") f.ready -= n;
-          else if (l.from === "stove") st.ready -= n;
-          else if (l.from === "station") lessOf(stationOf(l)[l.back ? "has" : "out"], l.k, n);
-          else if (l.from === "bench") benchOf(l).ready -= n;
-          else S[key(side, l.k)] -= n;
-          l.n = n;
-          b.carry = { [l.k]: n };
+          grabFrom(b, l, from, at);
+          done();
         },
       };
     }
-    if (l.to === "site" && !(siteFor(l) && sideOf(siteFor(l)) === side && lacking(siteFor(l))[l.k]))
-      l.to = "store";
-    if ((l.to === "fire" || l.to === "stove") && !f) l.to = "store";
-    if (l.to === "bench" && !benchOf(l)) l.to = "store";
-    if (l.to === "mail" && !(S.mails.length && mayPost(b))) l.to = "store";
-    if (l.to === "mail") {
-      const box = [...S.mails].sort((p, q) => dist(p, b) - dist(q, b))[0];
+    if (l.act === "drop") {
+      const at = dropAtSpot(b, l);
+      if (!at) return gone();
       return {
-        at: { x: box.x + 4, y: box.y + 10 },
+        at,
         then: () => {
-          const n = b.carry[l.k];
-          posted(l.k, n);
-          S.hauled[l.k] = (S.hauled[l.k] || 0) + n;
-          pop(b.x, b.y - (b.human ? 28 : 18), `sent ${list(b.carry)}`, "#e0b98a");
-          b.worked = b.human ? b.worked : true;
-          b.carry = b.load = null;
+          const told = {};
+          for (const d of b.drops.filter((o) => o.id === l.id && o.got)) {
+            const n = bagOut(b, d.k, d.n);
+            if (!n) continue;
+            told[d.k] = (told[d.k] || 0) + n;
+            if (d.to === "stove") S.stove[side].n += n;
+            else if (d.to === "fire") {
+              const f = fireOf(side);
+              f.n += n;
+              f.want = Math.max(0, f.want - n);
+            } else if (d.to === "bench") at.q.n += n;
+            else if (d.to === "mail") {
+              posted(d.k, n);
+              S.hauled[d.k] = (S.hauled[d.k] || 0) + n;
+            } else {
+              const has = (at.q.has ||= {});
+              has[d.k] = (has[d.k] || 0) + n;
+            }
+          }
+          b.drops = b.drops.filter((o) => o.id !== l.id);
+          if (Object.keys(told).length)
+            pop(
+              b.x,
+              b.y - (b.human ? 28 : 18),
+              l.to === "mail" ? `sent ${list(told)}` : list(told, "+"),
+              "#e0b98a",
+            );
+          // While it's here anyway
+          if (b.haul >= CFG.smartHaul && ["stove", "fire", "bench", "station"].includes(l.to)) {
+            takeHere(b, l.id);
+          }
+          done();
           practice(b, "haul", CFG.works.haul);
         },
       };
     }
-    if (l.to === "store" && !canDrop(b)) {
-      if (!b.carry.log) return null;
-      // It filled up on the way
-      dropLogs({ x: b.x, y: b.y }, b.carry.log);
-      delete b.carry.log;
-      if (!Object.keys(b.carry).length) b.carry = b.load = null;
-      return null;
-    }
+    // To storage: everything goes in, and what other places need comes out
+    if (l.act === "stow" && !stowable(b).length) return gone();
+    const wants = l.sort || b.drops.find((d) => !d.got),
+      from = l.src || side;
+    if (l.act === "stock" && !wants) return gone();
     return {
-      at: errandSpot(b, l.to, b.carry[l.k] ? l.k : Object.keys(b.carry)[0]),
+      at: wants ? storeSpot(b, wants.k, true, from) : storeSpot(b, stowable(b)[0][0], false),
       then: () => {
-        const told = { ...b.carry },
-          stored = l.to === "store";
-        for (const [k, all] of Object.entries(told)) {
-          let n = all;
-          // Only the meat stays at the fire. The rest still has to go to storage.
-          if (l.to !== "store" && k !== l.k) {
-            delete told[k];
-            continue;
+        const put = from === side && !l.sort && stowAll(b);
+        if (l.sort) {
+          const n = Math.min(l.sort.n, held(side, l.sort.k), slotsFree(b, l.sort.k));
+          S[key(side, l.sort.k)] -= n;
+          bagIn(b, l.sort.k, n);
+          b.drops = [];
+          if (n < 1) {
+            b.noStock = clock + 4;
+            return done();
           }
-          delete b.carry[k];
-          const name = key(side, k);
-          // Things that weren't in storage before count as new, wherever they end up
-          if (l.from !== "store" && l.to !== "bench" && !l.back) {
-            // What the cook cooked was counted when it was raw
-            if (b.human && l.from !== "stove") putIn(k, n);
-            S.got[name] = (S.got[name] || 0) + n;
-            if (l.from === "body" || l.from === "log") {
-              const mine = (S.brought[b.id] ||= {});
-              mine[k] = (mine[k] || 0) + n;
-            }
-          }
-          if (l.to === "site") {
-            const site = siteFor(l),
-              part = Math.min(n, lacking(site)[k] || 0);
-            site.has[k] = (site.has[k] || 0) + part;
-            n -= part;
-          } else if (l.to === "fire") {
-            f.n += n;
-            f.want = Math.max(0, f.want - n);
-            n = 0;
-          } else if (l.to === "stove") {
-            st.n += n;
-            n = 0;
-          } else if (l.to === "bench") {
-            benchOf(l).n += n;
-            n = 0;
-          } else if (l.to === "station") {
-            const has = (stationOf(l).has ||= {});
-            has[k] = (has[k] || 0) + n;
-            n = 0;
-          }
-          if (n) {
-            const put = shelve(side, k, n);
-            // It's full, so they hold on to the rest until there's room
-            if (put < n) b.carry[k] = n - put;
-            if (told[k] === n && !put) delete told[k];
-          }
+          b.worked = true;
+          // It goes to the right place next
+          b.load = { act: "stow", sort: null };
+          return;
         }
-        if (Object.keys(told).length) pop(b.x, b.y - (b.human ? 28 : 18), list(told, "+"), "#e0b98a");
-        b.worked = true;
-        l.kinds = [];
-        l.to = "store";
-        if (stored) l.from = "store"; // it was all counted just now
-        if (Object.keys(b.carry).length) return;
-        b.carry = b.load = null;
-        practice(b, "haul", CFG.works.haul);
+        for (const d of b.drops) {
+          if (d.got) continue;
+          d.n = Math.max(0, Math.min(d.n, held(from, d.k), slotsFree(b, d.k)));
+          if (d.n) S[key(from, d.k)] -= d.n;
+          bagIn(b, d.k, d.n);
+          d.got = true;
+        }
+        b.drops = b.drops.filter((d) => d.n > 0);
+        // It didn't work out, so something else gets a turn
+        if (l.act === "stock" && !b.drops.length) b.noStock = clock + 4;
+        done();
+        if (put) practice(b, "haul", CFG.works.haul);
       },
     };
   }
+  function grabFrom(b, l, from, at) {
+    const n = Math.max(0, Math.min(from[at], l.back ? slotsFree(b, l.k) : takeable(b, l.k)));
+    if (!n) return;
+    if (l.from === "station") lessOf(from, l.k, n);
+    else from.ready -= n;
+    bagIn(b, l.k, n, !l.back);
+  }
+  // Take what's done at the place it's standing at
+  function takeHere(b, id) {
+    const side = mySide(b);
+    if (id === "stove") grabFrom(b, { from: "stove", k: "cooked" }, S.stove[side], "ready");
+    else if (id === "fire") {
+      if (cooking !== fireOf(side)) grabFrom(b, { from: "fire", k: "cooked" }, fireOf(side), "ready");
+    } else if (id.startsWith("bench|")) {
+      const q = benchOf({ bench: id.slice(6) });
+      if (sawing !== q) grabFrom(b, { from: "bench", k: "board" }, q, "ready");
+    } else {
+      const q = stationOf({ st: id });
+      if (sewing?.at !== q)
+        for (const k of Object.keys(q.out || {})) grabFrom(b, { from: "station", k }, q.out, k);
+    }
+  }
   // Told to do something else halfway there: it all goes back
   function setDown(b) {
-    if (b.load && b.carry) {
-      const side = mySide(b);
-      if (b.load.from === "body" && inForest(b))
-        fell(
-          "rabbit",
-          b.carry.meat || 0,
-          b.x,
-          b.y + 4,
-          !!b.human,
-          false,
-          b.carry.fur || 0,
-          b.carry.bones || 0,
-        );
-      else {
-        for (const [k, n] of Object.entries(b.carry)) {
-          const left = n - shelve(side, k, n);
-          if (left) b.carry[k] = left;
-          else delete b.carry[k];
-        }
-        b.load = null;
-        if (Object.keys(b.carry).length) return; // no room, so they're stuck with it for now
-      }
-      b.carry = null;
-    } else if (b.carry) putDown(b);
     b.load = null;
+    b.drops = [];
+    if (!b.carry) return;
+    // Out in the forest, meat and furs stay where they were dropped
+    if (b.job === "haul" && inForest(b) && Object.keys(b.carry).some((k) => PART[k]) && dist(b, DEN) > 150) {
+      const [n, f, o] = Object.keys(PART).map((k) => b.carry[k] || 0);
+      fell("rabbit", n, b.x, b.y + 4, !!b.human, false, f, o);
+      for (const k of Object.keys(PART)) delete b.carry[k];
+      if (!Object.keys(b.carry).length) b.carry = null;
+    }
+    if (b.carry) putDown(b); // what there's no room for stays with them
   }
   function fillSticks() {
     const west = () => sticks.filter(inForest).length;
@@ -11073,7 +11331,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (job === "haul" || b.load) {
       const e = haulStep(b);
       if (e && payFor(b, "haul")) {
-        if (to(b, e.at, sp * (0.8 + CFG.quick * (lv(b, "haul") - 1)), dt, b.load.id ? 9 : 14)) e.then();
+        if (
+          to(
+            b,
+            e.at,
+            sp * (0.8 + CFG.quick * (lv(b, "haul") - 1)),
+            dt,
+            ["body", "log"].includes(b.load.from) ? 9 : 14,
+          )
+        )
+          e.then();
         return;
       }
     }
@@ -11097,7 +11364,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       }
     }
     // Nothing else to do, so any furs and bones in its bag go in the stockpile
-    const extras = ["fur", "bones"].filter((k) => b[k] > 0 && room(mySide(b), k) > 0);
+    const loose = (side) => ["fur", "bones"].filter((k) => b[k] > 0 && room(side, k) > 0),
+      spot = !loose(mySide(b)).length && mySides(b).find((side) => loose(side).length);
+    if (spot) b.base = spot;
+    const extras = loose(mySide(b));
     if (extras.length) {
       const at = errandSpot({ carry: { [extras[0]]: 1 } }, "store", extras[0], mySide(b));
       if (to(b, safe(b, at), sp * 0.7, dt, 20)) empty(b, extras);
@@ -11727,7 +11997,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           );
         }
         if (job === "farm") return !!nextCrop(p);
-        if (job === "haul") return !!errand(p);
+        if (job === "haul") return !!plan(p);
         if (job === "scav") return canStore(side);
         return false;
       };
@@ -12259,7 +12529,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           })),
         ...(showing()
           ? [{ d: dist(me, STORE) - 6, l: "Talk to the cook", f: hear(person("cook"), saveTalk) }]
-          : S.stockKnown
+          : S.stockKnown && !S.houseUp
             ? [{ d: dist(me, STORE) - 6, l: `Open the ${barn()}`, f: () => openStore("house") }]
             : []),
         ...(S.comfort ? [{ d: dist(me, CHAIR), l: "Sit in your chair", f: () => rock() }] : []),
@@ -12313,7 +12583,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (S.stage !== "play") return null;
     if (wantsBed() && inForest(me) && dist(by("old"), me) < 26)
       return { l: "Talk to the old wolf", f: bedTalk };
-    const pile = [...S.stores].sort((a, b) => dist(a, me) - dist(b, me))[0];
+    const pile = S.stores.filter((q) => !q.up).sort((a, b) => dist(a, me) - dist(b, me))[0];
     if (pile && dist(pile, me) < 32)
       return { l: `Open the ${pile.shed ? "storehouse" : "stockpile"}`, f: () => openStore(pile.id) };
     for (const [side, q] of Object.entries(S.signs))
@@ -15722,10 +15992,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
             ? "Go to the counter and pick who runs it."
             : `Have somebody who's between ${CFG.deaf} and ${CFG.feral} wild follow you, and sell things together behind the counter. ${S.payCoin ? "" : "Pay people in copper first, or they can't buy anything. "}You can only teach them when there's something to sell and somebody to buy it.`,
         );
-    if (shedKnown() && !S.stores.some((q) => q.shed) && !building("shed"))
+    if (shedKnown() && !S.shedDone && !S.stores.some((q) => q.shed) && !building("shed"))
       side(
         "Build a storehouse",
-        `You're good enough at crafting now. It has ${CFG.shed} slots, and a stockpile only has ${CFG.house}. Press C to pick a spot on either side of the river. You have ${needs("shed")}.`,
+        `You're good enough at crafting now. It has ${CFG.shed} slots, and a stockpile only has ${CFG.house}. Press C to pick a spot on either side of the river, or open a stockpile and turn it into one. You have ${needs("shed")}.`,
       );
     const cold = S.kin.find((k) => k.human && !hutOf(k));
     if (cold && !building("hut"))
@@ -15947,6 +16217,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     sites: S.sites.map((q) => ({
       id: q.id,
       name: RECIPES[q.k].name,
+      up: q.up ? q.name : "",
       where: q.at?.h
         ? "in a hut"
         : q.at || q.k === "floor"
@@ -16039,18 +16310,45 @@ export function createGame(canvas, onUi, saveNo = 1) {
     })),
   });
   const guarding = (b) => `Guarding ${watches(postOf(b)) || "nothing"}`;
-  const carrying = (l) =>
-    l.sort
-      ? "Sorting the storage"
-      : l.to === "station"
-        ? `Bringing ${low(THINGS[l.k])} to a ${low(RECIPES[stationKind(stationOf(l))].name)}`
-        : l.to === "bench"
-          ? "Bringing logs to a workbench"
-          : l.to === "stove" || l.to === "fire"
-            ? "Bringing meat to the fire"
-            : ["station", "stove", "fire", "bench"].includes(l.from) && !l.back
-              ? `Taking ${low(THINGS[l.k])} to storage`
-              : "Hauling";
+  // What a hauler is up to. What it's carrying shows up in its inventory, so this only says where it's going.
+  function carrying(b) {
+    const l = b.load,
+      side = mySide(b),
+      place = (id) =>
+        id === "stove" || id === "fire"
+          ? "the fire"
+          : id.startsWith("bench|")
+            ? "a workbench"
+            : id.startsWith("site|")
+              ? "what you're building"
+              : id.startsWith("mail|")
+                ? "the mailbox"
+                : stationOf({ st: id })
+                  ? `a ${low(RECIPES[stationKind(stationOf({ st: id }))].name)}`
+                  : "a station";
+    if (l.act === "drop")
+      return `Bringing ${low(THINGS[b.drops.find((d) => d.id === l.id)?.k] || "things")} to ${place(l.id)}`;
+    if (l.act === "stock") {
+      const to = [...new Set(b.drops.map((d) => place(d.id)))];
+      return l.sort
+        ? "Sorting the storage"
+        : `Getting things for ${to.slice(0, 2).join(" and ") || "a station"}`;
+    }
+    if (l.act === "stow") return `Going to the ${side} storage`;
+    if (l.back) return "Clearing off a station";
+    return (
+      {
+        body: "Getting what was caught",
+        log: "Getting logs",
+        bench: "Getting boards from a workbench",
+      }[l.from] || `Getting ${low(THINGS[l.k])} from ${place(madeAt(l))}`
+    );
+  }
+  // It still has things in its bag, and they don't fit anywhere on its side
+  const blocked = (b) =>
+    Object.keys(spareIn(b)).length && !b.with && !b.load && !stowable(b).length
+      ? `No room in the ${mySide(b)} storage`
+      : "";
   // The cook made a whole stack, and it's still there
   const cookFull = (side) => {
     const st = S.stove[side];
@@ -16071,7 +16369,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           : "Nothing to haul right now";
     const fits = on.filter((q) => Object.keys(onIt(q)).some((k) => room(side, k) > 0));
     if (!fits.length)
-      return `There's no room for ${on.some((q) => q.n > 0) ? "meat" : on.some((q) => q.f > 0) ? "furs" : "bones"}`;
+      return `No room for ${on.some((q) => q.n > 0) ? "meat" : on.some((q) => q.f > 0) ? "furs" : "bones"} in the ${side} storage`;
     if (!b.human && !night() && fits.every((q) => q.man))
       return "Waiting for dark to get what the hunter left";
     if (b.human && fits.every((q) => dist(q, DEN) <= manFar(1) + 15))
@@ -16131,10 +16429,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
           : S.awake === S.day
             ? "Working. Sort of"
             : "Asleep at his shop";
-    if (b.carry && !b.with && b.load?.to !== "mail" && !canDrop(b))
-      return `Carrying ${list(b.carry)}, and there's no room for it in storage`;
-    if (b.carry && !b.with)
-      return `Carrying ${list(b.carry)} ${{ site: "to what you're building", fire: "to the fire", mail: "to the mailbox" }[b.load?.to] || (b.load ? "to storage" : "home")}`;
+    if (blocked(b)) return blocked(b);
+    if (b.carry && !b.with && !(b.load && b.job === "haul")) return `Going to the ${mySide(b)} storage`;
     if (b.human) {
       if (b.wait) return "Waiting for you on the bridge";
       if (b.with) return "Following you";
@@ -16156,7 +16452,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const none = day() && !(job === "hunt" ? room(mine, "meat") > 0 : canStore(mine));
       if (away) return none ? "There's no room for anything" : broke + rest;
       if (b.id === "hauler" && S.haulOff === S.day) return "Taking the day off";
-      if (job === "haul") return broke + (day() ? (b.load ? carrying(b.load) : idle(b)) : rest);
+      if (job === "haul") return broke + (day() ? (b.load ? carrying(b) : idle(b)) : rest);
       if (job === "cook" && day() && cookFull(mine)) return broke + cookFull(mine);
       if (job === "cook" && mine === "forest")
         return (
@@ -16256,7 +16552,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (job === "fish") return fishNote(b);
     if (job === "craft") return craftNote(b);
     if (job === "scav") return b.goal ? "Scavenging" : "Nothing left to find today";
-    if (job === "haul") return b.load ? carrying(b.load) : idle(b);
+    if (job === "haul") return b.load ? carrying(b) : idle(b);
     const now =
       job !== "hunt"
         ? ""
@@ -16518,6 +16814,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
       KINDS.filter((k) => held(side, k) > 0 || (k === "carrot" && side === "village" && S.farming)).map(
         (k) => [k, THINGS[k], held(side, k)],
       );
+  // [slots used, how many there are]
+  const howFull = (side) => {
+    const all = layout(side);
+    return [sum(all.map((q) => q.used)), sum(all.map((q) => q.size))];
+  };
   function panel() {
     const me = boy(),
       levels = {
@@ -16555,7 +16856,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
             ? "Sell things behind the trader's counter until you're at 1."
             : `Whoever runs a shop serves ${CFG.trade.each} customers a day for every level. Anybody who follows you while you sell learns it.`,
         fish: "Every level makes the line stronger, and bigger fish start to bite.",
-        haul: "Whoever follows you can learn it. Haulers walk faster with every level.",
+        haul: `Whoever follows you can learn it. Haulers walk faster with every level. At ${CFG.smartHaul}, they also bring ingredients along when they pick up what's done.`,
         teach:
           teaching() < 1.01
             ? "The higher it gets, the faster everyone learns from you."
@@ -16683,6 +16984,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       },
       wolves: livesIn("forest").map((p) => ({ ...card(p), name: nameOf(p) })),
       forest: S.wildWolf ? { ...sideComfort("forest"), mine: goalsOn() ? wolfHalf() : 0 } : null,
+      full: { forest: howFull("forest"), village: howFull("village") },
       // Everything in the forest, and what the wolves have in their mouths
       woods: [
         ...(S.home && packMeat() ? [["meat", "Raw meat on the wolves", packMeat()]] : []),
@@ -17150,19 +17452,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
         Math.round(b.y - cam.y + dy - LOG.height / 2),
       );
     if (!b.carry) return;
-    // An animal goes over the shoulder
-    const kinds = b.load?.from === "body" ? b.load.kinds : [],
-      up = b.human ? -15 : dy + 4,
-      at = b.human ? -b.f * 2 : dx;
-    if (kinds.length) {
-      // A deer's antlers hang down, so it sits lower than a rabbit
-      kinds
-        .slice(0, 3)
-        .forEach((k, i) =>
-          drawBody(k, true, 0, 0, b.x + at, b.y + up + (k === "deer" && b.human ? 7 : 0) - i * 9),
-        );
-      return;
-    }
+    // It goes in the bag, if there is one. Logs don't fit in there.
+    if (b.bag && !b.carry.log) return;
     if (Object.keys(b.carry).filter((k) => PART[k]).length > 1)
       return drawBody(
         "rabbit",
@@ -17173,7 +17464,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         b.y + dy + 4,
         b.carry.bones ? 1 : 0,
       );
-    const im = BITS[Object.keys(b.carry)[0]];
+    const im = BITS[b.carry.log ? "log" : Object.keys(b.carry)[0]];
     if (!im) return;
     g.drawImage(
       im,
@@ -18462,7 +18753,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           },
         ]),
       );
-    for (const q of S.stores)
+    for (const q of S.stores.filter((o) => !o.up))
       L.push([q.y + 2, () => (q.shed ? drawShed(q, inPlace(q.id)) : drawStore(q.x, q.y, 1, inPlace(q.id)))]);
     for (const [side, q] of Object.entries(S.signs))
       if (q && on(q.x, q.y)) L.push([q.y, () => spr(SIGNS[side], q.x, q.y)]);
@@ -18525,6 +18816,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     L.push([
       STORE.y,
       () => {
+        if (S.houseUp) return;
         if (!S.shed) return drawStore(STORE.x, STORE.y - 3, 1, inPlace("house"));
         drawShed(STORE, inPlace("house"));
       },
@@ -19058,7 +19350,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // There used to be only one thing half built at a time
     if (saved.site) S.sites = [{ id: "c0", ...saved.site }];
     delete S.site;
-    for (const b of [...S.beings, ...S.people]) if (b.load?.to === "site") b.load.site ||= "c0";
     for (const q of S.sites) if (q.k === "hearth") q.k = "fire";
     // Fill in anything newer than the save
     S.mine = { ...fresh().mine, ...S.mine };
@@ -19184,6 +19475,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // Nobody carries nothing
     for (const b of [...S.beings, ...S.people])
       if (b.carry && !Object.values(b.carry).some((n) => n > 0)) b.carry = b.load = null;
+    // Before haulers packed their bags full. They keep what they have, and think again about where it goes.
+    for (const b of [...S.beings, ...S.people]) {
+      if (!b.load?.act) b.load = null;
+      b.drops ||= [];
+      b.noStock = 0;
+    }
     // Before guarding was a skill. Whoever was already doing it knows how
     if (saved.beings?.some((b) => b.guard === undefined)) {
       const pros = wolves().filter((w) => w.job === "guard" || w.hen);
@@ -19415,11 +19712,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     dropAt,
     dropLogs,
     looseLogs,
-    logErrand,
     queueTalk,
     haulers,
     madeErrand,
-    feedErrand,
+    needsOn,
     wantsAt,
     fireTalk,
     nextCraft,
@@ -19444,7 +19740,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     pocket,
     pocketIn,
     stash,
-    errand,
+    plan,
+    onThem,
     haulStep,
     fell,
     get carving() {
@@ -19661,6 +19958,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     lookIn,
     swap,
     unbuild,
+    upgrade,
     slot: openSlot,
     craft: () => openMenu("craft"),
     make,
