@@ -59,6 +59,122 @@ function Halves({ up, down, net, short }) {
   );
 }
 
+// ---------- A phone on its side ----------
+// There's lots of room to the sides and almost none from top to bottom, so everything is laid out differently. The game
+// covers the whole screen, the top bar is one thin line, and the buttons are where the right thumb is.
+const FLAT = "(orientation: landscape) and (max-height: 500px) and (min-width: 540px) and (pointer: coarse)";
+const isFlat = () => !!window.matchMedia?.(FLAT).matches,
+  isTall = () => window.innerWidth <= 640 && !isFlat();
+// The first part is for thumbs in general: every button has its own place, and nothing moves when another one shows up.
+// From the bottom up on a phone: what he's carrying, Build and Panel, the action button, and picking things up above it.
+const FLATCSS = `
+.cu-touch .cu-do{flex-direction:column;align-items:center;flex-wrap:nowrap}
+.cu-root .cu-do .cu-idle{background:var(--cu-panel);color:var(--cu-soft);opacity:.55;box-shadow:none;transform:none;cursor:default}
+.cu-touch .cu-actions .cu-do button{min-width:132px}
+@media (max-width:640px){
+.cu-root:not(.cu-flat) .cu-mid{display:contents}
+.cu-root:not(.cu-flat) .cu-pocket{order:0}
+.cu-root:not(.cu-flat) .cu-keys{order:1;flex-wrap:nowrap}
+.cu-root:not(.cu-flat) .cu-do{order:2;flex-direction:column;align-items:flex-end}
+}
+.cu-flat{position:fixed;inset:0;z-index:2000;height:100vh;height:100dvh;min-height:0;overscroll-behavior:none;touch-action:manipulation}
+.cu-flat .cu-header{flex-wrap:nowrap;gap:0 12px;height:36px;padding:0 max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left));border-bottom-width:3px;overflow:hidden;justify-content:space-between}
+.cu-flat .cu-header h1{display:none}
+.cu-flat .cu-slot{margin:0!important}
+.cu-flat .cu-header .cu-slot{flex:none;padding:2px 9px;font-size:13px;line-height:20px}
+.cu-flat .cu-stat{flex:none;gap:5px;font-size:13px;white-space:nowrap}
+.cu-flat .cu-stat b{font-size:15px}
+.cu-flat .cu-stat img{height:15px}
+.cu-flat .cu-bar{width:46px;height:10px}
+.cu-flat .cu-bar.cu-half{width:26px}
+.cu-flat .cu-nights i{width:8px;height:8px}
+.cu-flat .cu-stage{--l:max(8px,env(safe-area-inset-left));--r:max(8px,env(safe-area-inset-right));--b:max(8px,env(safe-area-inset-bottom))}
+.cu-flat .cu-side{top:6px;gap:4px;max-height:calc(100% - 60px)}
+.cu-flat .cu-side>button{min-height:32px;padding:0 10px;font-size:14px;border-width:2px}
+.cu-flat .cu-quests{left:var(--l);width:min(250px,31%)}
+.cu-flat .cu-today{right:var(--r);width:min(230px,30%);max-height:calc(100% - 118px)}
+.cu-flat :is(.cu-goal,.cu-list){padding:5px 9px;font-size:13px;line-height:1.3}
+.cu-flat .cu-goal b{font-size:14px}
+.cu-flat .cu-also button,.cu-flat .cu-also p{font-size:13px}
+.cu-flat .cu-toasts{left:calc(var(--l) + 100px);bottom:var(--b);max-width:27%;font-size:13px}
+.cu-flat .cu-toasts span:not(.cu-hide):not(.cu-open){padding:2px 8px;line-height:1.3}
+.cu-flat .cu-toasts span:nth-last-of-type(n+4){display:none}
+.cu-flat .cu-toasts .cu-open{padding:4px 10px;border-width:2px}
+.cu-flat .cu-actions{inset:auto var(--r) var(--b) var(--l);display:block;height:42px;max-width:none}
+.cu-flat .cu-mid{position:static;display:block}
+.cu-flat .cu-pocket{position:absolute;left:50%;bottom:0;max-width:none;width:max-content;transform:translateX(-50%);gap:3px;margin:0;flex-wrap:nowrap}
+.cu-flat .cu-actions .cu-pocket>.cu-slot>button{width:40px;min-height:40px;border-width:2px}
+.cu-flat .cu-actions .cu-pocket>.cu-wide>button{width:83px}
+.cu-flat .cu-mid>.cu-many{flex-wrap:wrap-reverse;justify-content:center;width:calc(100% - 318px)}
+.cu-flat .cu-actions .cu-many>.cu-slot>button{width:35px;min-height:38px}
+.cu-flat .cu-actions .cu-many>.cu-wide>button{width:73px}
+.cu-flat .cu-many img{max-width:24px}
+.cu-flat .cu-pocket b{font-size:13px;right:3px}
+.cu-flat .cu-keys{position:absolute;right:0;bottom:0;flex-wrap:nowrap;gap:6px}
+.cu-flat .cu-actions .cu-keys button{min-height:40px;padding:0 10px;font-size:14px;border-width:2px;box-shadow:0 3px 0 var(--cu-black)}
+.cu-flat .cu-do{position:absolute;right:0;bottom:52px;display:flex;flex-direction:column;align-items:flex-end;gap:7px;max-width:44%}
+.cu-flat .cu-actions .cu-do button{min-height:48px;padding:3px 18px;font-size:16px;line-height:1.2}
+.cu-flat .cu-place{bottom:var(--b);width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:14px;padding:8px 12px 11px;text-align:left}
+.cu-flat .cu-place div{margin:0;flex:none}
+.cu-flat .cu-place button{min-height:42px}
+.cu-flat :is(.cu-talk,.cu-menu){padding:10px 14px;font-size:15px;line-height:1.4;overscroll-behavior:contain;border-width:3px}
+.cu-flat .cu-menu{top:5px;width:min(900px,calc(100% - 20px - 2 * env(safe-area-inset-left)));max-height:calc(100% - 10px)}
+.cu-flat .cu-talk{bottom:5px;width:min(760px,calc(100% - 20px));max-height:calc(100% - 10px)}
+.cu-flat :is(.cu-talk,.cu-menu) h2{font-size:18px}
+.cu-flat .cu-talk p{font-size:15px;margin-top:4px}
+.cu-flat .cu-talk .cu-line{font-size:18px}
+.cu-flat .cu-menu-top{top:-10px;margin:-10px -14px 8px;padding:7px 14px;border-width:0 0 3px}
+.cu-flat .cu-menu-top button,.cu-flat .cu-tabs button{min-height:36px;padding:0 14px;border-width:2px}
+.cu-flat .cu-choices{margin-top:8px;gap:7px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.cu-flat .cu-choices button{min-height:42px;padding:4px 12px;border-width:2px}
+.cu-flat .cu-note{padding:2px 0 8px;font-size:14px}
+.cu-flat .cu-carry{font-size:14px;gap:2px 14px}
+.cu-flat :is(.cu-craft:not(.cu-log,.cu-saves),.cu-craft>div:has(>.cu-recipe)){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 24px;align-content:start}
+.cu-flat :is(.cu-craft:not(.cu-log,.cu-saves),.cu-craft>div:has(>.cu-recipe))>*{grid-column:1/-1}
+.cu-flat :is(.cu-craft,.cu-craft>div)>:is(.cu-recipe,.cu-move){grid-column:auto}
+.cu-flat .cu-craft>div:has(>button[aria-expanded=false]):not(:has(>.cu-recipe)):not(.cu-built){grid-column:auto}
+.cu-flat .cu-shop>.cu-recipe:has(.cu-two){grid-column:1/-1}
+.cu-flat .cu-craft>div>button[aria-expanded]{margin-top:7px!important;padding:8px 12px!important}
+.cu-flat .cu-recipe{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;margin-top:8px;padding-top:8px;border-top-width:2px}
+.cu-flat .cu-recipe p{font-size:14px;line-height:1.35}
+.cu-flat .cu-recipe p+p{margin-top:3px}
+.cu-flat .cu-recipe button{min-height:42px;padding:0 12px;font-size:15px}
+.cu-flat .cu-two{justify-content:flex-end}
+.cu-flat .cu-move{grid-template-columns:104px 66px minmax(0,1fr) 48px;gap:0 8px;padding:2px 0;font-size:13px}
+.cu-flat .cu-move .cu-slider{grid-column:auto;grid-row:auto;min-width:40px}
+.cu-flat .cu-move b{font-size:15px}
+.cu-flat .cu-piles{margin-bottom:8px}
+.cu-flat .cu-piles button{padding:2px 12px;line-height:1.25}
+.cu-flat .cu-all button{min-height:38px;border-width:2px}
+.cu-flat .cu-keeps button,.cu-flat .cu-undo{min-height:38px;border-width:2px}
+.cu-flat .cu-spot{margin-top:8px;padding-top:8px;border-top-width:2px}
+.cu-flat .cu-you{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 26px;font-size:14px}
+.cu-flat .cu-who{width:min(820px,calc(100% - 20px));padding:8px 12px 10px}
+.cu-flat .cu-card{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:6px 16px;padding:7px 0}
+.cu-flat .cu-who .cu-card{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) auto;gap:7px 18px;align-items:start}
+.cu-flat .cu-who .cu-card>*{grid-column:1}
+.cu-flat .cu-who .cu-card>.cu-close{grid-column:3;grid-row:1;min-height:38px;border-width:2px}
+.cu-flat .cu-who .cu-card>.cu-gear{grid-column:2!important;grid-row:1}
+.cu-flat .cu-who .cu-card>.cu-swaps{grid-column:2/-1;grid-row:2}
+.cu-flat .cu-who .cu-card>:is(.cu-jobs,.cu-more){grid-column:1/-1}
+.cu-flat .cu-who .cu-acts button{min-height:40px;padding:0 13px}
+.cu-flat .cu-name{min-height:44px;grid-template-columns:52px minmax(0,1fr) 16px;gap:10px}
+.cu-flat .cu-name img{width:52px;height:36px}
+.cu-flat .cu-jobs{border-width:2px}
+.cu-flat .cu-jobs button{min-height:42px}
+.cu-flat .cu-swap .cu-pocket{position:static;transform:none;width:auto;flex-wrap:wrap}
+.cu-flat .cu-swap .cu-pocket button{width:42px;min-height:38px}
+.cu-flat .cu-log ol{columns:2;column-gap:28px}
+@media (max-width:760px){
+.cu-flat .cu-header{gap:0 8px}
+.cu-flat .cu-header .cu-half,.cu-flat .cu-nights{display:none}
+.cu-flat .cu-header .cu-slot{padding:2px 7px}
+.cu-flat .cu-bar{width:38px}
+.cu-flat .cu-actions .cu-keys button{padding:0 8px;font-size:13px}
+.cu-flat .cu-keys{gap:4px}
+}
+`;
+
 // Where he's spent his day: the forest is on the left, like on the map. It fills up from the middle.
 // What everything in the hut adds up to, for whoever sleeps there
 const HutSum = ({ sum }) => (
@@ -71,13 +187,14 @@ const HutTotal = ({ sum }) => (
   <div
     style={{
       position: "absolute",
-      top: window.innerWidth <= 640 ? 88 : 52,
+      top: isFlat() ? 36 : isTall() ? 88 : 52,
       left: "50%",
       transform: "translateX(-50%)",
-      padding: "3px 10px",
+      padding: isFlat() ? "1px 9px" : "3px 10px",
       background: "#12241fe0",
       border: "3px solid var(--cu-black)",
-      fontSize: 15,
+      fontSize: isFlat() ? 13 : 15,
+      whiteSpace: isFlat() ? "nowrap" : undefined,
       textAlign: "center",
       pointerEvents: "none",
     }}
@@ -86,9 +203,10 @@ const HutTotal = ({ sum }) => (
   </div>
 );
 
-function Lean({ n, at, most }) {
-  const small = window.innerWidth <= 640,
-    wide = small ? 110 : 170,
+function Lean({ n, at, most, city }) {
+  const flat = isFlat(),
+    small = flat || isTall(),
+    wide = flat && city ? 44 : small ? 110 : 170,
     spot = (v) => `${50 - (v / most) * 50}%`,
     end = { height: small ? 18 : 22, imageRendering: "pixelated" };
   return (
@@ -98,9 +216,14 @@ function Lean({ n, at, most }) {
       title="Where you spend your day changes your wildness in the morning"
       style={{
         position: "absolute",
-        top: small ? 54 : 12,
-        left: "50%",
-        transform: "translateX(-50%)",
+        // In the weaving shop, it would cover what the weavers are asking for
+        ...(city && flat
+          ? { top: 6, left: "max(8px, env(safe-area-inset-left))" }
+          : {
+              ...(city ? { bottom: 12 } : { top: flat ? 6 : small ? 54 : 12 }),
+              left: "50%",
+              transform: "translateX(-50%)",
+            }),
         display: "flex",
         alignItems: "center",
         gap: 8,
@@ -188,7 +311,7 @@ function Slider({ label, value, min = 0, max, onChange }) {
   );
 }
 
-function Header({ ui, slot, onSaves, onSound }) {
+function Header({ ui, slot, flat, onSaves, onSound }) {
   return (
     <header className="cu-header">
       <h1>Chasing Utopia</h1>
@@ -209,7 +332,7 @@ function Header({ ui, slot, onSaves, onSound }) {
         aria-pressed={ui.sound}
         title="M turns the sound on and off"
       >
-        Sound {ui.sound ? "on" : "off"}
+        {flat ? "♪" : "Sound"} {ui.sound ? "on" : "off"}
       </button>
       <span className="cu-stat">
         Day <b>{ui.day}</b> <img src={MOONS[ui.moon]} alt={MOON[ui.moon]} title={MOON[ui.moon]} />
@@ -217,7 +340,7 @@ function Header({ ui, slot, onSaves, onSound }) {
       <span className="cu-stat">
         {/* the moon is already next to the day */}
         {ui.sky !== "dark" && <img src={ICONS[ui.sky]} alt="" />}
-        {SKY[ui.sky]}
+        {(!flat || ui.sky === "dark") && SKY[ui.sky]}
       </span>
       {ui.silver > 0 && (
         <span className="cu-stat" title="Silver">
@@ -232,8 +355,9 @@ function Header({ ui, slot, onSaves, onSound }) {
         </span>
       )}
       {ui.energy && (
-        <span className="cu-stat">
-          Energy <Bar value={ui.energy.have} max={ui.energy.max} className="cu-energy" />
+        <span className="cu-stat" title="Energy">
+          {flat ? <span aria-label="Energy">⚡</span> : "Energy "}
+          <Bar value={ui.energy.have} max={ui.energy.max} className="cu-energy" />
           <b>{ui.energy.have}</b>
         </span>
       )}
@@ -250,7 +374,7 @@ function Header({ ui, slot, onSaves, onSound }) {
             wild
           </span>{" "}
           {/* There isn't room for the whole word on a phone */}
-          <Halves {...ui.comfort} short={window.innerWidth <= 640} />
+          <Halves {...ui.comfort} short={flat || window.innerWidth <= 640} />
         </span>
       )}
       {ui.land && (
@@ -424,7 +548,7 @@ const WildBar = ({ name, all, n }) => (
 // The three goals: you, the forest and the village. Each has a bar and one next step, and the rest is folded up.
 function Goals({ three, first }) {
   const [open, setOpen] = useState({}); // what he clicked on: true to show it, false to hide it
-  const small = window.innerWidth <= 640;
+  const small = isTall() || isFlat();
   const flip = (id, now) => () => setOpen({ ...open, [id]: !now });
   const item = ([title, text], start = false) => {
     const on = open[title] ?? start;
@@ -573,7 +697,11 @@ function Pocket({ pocket, onSlot, onDo }) {
   const { open } = pocket,
     seen = {};
   return (
-    <div className="cu-pocket" role="group" aria-label="What you're carrying">
+    <div
+      className={pocket.max > 6 ? "cu-pocket cu-many" : "cu-pocket"}
+      role="group"
+      aria-label="What you're carrying"
+    >
       {pocket.slots.map(([id, name, n, wide]) => {
         const i = (seen[id] = (seen[id] ?? -1) + 1),
           on = open?.k === id && open.i === i;
@@ -1099,7 +1227,7 @@ function Gear({ slots, off, onPick }) {
   const [at, setAt] = useState(null);
   const open = !off && slots.find((q) => q.id === at);
   return (
-    <div ref={box} style={{ gridColumn: "1 / -1" }}>
+    <div ref={box} className="cu-gear" style={{ gridColumn: "1 / -1" }}>
       <div role="group" aria-label="Wearing" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
         {slots.map((q) => (
           <span key={q.id} style={{ textAlign: "center" }}>
@@ -1731,7 +1859,7 @@ function Built({ list, where, onWreck }) {
   const [open, setOpen] = useState(false);
   if (!list?.length) return null;
   return (
-    <div style={{ marginBottom: 12 }}>
+    <div className="cu-built" style={{ marginBottom: isFlat() ? 2 : 12 }}>
       <button
         aria-expanded={open}
         onClick={() => setOpen(!open)}
@@ -2268,6 +2396,25 @@ export default function ChasingUtopia() {
     if (slot === run.slot) playSave(slot);
   };
 
+  // Turning the phone switches between the two layouts
+  const [flat, setFlat] = useState(isFlat);
+  useEffect(() => {
+    const q = window.matchMedia?.(FLAT),
+      turn = () => setFlat(isFlat());
+    q?.addEventListener?.("change", turn);
+    return () => q?.removeEventListener?.("change", turn);
+  }, []);
+  // The page behind it can't scroll while the game covers all of it
+  useEffect(() => {
+    if (!flat) return;
+    const page = document.documentElement,
+      was = page.style.overflow;
+    page.style.overflow = "hidden";
+    return () => {
+      page.style.overflow = was;
+    };
+  }, [flat]);
+
   // Scrolling anywhere on the game never moves the page. Lists in the game still scroll until they reach the end.
   useEffect(() => {
     const el = root.current;
@@ -2294,12 +2441,17 @@ export default function ChasingUtopia() {
   // For the panels that people can be standing behind
   const behind = { onPoke: (e) => game.current?.poke(e), onPeek: (e) => game.current?.peek(e) };
 
+  // Whether the buttons are for thumbs
+  const idle = !!ui?.pocket && (flat || ui.touch || isTall());
+
   return (
-    <div className={ui?.touch ? "cu-root cu-touch" : "cu-root"} ref={root}>
+    <div className={`cu-root${ui?.touch || flat ? " cu-touch" : ""}${flat ? " cu-flat" : ""}`} ref={root}>
+      <style>{FLATCSS}</style>
       {ui && (
         <Header
           ui={ui}
           slot={run.slot}
+          flat={flat}
           onSaves={() => showSaves(!saving)}
           onSound={() => game.current?.switchSound()}
         />
@@ -2312,7 +2464,7 @@ export default function ChasingUtopia() {
           !ui.placing &&
           (!ui.menu || ui.pocket?.open) &&
           // An open list would cover half of it on a phone, and today's list says the same thing
-          !(window.innerWidth <= 640 && (ui.view.today || ui.view.quests)) && (
+          !(isTall() && (ui.view.today || ui.view.quests)) && (
             <>
               <Lean {...ui.lean} />
               {ui.hut && <HutTotal sum={ui.hut} />}
@@ -2321,7 +2473,7 @@ export default function ChasingUtopia() {
 
         {/* On a small screen the lists would cover the fishing line */}
         {ui &&
-          !(ui.fishing && window.innerWidth <= 640) &&
+          !(ui.fishing && (flat || isTall())) &&
           (!ui.menu || ui.pocket?.open) &&
           ui.goals &&
           (ui.goals.three || ui.goals.main || ui.goals.also.length > 0) && (
@@ -2336,7 +2488,7 @@ export default function ChasingUtopia() {
               {ui.goals.three ? <Goals {...ui.goals} /> : <Quests {...ui.goals} />}
             </Side>
           )}
-        {ui?.today && !(ui.fishing && window.innerWidth <= 640) && (!ui.menu || ui.pocket?.open) && (
+        {ui?.today && !(ui.fishing && (flat || isTall())) && (!ui.menu || ui.pocket?.open) && (
           <Side
             id="today"
             title={ui.view.today && !ui.view.one ? `Today: ${ui.view.today} half` : "Today"}
@@ -2382,7 +2534,7 @@ export default function ChasingUtopia() {
             {/* What he's doing and carrying in the middle, everything else in the corner */}
             <div className="cu-actions">
               <div className={ui.behind === "mid" ? "cu-mid cu-behind" : "cu-mid"}>
-                {(ui.action || ui.gather) && (
+                {(ui.action || ui.gather || idle) && (
                   <div className="cu-do">
                     {ui.gather && (
                       <button className="cu-main cu-gather" onClick={press("gather")}>
@@ -2401,6 +2553,12 @@ export default function ChasingUtopia() {
                         {ui.action} <kbd>Space</kbd>
                       </button>
                     )}
+                    {/* Its place stays there when there's nothing to do, so the other buttons never move */}
+                    {!ui.action && idle && (
+                      <button className="cu-main cu-idle" disabled>
+                        Nothing here
+                      </button>
+                    )}
                   </div>
                 )}
                 {ui.pocket && (
@@ -2412,6 +2570,12 @@ export default function ChasingUtopia() {
                 )}
               </div>
               <div className={ui.behind === "keys" ? "cu-keys cu-behind" : "cu-keys"}>
+                {/* First, so it never pushes the others over */}
+                {ui.canHowl && (
+                  <button className="cu-howl" onClick={press("howl")}>
+                    Howl <kbd>H</kbd>
+                  </button>
+                )}
                 {ui.canCraft && (
                   <button onClick={press("craft")}>
                     Build <kbd>C</kbd>
@@ -2420,11 +2584,6 @@ export default function ChasingUtopia() {
                 {ui.canMenu && (
                   <button className="cu-wolves" onClick={press("panel")}>
                     Panel <kbd>F</kbd>
-                  </button>
-                )}
-                {ui.canHowl && (
-                  <button className="cu-howl" onClick={press("howl")}>
-                    Howl <kbd>H</kbd>
                   </button>
                 )}
               </div>

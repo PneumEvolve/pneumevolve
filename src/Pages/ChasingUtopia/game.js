@@ -2399,7 +2399,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     pay: { pack: 0, town: 0 }, // meat spent on that today
     got: {}, // what came in today
     start: null, // what there was this morning
-    view: { quests: true, today: window.innerWidth > 700 && "wolf" }, // which side panels are open
+    view: { quests: true, today: window.innerWidth > 700 && window.innerHeight > 500 && "wolf" }, // which side panels are open
     mined: {}, // which day each stone deposit last gave stone
     // your fire: { x, y, n: raw meat on it, want: asked for, but nobody has brought it yet, left: seconds for this one, ready }
     fire: null,
@@ -17473,6 +17473,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const x = (boy().x - cam.x) * sc,
       up = cv.height * sc - (boy().y - cam.y) * sc,
       wide = cv.width * sc;
+    if (cv.height * sc < 460) return wide > 540 && Math.abs(x - wide / 2) < 130 && up < 56 ? "mid" : null;
     if (wide < 640) return null;
     if (Math.abs(x - wide / 2) < 40 + slots() * 27 && up < 125) return "mid";
     return x > wide - 370 && up < 75 ? "keys" : null;
@@ -17509,7 +17510,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       hut: hutSum(),
       lean:
         goalsOn() && S.stage === "play"
-          ? { n: S.lean, at: Math.round((S.lean + S.leanT / CFG.lean.every) * 10) / 10, most: CFG.lean.most }
+          ? {
+              n: S.lean,
+              at: Math.round((S.lean + S.leanT / CFG.lean.every) * 10) / 10,
+              most: CFG.lean.most,
+              city: !!shop,
+            }
           : null,
       land: (here() === "forest" ? S.wildWolf : S.wildTown) ? sideComfort(here()) : null,
       langs: !S.phrases.length
@@ -18834,7 +18840,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       vw = cv.width,
       vh = cv.height;
     cam.x = Math.round(Math.max(X0, Math.min(X1 - vw, me.x - vw / 2)));
-    cam.y = Math.round(Math.max(0, Math.min(HH - vh, me.y - 8 - vh / 2)));
+    // On a phone, the buttons take up the bottom, so he stands a little above the middle
+    const lift = vw * sc < 640 ? Math.round(48 / sc) : 0;
+    cam.y = Math.round(Math.max(0, Math.min(HH - vh, me.y - 8 + lift - vh / 2)));
     if (vw > X1 - X0) cam.x = (X0 + X1 - vw) >> 1;
     if (vh > HH) cam.y = (HH - vh) >> 1;
     g.fillStyle = "#1c4a3c";
@@ -20069,6 +20077,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     wet,
     BR,
     riverX,
+    note,
+    startShift,
+    sleep,
     orderFor,
     openShop,
     openMail,
