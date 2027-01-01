@@ -1546,11 +1546,7 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
 
       {tab === "wolves" && (
         <>
-          {menu.lost && (
-            <p className="cu-note cu-warn">
-              The wolves don't understand you anymore, so they've all gone back to what they do best.
-            </p>
-          )}
+          {menu.lost && <p className="cu-note cu-warn">{menu.lost}</p>}
           {menu.forest && (
             <p className="cu-note">
               The forest had <b>{menu.forest.have}</b> comfort last night, and it takes{" "}
@@ -1566,6 +1562,7 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
 
       {tab === "people" && (
         <>
+          {menu.noise && <p className="cu-note cu-warn">{menu.noise}</p>}
           {menu.stock?.comfort && (
             <p className="cu-note">
               The village had <b>{menu.stock.comfort.have}</b> comfort last night, and it takes{" "}
