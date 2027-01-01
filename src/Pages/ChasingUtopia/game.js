@@ -1171,7 +1171,8 @@ export const CFG = {
   },
   bushDays: 2, // days for a raspberry bush to grow
   bushMax: 6,
-  // The trader. He only has so much copper a day, and he falls asleep unless somebody pays him.
+  // The trader. He never has less copper than this in the morning, and he keeps whatever he makes. He falls asleep unless
+  // somebody pays him.
   purse: 60,
   wake: 2,
   sell: {
@@ -1198,9 +1199,15 @@ export const CFG = {
     fur: 1,
   },
   lot: { fur: 3 }, // he pays that for this many
-  // From far away, through the mailbox. It gets there the next morning.
-  exotic: { cseeds: 10 },
-  buy: { seeds: 5, treat: 6, collar: 40, lantern: 60 },
+  buy: { seeds: 5, cseeds: 10, treat: 6, collar: 40, lantern: 60 },
+  // What he has to sell: one of these in each pocket, the most important first. A bag has room for more of them.
+  wares: {
+    pockets: 4,
+    order: ["seeds", "cseeds", "treat", "collar", "lantern", "seeds", "cseeds", "treat", "cseeds", "seeds"],
+    each: { seeds: 10, cseeds: 10, treat: 5, collar: 2, lantern: 1 },
+    slow: 0.3, // how much of that he finds in a day by himself. With a mailbox, the city sends everything
+    cost: 0.5, // what he pays for it, out of what he sells it for
+  },
 
   // Language and the village
   phraseWorth: 5, // how much each learned phrase adds to the language meter (out of 100)
@@ -1275,6 +1282,19 @@ export const CFG = {
     move: 3, // how much closer to the middle somebody gets from the other side's things. It's comfort, too
     lesson: 0.3, // what the boy learns from each customer the first time
     saves: 20, // the most copper anybody holds on to
+    // When the boy works there himself
+    rush: {
+      line: 4, // customers in line
+      wait: 45, // seconds each of them stays for
+      gap: [1.5, 4], // seconds the bar has left when somebody gets there
+      most: 3, // how many of one thing they ask for
+      visits: 3, // how often the same person comes back in a day
+      again: 20, // and the seconds in between
+      near: 170, // they keep coming while he's this close, so he can run and get things
+      tip: 1, // copper, for serving somebody before half of their time is up
+    },
+    spree: 5, // the trader shops in the forest once a day, and buys this many of one thing
+    shelf: 10, // things from the forest that he has room for
     near: 170, // how far from the bridge the hut can be, or nobody from the village would go
   },
   // Working at the same station
@@ -2335,6 +2355,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     },
     tradeSold: { forest: [0, 0], village: [0, 0] }, // [day, how many customers]
     sales: [], // what sold today: [side, what, copper]
+    wares: { seeds: 10, treat: 5, collar: 2, lantern: 1 }, // what the trader has left to sell
+    shelf: {}, // what he bought in the forest, to sell at his shop
+    spree: 0, // the last day he went
     // The old man's quest: 1 follow him, 2 chop your own tree, 3 build his workbench, 4 bring him logs until you're
     // at 1, 5 saw one yourself, 6 build the first hut together, 7 done
     woodQ: 0,
@@ -2430,6 +2453,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     told = null, // the last part of the day you were told about
     sitting = false, // resting by your fire
     rocking = null, // the chair he's in
+    vend = null, // working at a shop: { side, t, of: when the next one gets there, next: who, line: [{ id, k, n, left }] }
     sewing = null, // what he's making: { k, t, of: seconds for each one, n: how many, made }
     sawing = null, // the workbench he's standing at
     slotAt = null, // which slot's little menu is open: { k, i }
@@ -6944,8 +6968,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "The trader",
         "He's standing in line at his own shop. He waves at the counter with both hands.",
         [
-          ["Go and stand there", null],
-          ["Buy and sell", () => openMenu("shop")],
+          ["Open the shop", () => startVend("village")],
+          ["Trade with him", () => openMenu("shop")],
         ],
         o(["money"]),
       );
@@ -6998,12 +7022,36 @@ export function createGame(canvas, onUi, saveNo = 1) {
     gain("copper", n * price);
     emit();
   }
+  // What he'd carry if he had everything. The seeds from far away only come through a mailbox.
+  const fullWares = () => {
+      const { pockets, order, each } = CFG.wares,
+        out = {};
+      order
+        .filter((k) => k !== "cseeds" || S.mails.length > 0 || S.wares?.cseeds > 0)
+        .slice(0, pockets + bagSize(person("trader") || {}))
+        .forEach((k) => (out[k] = (out[k] || 0) + each[k]));
+      return out;
+    },
+    // In the morning he fills up his pockets again, as far as his copper goes
+    restock = () => {
+      const { slow, cost } = CFG.wares;
+      for (const [k, most] of Object.entries(fullWares())) {
+        const got = S.wares[k] || 0,
+          want = Math.min(most - got, S.mails.length && !flooded() ? most : Math.ceil(most * slow)),
+          n = Math.max(0, Math.min(want, Math.floor(S.purse / (CFG.buy[k] * cost))));
+        S.wares[k] = got + n;
+        S.purse -= Math.ceil(n * CFG.buy[k] * cost);
+      }
+      S.purse = Math.max(CFG.purse, S.purse);
+    };
   function buy(k, n = 1) {
     const price = CFG.buy[k];
     if (menu !== "shop" || S.copper < price) return;
-    n = pocketIn(k, Math.min(n, Math.floor(S.copper / price)));
+    n = pocketIn(k, Math.min(n, Math.floor(S.copper / price), S.wares[k] || 0));
     if (!n) return;
     S.copper -= price * n;
+    S.wares[k] -= n;
+    S.purse += price * n;
     S.bought = true;
     emit();
   }
@@ -8943,19 +8991,23 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const SIDES = ["forest", "village"],
     shopOf = (side) => (side === "village" ? S.stall : S.stand),
     tradeSide = (b) => b.shopAt || "village",
-    backOf = (side) => ({ x: shopOf(side).x, y: shopOf(side).y - 9 }),
+    backOf = (side, by) => ({
+      x: shopOf(side).x - (by && vend?.side === side ? 24 : 0),
+      y: shopOf(side).y - 9,
+    }),
     mayTrade = (b) => b.id === "trader" || (middle(b.wild) && !isKin(b)),
     clerkAt = (side) =>
       [...hands(), ...S.people.filter(merchant)].find((b) => b.job === "trade" && tradeSide(b) === side),
-    // Is the boy behind the counter?
-    boyAt = (side) => {
+    // Close enough to the counter to hand somebody something
+    atShop = (side) => {
       const q = shopOf(side);
-      return !!q && !down && !hutIn && !shop && !resting() && boy().y < q.y && dist(boy(), backOf(side)) < 26;
+      return !!q && !down && !hutIn && !shop && !resting() && dist(boy(), q) < 34;
     },
     // Whoever is selling right now
     seller = (side) => {
       if (!shopOf(side) || sky() !== "light") return null;
-      if (S.running) return side === "village" && boyAt(side) ? boy() : null;
+      // While the boy is working there, he does it
+      if (S.running || vend?.side === side) return null;
       const b = clerkAt(side);
       if (
         b &&
@@ -8965,13 +9017,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
         (b.id !== "trader" || S.tradeKnown || S.awake === S.day)
       )
         return b;
-      return boyAt(side) && boy().trade >= 1 ? boy() : null;
+      return null;
     },
     soldAt = (side) => (S.tradeSold[side][0] === S.day ? S.tradeSold[side][1] : 0),
     mostAt = (b) => Math.floor(CFG.trade.each * lv(b, "trade") + 1e-6),
     // What it has enough of to sell
     onSale = (side) =>
-      KINDS.filter((k) => CFG.trade.price[k] && S.goods[side][k] && held(side, k) > CFG.trade.keep),
+      KINDS.filter(
+        (k) =>
+          CFG.trade.price[k] &&
+          ((S.goods[side][k] && held(side, k) > CFG.trade.keep) || (side === "village" && S.shelf[k] > 0)),
+      ),
     // The best thing they can afford
     wish = (b, side) =>
       onSale(side)
@@ -8986,18 +9042,259 @@ export function createGame(canvas, onUi, saveNo = 1) {
       b.job !== "trade" &&
       !(b.load || b.cut > 0 || b.flee) &&
       (b.human || (b.job !== "follow" && (b.collar || b.wild <= CFG.feral)));
+  // ---------- Working at a shop ----------
+  // The boy opens it from the shop's menu. Customers show up one after another, and ask for something that side sells. He
+  // has to have it on him, so he runs to a stockpile and back while they wait, and he has to serve them in order.
+  const buysToday = (b) => (b.buys?.[0] === S.day ? b.buys[1] : 0),
+    justWent = (b) => b.buys?.[0] === S.day && S.t - (b.buys[2] ?? -99) < CFG.trade.rush.again,
+    inLine = (b) => vend?.line.find((e) => e.id === b.id),
+    someone = (id) => hands().find((b) => b.id === id) || S.people.find((b) => b.id === id),
+    // What's left of something, after everybody in line gets theirs
+    spareFor = (side, k) =>
+      held(side, k) + pocket(k) - vend.line.reduce((a, e) => a + (e.k === k && !e.free ? e.n : 0), 0),
+    wishes = (b) =>
+      Object.keys(CFG.trade.price).filter(
+        (k) =>
+          S.goods[vend.side][k] &&
+          spareFor(vend.side, k) > 0 &&
+          CFG.trade.price[k] <= (b.id === "trader" ? S.purse : b.cash || 0),
+      ),
+    customer = (b) =>
+      !inLine(b) &&
+      !justWent(b) &&
+      !b.with &&
+      !b.flee &&
+      !isKin(b) &&
+      !(b.load || b.cut > 0) &&
+      !stranded(b) &&
+      b.job !== "follow" &&
+      (!flooded() || livesAt(b) === vend.side) &&
+      (S.running
+        ? b.human && b.id !== "trader"
+        : b.id === "trader"
+          ? vend.side === "forest" && willSpree()
+          : b.job !== "trade" &&
+            (b.human || vend.side === "forest" || b.collar || b.wild <= CFG.feral) &&
+            buysToday(b) < CFG.trade.rush.visits) &&
+      (S.running || wishes(b).length > 0);
+  function startVend(side) {
+    if (sky() !== "light" || !shopOf(side)) return;
+    closeMenu();
+    // A little to the left, so nobody's order covers his face
+    Object.assign(boy(), { x: shopOf(side).x - 10, y: shopOf(side).y - 9, mv: false });
+    faceY = "d";
+    sitting = working = false;
+    vend = {
+      side,
+      t: 0,
+      of: 0,
+      next: null,
+      line: [],
+      look: 0,
+      away: 0,
+      served: 0,
+      lost: 0,
+      made: 0,
+      tips: 0,
+    };
+    emit();
+  }
+  function stopVend(why = "") {
+    if (!vend) return;
+    const { side, served, lost, made, tips } = vend;
+    for (const b of [...hands(), ...S.people]) b.shopping = null;
+    vend = null;
+    toast(
+      `${why}${
+        served
+          ? `You served ${served} ${served === 1 ? "customer" : "customers"}${lost ? `, and ${lost} gave up` : ""}.${
+              made
+                ? side === "village"
+                  ? ` The trader made ${made} copper${tips ? `, and you got ${tips} in tips` : ""}.`
+                  : ` You made ${made} copper${tips ? `, and ${tips} in tips` : ""}.`
+                : ""
+            }`
+          : lost
+            ? "Nobody got what they came for."
+            : "You closed the shop."
+      }`,
+    );
+    if (served) save();
+  }
+  function vendStep(dt) {
+    const { side, line } = vend,
+      q = shopOf(side),
+      R = CFG.trade.rush;
+    if (!q || S.stage !== "play" || resting() || down || shop) return stopVend();
+    if (sky() !== "light") return stopVend("It's getting dark. ");
+    // Everybody has their own timer, and they all run at the same time
+    for (const e of [...line]) {
+      const b = someone(e.id);
+      if (b && (e.left -= dt) > 0) continue;
+      line.splice(line.indexOf(e), 1);
+      if (!b) continue;
+      vend.lost++;
+      b.shopping = null;
+      b.buys = [S.day, R.visits];
+      pop(b.x, b.y - (b.human ? 30 : 20), "forget it", "#ff9a7a", true);
+      sfxAt("close", b);
+    }
+    // He can run off and get things, but not for the rest of the day
+    const at = atShop(side);
+    if (at) vend.away = 0;
+    else if (!line.length && (vend.away += dt) > 25) return stopVend("You walked away. ");
+    const next = vend.next && someone(vend.next);
+    if (vend.next) {
+      vend.t += dt;
+      // Something got in their way
+      if (!next || vend.t > vend.of + 12) {
+        if (next) Object.assign(next, { shopping: null, buys: [S.day, buysToday(next) + 1] });
+        vend.next = null;
+      }
+      return;
+    }
+    if (dist(boy(), q) > R.near || line.length >= R.line || (vend.look -= dt) > 0) return;
+    vend.look = 1;
+    const near = [...hands(), ...S.people.filter((p) => p.id === "trader" && !hands().includes(p))]
+      .filter(customer)
+      .sort((a, b) => dist(a, q) - dist(b, q));
+    vend.none = near.length
+      ? ""
+      : !S.running && !Object.keys(CFG.trade.price).some((k) => S.goods[side][k] && spareFor(side, k) > 0)
+        ? "There's nothing left to sell"
+        : hands().some((b) => justWent(b))
+          ? "Waiting for customers"
+          : "Nobody else has anything to spend";
+    const b = near[(Math.random() * Math.min(4, near.length)) | 0];
+    if (!b) return;
+    // The bar runs out a little after they get there
+    const [lo, hi] = R.gap;
+    Object.assign(vend, {
+      next: b.id,
+      t: 0,
+      of: dist(b, q) / (CFG.speed.man * 0.8) + lo + Math.random() * (hi - lo),
+    });
+    b.shopping = side;
+  }
+  // They made it to the counter, and say what they want
+  function joinLine(b) {
+    b.f = boy().x < b.x ? -1 : 1;
+    if (vend.next !== b.id) return;
+    vend.next = null;
+    vend.look = 0.4;
+    const R = CFG.trade.rush,
+      free = S.running,
+      all = free ? ["carrot", "branch", "stone", "berries", "fur"] : wishes(b),
+      k = oneOf(all);
+    if (!k) return void (b.shopping = null);
+    const most = b.id === "trader" ? CFG.trade.spree : R.most,
+      purse = b.id === "trader" ? S.purse : b.cash || 0,
+      top = free ? 1 : Math.min(most, spareFor(vend.side, k), Math.floor(purse / CFG.trade.price[k]));
+    vend.line.push({
+      id: b.id,
+      k,
+      n: b.id === "trader" ? top : 1 + ((Math.random() * top) | 0),
+      left: R.wait,
+      // The first time, it's all the trader's own stuff
+      free,
+    });
+    sfxAt("pick", b);
+  }
+  function serveNext() {
+    const [e] = vend.line,
+      b = e && someone(e.id),
+      { side } = vend;
+    if (!b) return;
+    if (!e.free && pocket(e.k) < e.n) {
+      toast(
+        `You need ${list({ [e.k]: e.n })} on you. Get ${e.n === 1 ? "it" : "them"} from a stockpile, and come back.`,
+      );
+      return sfx("close");
+    }
+    const fast = e.left / CFG.trade.rush.wait > 0.5;
+    vend.line.shift();
+    vend.served++;
+    vend.look = 0.4;
+    b.shopping = null;
+    b.buys = [S.day, buysToday(b) + 1, S.t];
+    pop(b.x, b.y - (b.human ? 30 : 20), list({ [e.k]: e.n }), "#ffe0b8");
+    if (!e.free) {
+      const cost = e.n * CFG.trade.price[e.k];
+      unpocket(e.k, e.n);
+      vend.made += cost;
+      paidFor(b, side, e.k, e.n, cost);
+      const tip =
+        b.human && fast && (b.id === "trader" ? S.purse : b.cash) >= CFG.trade.rush.tip
+          ? CFG.trade.rush.tip
+          : 0;
+      if (tip) {
+        if (b.id === "trader") S.purse -= tip;
+        else b.cash -= tip;
+        vend.tips += tip;
+        gain("copper", tip);
+      }
+      pop(boy().x, boy().y - 34, `+${cost}${tip ? ` and ${tip} tip` : ""}`, "#ffb08c");
+      sfx("coin");
+    } else sfx("pick");
+    improve("trade", S.running ? CFG.trade.lesson : CFG.works.trade * 2);
+    teach("trade");
+    if (S.running && boy().trade >= 1) {
+      stopVend();
+      scene = tradeTalk;
+    }
+  }
+  // The copper: the village's shop is the trader's, and the one in the forest is the boy's
+  function paidFor(b, side, k, n, cost) {
+    const human = b.human;
+    if (b.id === "trader") {
+      S.purse -= cost;
+      S.shelf[k] = (S.shelf[k] || 0) + n;
+      S.spree = S.day;
+    } else {
+      b.cash -= cost;
+      b.bought = S.day;
+      // Something from the other side, but never past the middle
+      const mid = (CFG.deaf + CFG.feral) / 2,
+        way =
+          side === livesAt(b) ? 0 : side === "forest" ? Math.max(0, mid - b.wild) : Math.min(0, mid - b.wild);
+      b.tradeWay = Math.sign(way) * Math.min(CFG.trade.move, Math.ceil(Math.abs(way)));
+    }
+    if (side === "village") S.purse += cost;
+    else if (human) gain("copper", cost);
+    else stash("forest", "meat", cost);
+    S.sales.push([
+      side,
+      k,
+      human || side === "village" ? cost : 0,
+      human || side === "village" ? 0 : cost,
+      n,
+    ]);
+  }
+  // Once a day the trader goes to the forest himself, if somebody's selling there and he has the copper
+  const willSpree = () =>
+    S.tradeKnown &&
+    S.spree !== S.day &&
+    S.purse > CFG.purse / 2 &&
+    sum(S.shelf) < CFG.trade.shelf &&
+    !person("trader")?.with;
   // Which shop somebody is going to, if any
-  let nextUp = 0; // when the next one gets in line, while he's learning
   function shopTrip(b) {
-    if (!S.running && !S.tradeKnown) return (b.shopping = null);
+    if (vend && (vend.next === b.id || inLine(b))) return (b.shopping = vend.side);
+    if (!S.tradeKnown) return (b.shopping = null);
+    if (b.id === "trader") {
+      const go =
+        willSpree() &&
+        S.t > 25 &&
+        sky() === "light" &&
+        !flooded() &&
+        seller("forest") &&
+        onSale("forest").some((k) => CFG.trade.price[k] <= S.purse);
+      return (b.shopping = go ? "forest" : null);
+    }
     if (!shopper(b)) return (b.shopping = null);
     // Not everybody at once
     const line = hands(),
       turn = 6 + (line.indexOf(b) % 12) * 6;
-    if (S.running) {
-      const open = b.human && seller("village") && clock > nextUp && !line.some((o) => o !== b && o.shopping);
-      return (b.shopping = open ? "village" : null);
-    }
     if (S.t < turn) return null;
     const ok = (side) => {
       const by = seller(side);
@@ -9014,54 +9311,40 @@ export function createGame(canvas, onUi, saveNo = 1) {
     return (b.shopping = [...SIDES].sort((x, y) => (x === home) - (y === home)).find(ok) || null);
   }
   const counter = (b, side) => {
-    const q = shopOf(side),
-      n = hands()
-        .filter((o) => o.shopping === side)
-        .indexOf(b);
+    const q = shopOf(side);
+    // One behind the other, and whoever is on the way stops at the end
+    if (vend?.side === side) {
+      const at = vend.line.findIndex((e) => e.id === b.id);
+      return { x: q.x + 11 + (at < 0 ? vend.line.length : at) * 27, y: q.y + 14 };
+    }
+    const n = hands()
+      .filter((o) => o.shopping === side)
+      .indexOf(b);
     return { x: q.x + [0, 15, -15, 28, -28][Math.max(0, n) % 5], y: q.y + 13 + (n > 2 ? 9 : 0) };
   };
   function purchase(b, side) {
+    if (vend?.side === side) return joinLine(b);
     const by = seller(side);
     b.shopping = null;
     if (!by) return;
-    const learn = () => {
-      if (by.id === "boy") {
-        improve("trade", S.running ? CFG.trade.lesson : CFG.works.trade);
-        teach("trade");
-      } else practice(by, "trade", CFG.works.trade);
-    };
     b.f = by.x < b.x ? -1 : 1;
-    if (S.running) {
-      b.bought = S.day;
-      nextUp = clock + 5;
-      pop(
-        b.x,
-        b.y - 30,
-        oneOf(["a carrot", "a fur", "two sticks", "a really good stone", "the bucket"]),
-        "#ffe0b8",
-      );
-      learn();
-      if (boy().trade >= 1) scene = tradeTalk;
-      return;
-    }
-    const k = wish(b, side);
-    if (!k) return;
-    const cost = CFG.trade.price[k];
-    b.bought = S.day;
-    b.cash -= cost;
-    S[key(side, k)]--;
-    if (b.human) gain("copper", cost);
-    else stash("village", "meat", cost);
+    const trader = b.id === "trader",
+      k = trader
+        ? onSale(side)
+            .filter((m) => CFG.trade.price[m] <= S.purse)
+            .sort((x, y) => CFG.trade.price[y] - CFG.trade.price[x])[0]
+        : wish(b, side);
+    if (!k) return void (trader && (S.spree = S.day));
+    const price = CFG.trade.price[k],
+      n = trader ? Math.min(CFG.trade.spree, held(side, k) - CFG.trade.keep, Math.floor(S.purse / price)) : 1;
+    // What the trader brought back from the forest goes first
+    if (side === "village" && S.shelf[k] > 0) lessOf(S.shelf, k, n);
+    else S[key(side, k)] -= n;
+    paidFor(b, side, k, n, price * n);
     S.tradeSold[side] = [S.day, soldAt(side) + 1];
-    S.sales.push([side, k, b.human ? cost : 0, b.human ? 0 : cost]);
-    // Something from the other side, but never past the middle
-    const mid = (CFG.deaf + CFG.feral) / 2,
-      way =
-        side === livesAt(b) ? 0 : side === "forest" ? Math.max(0, mid - b.wild) : Math.min(0, mid - b.wild);
-    b.tradeWay = Math.sign(way) * Math.min(CFG.trade.move, Math.ceil(Math.abs(way)));
-    pop(b.x, b.y - (b.human ? 30 : 20), list({ [k]: 1 }), "#ffe0b8");
-    pop(by.x, by.y - 34, `+${cost} ${b.human ? "copper" : "meat"}`, "#ffb08c");
-    learn();
+    pop(b.x, b.y - (b.human ? 30 : 20), list({ [k]: n }), "#ffe0b8");
+    pop(by.x, by.y - 34, `+${price * n} ${b.human ? "copper" : "meat"}`, "#ffb08c");
+    practice(by, "trade", CFG.works.trade);
   }
   // The first time he sells the trader something after the mail, the trader has an idea
   function runTalk() {
@@ -9076,8 +9359,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
             S.running = true;
             talk(
               "Your turn",
-              "Stand behind the counter during the day, and stay there. Everybody in the village comes by to buy something.\n\nIt's all his stuff and his copper, so you can't lose anything.",
-              [["Fix your hat", save]],
+              "When you open the shop, people get in line. Serve them in order, before they give up.\n\nIt's all his stuff and his copper this time, so you can't lose anything. In your own shop, you need to have what they want on you.",
+              [
+                ["Open the shop", () => (save(), startVend("village"))],
+                ["Fix your hat first", save],
+              ],
             );
           },
         ],
@@ -9101,7 +9387,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "You learned to trade",
-              `You can build a trading hut in the forest now, close to the bridge. It sells the forest's things to the village.\n\nCustomers spend the copper you paid them for extra jobs, one thing a day each. Something from the other side brings them ${CFG.trade.move} closer to the middle.\n\nWhoever runs a shop has to be between ${CFG.deaf} and ${CFG.feral} wild. Have them follow you while you sell, and they'll learn it. Then the trader can do something else.`,
+              `You can build a trading hut in the forest now, close to the bridge. What it makes is yours. The shop in the village is still his, so he keeps what it makes, and spends it on your things.\n\nCustomers spend what you paid them for extra jobs. Something from the other side brings them ${CFG.trade.move} closer to the middle.\n\nYou can work there yourself, or pick somebody between ${CFG.deaf} and ${CFG.feral} wild. Have them follow you while you sell, and they'll learn it.`,
               [["Keep the hat", save]],
             ),
         ],
@@ -9116,13 +9402,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
       );
     if (side === "village" && merchant(person("trader"))) return traderTalk();
     talk(
-      side === "village" ? "The shop" : "The trading hut",
+      side === "village" ? "The trader's shop" : "Your trading hut",
       [
+        side === "village"
+          ? `It's his shop, so he keeps what it makes. He has ${S.purse} copper to buy things from you with${sum(S.shelf) ? `, and ${list(S.shelf)} from the forest to sell` : ""}.`
+          : "What it makes is yours.",
         now
           ? mayTrade(now)
             ? `${now.name} runs it, and can serve ${mostAt(now)} customers a day. ${soldAt(side) ? `${soldAt(side)} so far today.` : "Nobody came by yet today."}`
             : `${now.name} is too ${now.wild < CFG.deaf ? "tame" : "wild"} to run it.`
-          : `Nobody runs it. Somebody between ${CFG.deaf} and ${CFG.feral} wild who can trade could, or you can stand behind the counter yourself.`,
+          : `Nobody runs it. Somebody between ${CFG.deaf} and ${CFG.feral} wild who can trade could, or you can work here yourself.`,
         onSale(side).length
           ? `It's selling ${list(Object.fromEntries(onSale(side).map((k) => [k, 0]))).replace(/\b0 /g, "")}.`
           : `There's nothing to sell. It keeps the last ${CFG.trade.keep} of everything.`,
@@ -9135,7 +9424,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
         .filter(Boolean)
         .join(" "),
       [
-        ...(side === "village" ? [["Buy and sell", () => openShop()]] : []),
+        ...(sky() === "light" ? [["Work here", () => startVend(side)]] : []),
+        ...(side === "village" ? [["Trade with him", () => openShop()]] : []),
         ["Pick what it sells", () => goodsTalk(side)],
         ...(side === "forest" ? [["Destroy it", () => startWreck("stand|forest")]] : []),
         ["Leave", null],
@@ -9146,7 +9436,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function goodsTalk(side) {
     talk(
       side === "village" ? "What the shop sells" : "What the trading hut sells",
-      `Pick anything from the ${side}'s storage. It never sells the last ${CFG.trade.keep}.`,
+      `Pick anything from the ${side}'s storage. Customers only ask for these. Whoever works here never sells the last ${CFG.trade.keep}, but you can.`,
       [
         ...KINDS.filter((k) => CFG.trade.price[k] && (held(side, k) > 0 || S.goods[side][k])).map((k) => [
           `${S.goods[side][k] ? "✓ " : ""}${THINGS[k]}, ${CFG.trade.price[k]} copper (${held(side, k)})`,
@@ -9291,20 +9581,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const mailMenu = () => ({
     kind: "mail",
     copper: S.copper,
-    goods: Object.entries(CFG.exotic).map(([id, price]) => ({
-      id,
-      name: THINGS[id],
-      price,
-      can: S.copper >= price,
-      many: CROPS[id] && S.copper >= price * 5 ? 5 : 0,
-      own: held("village", id),
-      coming: S.coming[id] || 0,
-      about: S.clothKnown
-        ? S.farming
-          ? `It grows into the white stuff that thread is made of. One bag plants one plot of ${CFG.patch}, once.`
-          : "It grows into the white stuff that thread is made of. You don't know how to plant anything yet, but a farmer would."
-        : "There's something white and fluffy stuck to the bag. You have no idea what it's for.",
-    })),
     job: {
       taken: !!S.shift,
       name: "The weaving shop",
@@ -9695,15 +9971,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
         shop.hand = null;
       },
     };
-  }
-  // Something from far away
-  function mailBuy(id, n = 1) {
-    const price = CFG.exotic[id];
-    if (menu !== "mail" || !price || S.copper < price) return;
-    n = Math.min(n, Math.floor(S.copper / price));
-    S.copper -= price * n;
-    S.coming[id] = (S.coming[id] || 0) + n;
-    emit();
   }
   // The job in the mailbox
   function takeJob() {
@@ -11653,7 +11920,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const job = task(b);
     if (job === "trade" && payFor(b, job)) {
       b.over = true;
-      if (to(b, backOf(tradeSide(b)), sp * 0.8, dt, 3)) b.f = 1;
+      if (to(b, backOf(tradeSide(b), b), sp * 0.8, dt, 3)) b.f = 1;
       return;
     }
     if (job && job !== "guard") pickSide(b, job);
@@ -12698,7 +12965,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const q = shopOf(tradeSide(p));
       if (merchant(p) && S.running && S.stall && day) t = { x: S.stall.x + 40, y: S.stall.y + 4 };
       else if (q && day && job === "trade" && payFor(p, job)) {
-        t = backOf(tradeSide(p));
+        t = backOf(tradeSide(p), p);
         then = () => (p.f = 1);
       } else if (!day) t = heapSpots()[p.id] || t;
     } else if (chase) {
@@ -12874,9 +13141,37 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
 
   // ---------- What the action button does ----------
+  // Serving whoever is first. If he doesn't have it, and he's closer to a stockpile, that comes first.
+  function vendOption() {
+    if (!vend || !atShop(vend.side)) return null;
+    const [e] = vend.line;
+    if (!e)
+      return {
+        l: vend.next ? "Somebody's coming" : vend.none || "Waiting for customers",
+        idle: true,
+        f: () => {},
+      };
+    const b = someone(e.id),
+      has = e.free || pocket(e.k) >= e.n,
+      me = boy();
+    if (!b) return null;
+    if (
+      !has &&
+      [...(here() === "village" ? [STORE] : []), ...S.stores].some(
+        (q) => dist(q, me) < 32 && dist(q, me) < dist(shopOf(vend.side), me),
+      )
+    )
+      return null;
+    return {
+      l: has ? `Give ${low1(b)} ${list({ [e.k]: e.n })}` : `${nameOf(b)} wants ${list({ [e.k]: e.n })}`,
+      f: serveNext,
+    };
+  }
   function option() {
     const me = boy();
     if (talking || menu || fading || placing) return null;
+    const sale = vendOption();
+    if (sale) return sale;
     if (fishing)
       return fishing.phase === "bite"
         ? { l: "Now!", f: () => reelIn(true) }
@@ -13345,6 +13640,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       sewing
     )
       return null;
+    if (vend && atShop(vend.side)) return { l: "Close the shop", f: () => stopVend() };
     if (carving) return { l: "Harvesting", f: () => {} };
     if (chop) return { l: "Chopping", f: () => {} };
     if (S.stage !== "play" && S.stage !== "ask" && S.stage !== "berries") return null;
@@ -13662,6 +13958,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       meat = S.meat + packMeat();
     fading = lying = true;
     sitting = working = false;
+    vend = null;
     rocking = null;
     cooking = sawing = sewing = carving = grab = rally = null;
     chop = null;
@@ -15079,10 +15376,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const sold = S.sales.filter((q) => q[0] === side),
         sum2 = (i) => sold.reduce((a, q) => a + q[i], 0),
         what = {};
-      for (const [, k] of sold) what[k] = (what[k] || 0) + 1;
+      for (const [, k, , , n = 1] of sold) what[k] = (what[k] || 0) + n;
       if (sold.length)
         S.news.push(
-          `${side === "village" ? "The shop" : "The trading hut"} sold ${list(what)} for ${[sum2(2) && `${sum2(2)} copper`, sum2(3) && `${sum2(3)} meat`].filter(Boolean).join(" and ")}.`,
+          `${side === "village" ? "The trader's shop" : "Your trading hut"} sold ${list(what)} for ${[sum2(2) && `${sum2(2)} copper`, sum2(3) && `${sum2(3)} meat`].filter(Boolean).join(" and ")}.`,
         );
     }
     S.sales = [];
@@ -15232,7 +15529,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     S.day++;
     S.t = 0;
     S.howled = S.rung = S.caught = false;
-    S.purse = CFG.purse;
+    restock();
     S.eaten = {};
     S.got = {};
     S.brought = {};
@@ -15661,6 +15958,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (chop && !me.mv) chopping(dt);
     if (sewing) sew(dt);
     if (talking) return;
+    if (vend) vendStep(dt);
     if (sawing && (me.mv || !sawing.n || dist(sawing, me) > 46)) endSaw();
     // A whole stack of boards is waiting there
     if (sawing && sawing.ready >= CFG.stack && !wasTeaching()) {
@@ -16537,7 +16835,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (S.running)
       side(
         "Run the shop",
-        `Stand behind the counter in the village during the day, and wait for customers. Everybody comes once a day. You're at ${fmt(boy().trade)} of 1 trading.`,
+        `Talk to the trader during the day, and open the shop. Serve people in order, before they give up. You're at ${fmt(boy().trade)} of 1 trading.`,
       );
     else if (S.sold && goalsOn() && S.mailKnown && !S.tradeKnown && S.runAsk !== S.day)
       side(
@@ -16550,6 +16848,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
         `Press C to pick a spot in the forest, close to the bridge. You have ${needs("stand")}.`,
       );
     const trader1 = person("trader");
+    if (S.tradeKnown && S.bag && S.mails.length && trader1 && !trader1.bag)
+      side(
+        "A bag for the trader",
+        "He can only sell what fits in his pockets. Make another bag, and give it to him.",
+      );
     if (S.tradeKnown && trader1 && trader1.job === "rest" && !(trader1.track >= 1 && trader1.kill >= 1))
       side(
         "The trader wants to see the forest",
@@ -16558,10 +16861,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     for (const id of SIDES)
       if (S.tradeKnown && shopOf(id) && !clerkAt(id))
         side(
-          id === "village" ? "Nobody is at the shop" : "Somebody for the forest's trading hut",
+          id === "village" ? "Nobody is at the trader's shop" : "Somebody for the forest's trading hut",
           hands().some((b) => b.trade >= 1 && mayTrade(b) && b.job !== "trade")
             ? "Go to the counter and pick who runs it."
-            : `Have somebody who's between ${CFG.deaf} and ${CFG.feral} wild follow you, and sell things together behind the counter. ${S.payCoin ? "" : "Pay people in copper first, or they can't buy anything. "}You can only teach them when there's something to sell and somebody to buy it.`,
+            : `Have somebody who's between ${CFG.deaf} and ${CFG.feral} wild follow you, and work there together. ${S.payCoin ? "" : "Pay people in copper first, or they can't buy anything. "}You can only teach them when there's something to sell and somebody to buy it.`,
         );
     if (shedKnown() && !S.shedDone && !S.stores.some((q) => q.shed) && !building("shed"))
       side(
@@ -16625,7 +16928,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
         cotton = have("cotton"),
         cloth = have("cloth");
       if (!grows && !have("cseeds") && !S.coming.cseeds)
-        side("Grow some cotton", `The mailbox sells cotton seeds for ${CFG.exotic.cseeds} copper.`);
+        side(
+          "Grow some cotton",
+          S.mails.length
+            ? `The trader sells cotton seeds for ${CFG.buy.cseeds} copper. They come in the mail every morning.`
+            : "The trader can get cotton seeds from the city, once there's a mailbox.",
+        );
       else if (!grows && have("cseeds"))
         side(
           "Plant the cotton",
@@ -16858,6 +17166,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
     copper: S.copper % CFG.silver,
     silver: Math.floor(S.copper / CFG.silver),
     purse: S.purse,
+    // How he could have more to sell
+    hint: [
+      `He carries what fits in his pockets${person("trader")?.bag ? " and his bag" : ""}.`,
+      S.mails.length
+        ? "The mailbox fills him up again every morning."
+        : S.mailKnown
+          ? "With a mailbox, the city could send him more, and something new."
+          : "He only finds a few new things every day.",
+      !person("trader")?.bag && S.bag ? "A bag would give him a lot more room." : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
     wild: boy().wild,
     sell: Object.entries(CFG.sell)
       .filter(([k]) => pocket(k) > 0)
@@ -16889,15 +17209,29 @@ export function createGame(canvas, onUi, saveNo = 1) {
         `+${CFG.wolfComfort.collar} comfort and −${CFG.wolfComfort.collar} wildness every night for the wolf who wears it. People aren't scared of a wolf who wears one.`,
       ],
       ["lantern", "Lantern", "A fire that nobody is scared of. Hang it near the pile."],
+      ...(S.mails.length || S.wares.cseeds
+        ? [
+            [
+              "cseeds",
+              "Cotton seeds",
+              S.clothKnown
+                ? S.farming
+                  ? `They grow into the white stuff that thread is made of. One bag plants one plot of ${CFG.patch}, once.`
+                  : "They grow into the white stuff that thread is made of. You don't know how to plant anything yet, but a farmer would."
+                : "There's something white and fluffy stuck to the bag. You have no idea what it's for.",
+            ],
+          ]
+        : []),
     ].map(([id, name, about]) => ({
       id,
       name,
       about,
       price: CFG.buy[id],
       own: pocket(id),
-      can: S.copper >= CFG.buy[id] && fits(id) > 0,
+      left: S.wares[id] || 0,
+      can: S.copper >= CFG.buy[id] && fits(id) > 0 && S.wares[id] > 0,
       // Seeds run out, so they come five at a time too
-      many: CROPS[id] && S.copper >= CFG.buy[id] * 5 && fits(id) >= 5 ? 5 : 0,
+      many: CROPS[id] && S.copper >= CFG.buy[id] * 5 && fits(id) >= 5 && S.wares[id] >= 5 ? 5 : 0,
       full: S.copper >= CFG.buy[id] && !fits(id),
     })),
   });
@@ -17225,6 +17559,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     id: b.id,
     name: b.name,
     pelt: faceFor(b),
+    does: retired(b) ? "rest" : b.job, // for putting everybody in order
     // How wild they are, and how much of that came from last night
     wild: (b.human ? S.wildTown : S.wildWolf)
       ? [
@@ -19629,9 +19964,67 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (!talking && who && !who.with && !who.out && !who.mate && !denned(who) && wants[id]())
         drawBubble(who.x, who.y - up + Math.sin(clock * 3) * 1.2);
     drawFishing();
+    drawVend();
     drawRain();
     if (touch && S.stage !== "wake" && !talking && !menu && !placing && !fading) drawStick(vh);
     drawFloats();
+  }
+  const TIMES = ["#.#", ".#.", "#.#"],
+    DIGITS = {
+      2: ["####.", "...##", "...##", ".###.", "##...", "##...", "#####"],
+      3: ["####.", "...##", "...##", ".###.", "...##", "...##", "####."],
+      4: ["#..##", "#..##", "#..##", "#####", "...##", "...##", "...##"],
+      5: ["#####", "##...", "####.", "...##", "...##", "...##", "####."],
+    };
+  // Who wants what, and how long they'll wait for it. The one he has to serve first stands out.
+  function drawVend() {
+    if (!vend) return;
+    const box = (col, x, y, w, h) => {
+        g.fillStyle = col;
+        g.fillRect(x, y, w, h);
+      },
+      me = boy();
+    // The other way around: it's full when he starts waiting, and somebody is there before it's empty
+    if (vend.next) {
+      const x = Math.round(me.x - cam.x),
+        y = Math.round(me.y - cam.y - 40),
+        part = Math.max(0, 1 - vend.t / vend.of);
+      box("#0a1613", x - 13, y, 26, 4);
+      box("#ffd97a", x - 12, y + 1, Math.round(24 * part), 2);
+    }
+    vend.line.forEach((e, i) => {
+      const b = someone(e.id);
+      if (!b) return;
+      const im = e.k === "carrot" ? CARROT : BITS[e.k],
+        part = Math.max(0, e.left / CFG.trade.rush.wait),
+        w = e.n > 1 ? 29 : 19,
+        x = Math.round(b.x - cam.x - w / 2),
+        y = Math.round(b.y - cam.y - (b.human ? 47 : 38) - (i ? 0 : 3)),
+        has = e.free || pocket(e.k) >= e.n;
+      g.globalAlpha = i ? 0.72 : 1;
+      box("#22302d", x - 2, y - 2, w + 4, 21);
+      box(i ? "#dfe6d8" : "#ffffff", x - 1, y - 1, w + 2, 19);
+      box("#22302d", x + w / 2 - 2, y + 19, 4, 2);
+      if (im?.width) {
+        const size = Math.min(1, 13 / Math.max(im.width, im.height)),
+          iw = Math.round(im.width * size),
+          ih = Math.round(im.height * size);
+        g.drawImage(im, x + (e.n > 1 ? 1 : Math.round((w - iw) / 2)), y + Math.round((13 - ih) / 2), iw, ih);
+      }
+      // Little numbers made of pixels, because real ones get blurry this small
+      if (e.n > 1)
+        for (const [rows, dx, dy] of [
+          [TIMES, w - 12, 6],
+          [DIGITS[Math.min(5, e.n)], w - 7, 3],
+        ])
+          rows.forEach((row, v) =>
+            [...row].forEach((c, u) => c === "#" && box("#22302d", x + dx + u, y + dy + v, 1, 1)),
+          );
+      box("#22302d", x, y + 14, w, 3);
+      box(part > 0.5 ? "#4f9a55" : part > 0.25 ? "#e0a020" : "#d8453a", x, y + 14, Math.round(w * part), 3);
+      if (!i && has) box("#8fd07a", x - 2, y - 4, w + 4, 2);
+      g.globalAlpha = 1;
+    });
   }
   // The joystick. It rests in the corner, and jumps to wherever the thumb lands.
   function drawStick(vh) {
@@ -19939,7 +20332,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     toasts = [];
     sticks = [];
     lying = sitting = working = false;
-    doze = null;
+    doze = vend = null;
     rocking = null;
     checked = -9;
     rally = station = null;
@@ -20079,6 +20472,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       k.woods = true;
       for (const h of S.huts) if (h.who === k.id) h.who = null;
     }
+    // He used to have as much of everything as anybody wanted
+    if (!saved.wares) S.wares = fullWares();
     // It didn't use to matter which side things came from
     if (!S.took.forest)
       S.took = { forest: {}, village: {}, [inVillage(boy()) ? "village" : "forest"]: S.took };
@@ -20690,6 +21085,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
     option,
     today,
     cantHear,
+    startVend,
+    stopVend,
+    serveNext,
+    restock,
+    fullWares,
+    paidFor,
+    get vend() {
+      return vend;
+    },
     lookOf,
     woodsy,
     towny,
@@ -20729,7 +21133,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     send,
     standing,
     takeJob,
-    mailBuy,
     takeApart,
     place: () => place(true),
     cancel: () => place(false),

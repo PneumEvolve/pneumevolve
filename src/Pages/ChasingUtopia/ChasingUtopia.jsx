@@ -173,6 +173,22 @@ const FLATCSS = `
 .cu-flat .cu-actions .cu-keys button{padding:0 8px;font-size:13px}
 .cu-flat .cu-keys{gap:4px}
 }
+
+.cu-root .cu-step{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;width:132px;min-height:40px;padding:0;flex:0 0 auto;background:#0f211c;border:2px solid var(--cu-line);color:var(--cu-soft);font-weight:700;font-size:15px;box-shadow:none;transform:none;overflow:hidden;cursor:pointer;touch-action:manipulation}
+.cu-root .cu-step:hover{border-color:var(--cu-leaf)}
+.cu-root .cu-step i{position:absolute;inset:0 50% 0 0;background:var(--cu-leaf);transition:transform .18s cubic-bezier(.3,1.25,.5,1)}
+.cu-root .cu-step span{position:relative;display:grid;place-items:center;transition:color .18s}
+.cu-root .cu-step .cu-on{color:var(--cu-night)}
+.cu-root .cu-swaps>.cu-step{flex-basis:132px;margin-right:calc(100% - 132px)}
+.cu-root .cu-swap .cu-pocket button:not(:disabled):active{transform:scale(.92)}
+.cu-root .cu-sort{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px}
+.cu-root .cu-sort span{color:var(--cu-soft);margin-right:4px}
+.cu-root .cu-sort button{min-height:40px;padding:2px 12px;border:2px solid var(--cu-line);background:#0f211c;line-height:1.1}
+.cu-root .cu-sort button[aria-pressed=true]{background:var(--cu-leaf);border-color:var(--cu-black);color:var(--cu-night);font-weight:700}
+.cu-root .cu-sort button small{display:block;font-size:12px;line-height:1.1;color:inherit;opacity:.8;font-weight:400}
+.cu-root .cu-jobhead{display:flex;align-items:center;gap:8px;margin:16px 0 0}
+.cu-root .cu-jobhead b{color:var(--cu-soft)}
+@media (prefers-reduced-motion:reduce){.cu-root .cu-step i,.cu-root .cu-step span{transition:none}}
 `;
 
 // Where he's spent his day: the forest is on the left, like on the map. It fills up from the middle.
@@ -1163,7 +1179,95 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
 }
 
 // A row of slots. Clicking one moves what's in it to the other side.
-function Slots({ label, slots, off, onPick, tall }) {
+// What he likes in the menus stays that way, even after closing the game
+const LIKES = "chasing-utopia-menus";
+const likes = (() => {
+  try {
+    return { one: false, sort: "", flip: false, ...JSON.parse(localStorage.getItem(LIKES) || "{}") };
+  } catch {
+    return { one: false, sort: "", flip: false };
+  }
+})();
+function like(change) {
+  Object.assign(likes, change);
+  try {
+    localStorage.setItem(LIKES, JSON.stringify(likes));
+  } catch {
+    /* storage is off, so it only lasts until he closes the game */
+  }
+}
+// Moving one thing at a time, or a whole stack. It's the same switch everywhere, so it's always how he left it.
+function useOne() {
+  const [one, set] = useState(likes.one);
+  return [one, (on) => (like({ one: on }), set(on))];
+}
+function OneOrStack({ one, onChange }) {
+  const flip = useRef(null);
+  useEffect(() => {
+    flip.current = () => onChange(!one);
+  });
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key.toLowerCase() === "x" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) flip.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  return (
+    <button
+      className="cu-step"
+      role="switch"
+      aria-checked={!one}
+      aria-label="Move whole stacks"
+      title="Move 1 at a time, or a whole stack (X)"
+      onClick={() => onChange(!one)}
+    >
+      <i aria-hidden="true" style={{ transform: one ? "none" : "translateX(100%)" }} />
+      <span className={one ? "cu-on" : undefined}>1×</span>
+      <span className={one ? undefined : "cu-on"}>Stack</span>
+    </button>
+  );
+}
+function Slots({ label, slots, off, onPick, tall, one }) {
+  // Holding a slot down keeps moving one at a time, and gets faster
+  const now = useRef({ slots, onPick }),
+    held = useRef({});
+  useEffect(() => {
+    now.current = { slots, onPick };
+  });
+  const letGo = () => clearTimeout(held.current.timer);
+  // The slot could be empty by the time he lets go, so this listens everywhere
+  useEffect(() => {
+    const stop = () => clearTimeout(held.current.timer);
+    window.addEventListener("pointerup", stop);
+    return () => {
+      stop();
+      window.removeEventListener("pointerup", stop);
+    };
+  }, []);
+  const hold = (k) => {
+    letGo();
+    held.current = { moved: 0 };
+    if (!one) return;
+    const again = () => {
+      const h = held.current,
+        had = now.current.slots.reduce((a, o) => a + (o?.[0] === k ? o[2] || 0 : 0), 0);
+      // It ran out, or there's no more room for it
+      if (!had || (had === h.had && ++h.same > 3)) return;
+      if (had !== h.had) {
+        Object.assign(h, { had, same: 0, moved: h.moved + 1 });
+        now.current.onPick(k, 1);
+      }
+      h.timer = setTimeout(again, Math.max(45, 130 - h.moved * 12));
+    };
+    held.current.timer = setTimeout(again, 320);
+  };
+  const click = (e, s) => {
+    letGo();
+    if (held.current.moved) return void (held.current.moved = 0);
+    // Shift does the other one
+    onPick(s[0], one !== e.shiftKey ? 1 : s[2]);
+  };
   return (
     <div className="cu-swap" style={tall && { flexDirection: "column", alignItems: "flex-start" }}>
       <span>{label}</span>
@@ -1174,7 +1278,18 @@ function Slots({ label, slots, off, onPick, tall }) {
         aria-label={label}
       >
         {slots.map((s, i) => (
-          <button key={i} disabled={!s || off} title={s?.[1]} onClick={() => onPick(s[0], s[2])}>
+          <button
+            key={i}
+            disabled={!s || off}
+            title={s?.[1]}
+            style={{ touchAction: "manipulation", WebkitTouchCallout: "none", userSelect: "none" }}
+            onPointerDown={(e) => !e.button && hold(s[0])}
+            onPointerUp={letGo}
+            onPointerLeave={letGo}
+            onPointerCancel={letGo}
+            onContextMenu={(e) => one && e.preventDefault()}
+            onClick={(e) => click(e, s)}
+          >
             {s && <img src={ICONS[s[0]]} alt={s[1]} />}
             {s?.[2] > 0 && <b>{s[2]}</b>}
           </button>
@@ -1286,6 +1401,7 @@ function Gear({ slots, off, onPick }) {
 function Who({ menu, onGesture, onSwap, onJob, onClose }) {
   const box = useRef(null);
   const [open, setOpen] = useState(false);
+  const [one, setOne] = useOne();
   const { who, acts } = menu;
   // Buttons disappear once they're used, so keep the focus somewhere useful
   useEffect(() => {
@@ -1322,14 +1438,23 @@ function Who({ menu, onGesture, onSwap, onJob, onClose }) {
           )}
           {menu.swap && (
             <div className="cu-swaps">
+              {menu.swap.near && (menu.swap.mine.length > 0 || menu.swap.theirs.some(Boolean)) && (
+                <OneOrStack one={one} onChange={setOne} />
+              )}
               <Slots
+                one={one}
                 label={`${menu.swap.who} has`}
                 slots={menu.swap.theirs}
                 off={!menu.swap.near}
-                onPick={(id, n) => onSwap(id, n, true)}
+                onPick={(id, n) => onSwap(id, n || 1, true)}
               />
               {menu.swap.near && menu.swap.mine.length > 0 && (
-                <Slots label="You have" slots={menu.swap.mine} onPick={(id, n) => onSwap(id, n, false)} />
+                <Slots
+                  one={one}
+                  label="You have"
+                  slots={menu.swap.mine}
+                  onPick={(id, n) => onSwap(id, n || 1, false)}
+                />
               )}
               {menu.swap.note && <small role="status">{menu.swap.note}</small>}
             </div>
@@ -1370,6 +1495,16 @@ function Supplies({ title, things, full = [0, 0] }) {
 }
 
 // You, the wolves and the people. Opens anywhere.
+// Ways to put everybody in order: [id, name, what it says, and what it says the other way around]
+const SORTS = [
+    ["", "Who came first"],
+    ["wild", "Wildness", "wildest first", "tamest first"],
+    ["night", "Last night", "got wilder", "got tamer"],
+    ["job", "Job", "working first", "resting first"],
+  ],
+  JOBS = ["hunt", "haul", "craft", "cook", "farm", "scav", "guard", "fish", "trade", "follow", "rest"],
+  JOBNAME = { hunt: "Hunting", trade: "Running a shop", follow: "Following you", rest: "Resting" },
+  JOBPIC = Object.fromEntries(JOBS.map((job) => [job, job === "hunt" ? "kill" : job]));
 function Panel({ menu, onTab, onJob, onWear, onClose }) {
   const box = useRef(null);
   const [worn, setWorn] = useState(null); // which of his own slots is open
@@ -1387,19 +1522,66 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
     onTab(next);
     box.current?.querySelector(`[data-tab="${next}"]`)?.focus();
   };
-  const cards = (list) => (
-    <ul className="cu-cards">
-      {list.map((who) => (
-        <Card
-          key={who.id}
-          who={who}
-          open={open === who.id}
-          onOpen={() => setOpen(open === who.id ? null : who.id)}
-          onJob={onJob}
-        />
-      ))}
-    </ul>
+  const [order, setOrder] = useState({ by: likes.sort, flip: likes.flip });
+  const sortBy = (by) => {
+    const next = { by, flip: by !== "" && by === order.by && !order.flip };
+    like({ sort: next.by, flip: next.flip });
+    setOrder(next);
+  };
+  const row = (who) => (
+    <Card
+      key={who.id}
+      who={who}
+      open={open === who.id}
+      onOpen={() => setOpen(open === who.id ? null : who.id)}
+      onJob={onJob}
+    />
   );
+  const cards = (list) => {
+    const wild = list.some((who) => who.wild),
+      by = (order.by === "wild" || order.by === "night") && !wild ? "" : order.by,
+      way = order.flip ? -1 : 1,
+      // Somebody without a number goes last, whichever way it's sorted
+      num = { wild: (who) => who.wild?.[0] ?? null, night: (who) => who.wild?.[1] ?? null }[by],
+      sorted = !num
+        ? list
+        : [...list].sort((a, b) => {
+            const [x, y] = [num(a), num(b)];
+            return x === null || y === null ? (x === null) - (y === null) : (y - x) * way;
+          }),
+      jobs = [...JOBS, ...new Set(list.map((who) => who.does).filter((j) => !JOBS.includes(j)))],
+      groups = (order.flip ? [...jobs].reverse() : jobs)
+        .map((job) => [job, list.filter((who) => who.does === job)])
+        .filter(([, here]) => here.length);
+    return (
+      <>
+        {list.length > 2 && (
+          <div className="cu-sort" role="group" aria-label="Sort by">
+            <span>Sort by</span>
+            {SORTS.filter(([id]) => wild || !["wild", "night"].includes(id)).map(([id, name, down, up]) => (
+              <button key={id} aria-pressed={by === id} onClick={() => sortBy(id)}>
+                {name}
+                {by === id && down && <small>{order.flip ? up : down}</small>}
+              </button>
+            ))}
+          </div>
+        )}
+        {by === "job" ? (
+          groups.map(([job, here]) => (
+            <section key={job}>
+              <h3 className="cu-jobhead">
+                {EMBLEMS[JOBPIC[job]] && <img src={EMBLEMS[JOBPIC[job]]} alt="" style={BADGE} />}
+                {JOBNAME[job] || SKILL[job] || job} <b>{here.length}</b>
+              </h3>
+              <ul className="cu-cards">{here.map(row)}</ul>
+            </section>
+          ))
+        ) : (
+          <ul className="cu-cards">{sorted.map(row)}</ul>
+        )}
+      </>
+    );
+  };
   return (
     <div className="cu-menu" role="dialog" aria-label="Your panel" ref={box} onKeyDown={onKeyDown}>
       <div className="cu-menu-top">
@@ -2030,6 +2212,7 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) 
 // What's in storage on this side of the river: one page for each stockpile, with its own things in it
 function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onUpgrade, onOpen, onClose }) {
   const box = useRef(null);
+  const [one, setOne] = useOne();
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
     (find(".cu-slider") || find("button"))?.focus({ preventScroll: true });
@@ -2069,9 +2252,16 @@ function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onUpgrade,
           </button>
         ))}
       </div>
-      <div className="cu-swaps" style={{ marginBottom: 12 }}>
-        <Slots tall label="In here" slots={menu.boxes} onPick={(id, n) => onSlot(id, n || 1, false)} />
-        <Slots tall label="You" slots={menu.pocket} onPick={(id, n) => onSlot(id, n || 1, true)} />
+      <div className="cu-swaps" style={{ marginBottom: 12, position: "relative" }}>
+        {menu.rows.length > 0 && <OneOrStack one={one} onChange={setOne} />}
+        <Slots
+          tall
+          one={one}
+          label="In here"
+          slots={menu.boxes}
+          onPick={(id, n) => onSlot(id, n || 1, false)}
+        />
+        <Slots tall one={one} label="You" slots={menu.pocket} onPick={(id, n) => onSlot(id, n || 1, true)} />
       </div>
       {menu.crew && <Crew key={menu.crew.id} crew={menu.crew} act={act} fold />}
       {menu.rows.length === 0 && <p>It's empty, and you aren't carrying anything.</p>}
@@ -2144,8 +2334,9 @@ function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onUpgrade,
 }
 
 // One thing the trader wants, and how many of them to sell
-function Sell({ thing, onSell }) {
-  const [want, setWant] = useState(thing.most);
+function Sell({ thing, one, onSell }) {
+  const [want, setWant] = useState(one ? 1 : thing.most);
+  useEffect(() => setWant(one ? 1 : 1e9), [one]);
   const n = Math.max(1, Math.min(want, thing.most));
   return (
     <div className="cu-recipe">
@@ -2172,8 +2363,13 @@ function Sell({ thing, onSell }) {
 }
 
 // One thing the city wants. He can put it in a little at a time.
-function Letter({ thing, text, children, onSend }) {
-  const [want, setWant] = useState(Math.max(1, thing.mine));
+function Letter({ thing, text, children, one, onSend }) {
+  const [want, setWant] = useState(one ? 1 : Math.max(1, thing.mine));
+  const all = useRef(thing.mine);
+  useEffect(() => {
+    all.current = thing.mine;
+  });
+  useEffect(() => setWant(one ? 1 : Math.max(1, all.current)), [one]);
   const n = Math.max(1, Math.min(want, thing.most));
   return (
     <div className="cu-recipe">
@@ -2225,7 +2421,8 @@ function Standing({ thing, onStanding }) {
 }
 
 // Contracts from the city
-function Mail({ menu, onSend, onStanding, onJob, onBuy, onClose }) {
+function Mail({ menu, onSend, onStanding, onJob, onClose }) {
+  const [one, setOne] = useOne();
   const { job } = menu,
     [person, wolf, scary] = menu.haulers,
     post = [
@@ -2250,9 +2447,10 @@ function Mail({ menu, onSend, onStanding, onJob, onBuy, onClose }) {
         You can send what you're carrying and what's in the village's storage. The village eats from there
         too.
       </p>
+      <OneOrStack one={one} onChange={setOne} />
       <h3>Contracts</h3>
       {menu.offers.map((o) => (
-        <Letter key={o.id} thing={o} text={`${o.pay} copper when it's full`} onSend={onSend}>
+        <Letter one={one} key={o.id} thing={o} text={`${o.pay} copper when it's full`} onSend={onSend}>
           {o.name}{" "}
           <b>
             {o.has} of {o.n}
@@ -2261,7 +2459,7 @@ function Mail({ menu, onSend, onStanding, onJob, onBuy, onClose }) {
       ))}
       <h3>Always open</h3>
       {menu.open.map((o) => (
-        <Letter key={o.id} thing={o} text={o.price} onSend={onSend}>
+        <Letter one={one} key={o.id} thing={o} text={o.price} onSend={onSend}>
           {o.name}, as much as you want{o.sent > 0 && `. ${o.sent} sent today`}
         </Letter>
       ))}
@@ -2269,31 +2467,6 @@ function Mail({ menu, onSend, onStanding, onJob, onBuy, onClose }) {
       <p>Whoever hauls brings these to the mailbox every day, without you. {post}</p>
       {menu.open.map((o) => (
         <Standing key={o.id} thing={o} onStanding={onStanding} />
-      ))}
-      <h3>From far away</h3>
-      {menu.goods.map((x) => (
-        <div className="cu-recipe" key={x.id}>
-          <div>
-            <h3>
-              <img src={ICONS[x.id]} alt="" /> {x.name}
-              {x.own > 0 && ` (${x.own} in storage)`}
-              {x.coming > 0 && ` (${x.coming} coming tomorrow)`}
-            </h3>
-            <p>
-              {x.about} You have {menu.copper} copper.
-            </p>
-          </div>
-          <span style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "flex-end" }}>
-            <button disabled={!x.can} onClick={() => onBuy(x.id)}>
-              Buy for {x.price}
-            </button>
-            {x.many > 0 && (
-              <button onClick={() => onBuy(x.id, x.many)}>
-                {x.many} for {x.price * x.many}
-              </button>
-            )}
-          </span>
-        </div>
       ))}
       <h3>A job in the city</h3>
       <div className="cu-recipe">
@@ -2316,6 +2489,7 @@ function Mail({ menu, onSend, onStanding, onJob, onBuy, onClose }) {
 
 // Selling to the trader, and buying things for the forest
 function Shop({ menu, onSell, onBuy, onClose }) {
+  const [one, setOne] = useOne();
   const box = useRef(null);
   useEffect(() => {
     box.current?.querySelector(".cu-recipe button:not(:disabled)")?.focus({ preventScroll: true });
@@ -2334,22 +2508,25 @@ function Shop({ menu, onSell, onBuy, onClose }) {
           <b>{menu.copper}</b> copper
         </span>
         <span>
-          He has <b>{menu.purse}</b> left today
+          He has <b>{menu.purse}</b> copper
         </span>
       </p>
       <h3>He buys</h3>
       {menu.sell.length === 0 && <p>You aren't carrying anything he wants.</p>}
+      {menu.sell.length > 0 && <OneOrStack one={one} onChange={setOne} />}
       {menu.sell.map((x) => (
-        <Sell key={x.id} thing={x} onSell={onSell} />
+        <Sell one={one} key={x.id} thing={x} onSell={onSell} />
       ))}
       <h3>He sells</h3>
+      <p>{menu.hint}</p>
       {menu.buy.map((x) => (
         <div className="cu-recipe" key={x.id}>
           <div>
             <h3>
               <img src={ICONS[x.id]} alt="" /> {x.name}
               {x.own > 0 && ` (you have ${x.own})`}
-              {x.full && ". You need a free slot to carry it"}
+              {x.full && x.left > 0 && ". You need a free slot to carry it"}{" "}
+              <small>{x.left ? `${x.left} left` : "Sold out"}</small>
             </h3>
             <p>
               <Tint>{x.about}</Tint>
@@ -2633,7 +2810,6 @@ export default function ChasingUtopia() {
             onSend={(id, n) => game.current?.send(id, n)}
             onStanding={(id, n) => game.current?.standing(id, n)}
             onJob={() => game.current?.takeJob()}
-            onBuy={(id, n) => game.current?.mailBuy(id, n)}
             onClose={() => game.current?.closeMenu()}
           />
         )}
