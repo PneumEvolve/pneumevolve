@@ -225,8 +225,52 @@ const PTORSO = ["..ddddddd.", "bbbbbbbbbb", "bbbbbbbbbl", ".bmlllbbl."],
   ];
 // How a four-legged step goes: a front leg and the back one on the other side move together
 const GAIT = 6;
+// Up on two legs behind a counter, looking right at you. The front paws are their own picture, because they go on top of it.
+const UPRIGHT = [
+    "..d.........d..",
+    ".dbd.......dbd.",
+    ".dmbd.....dbmd.",
+    ".dbbbbbbbbbbbd.",
+    "bbbbbbdddbbbbbb",
+    "bbbbbbbdbbbbbbb",
+    "bllebbbbbbbellb",
+    "bllllblllbllllb",
+    ".llllleeelllll.",
+    "..lllllelllll..",
+    "...llklllkll...",
+    "....llkkkll....",
+    "..bbbllllllbb..",
+    ".bbbdlllllldbbb",
+    ".bbbdlllllldbbb",
+    ".bbbd.llll.dbbb",
+    ".bbbd.llll.dbbb",
+  ],
+  PUPRIGHT = [
+    ".d.......d.",
+    "dbd.....dbd",
+    "dmbbbbbbbmd",
+    "bbbbbdbbbbb",
+    "blebbbbbelb",
+    "bllblllbllb",
+    ".llleeelll.",
+    "..lllelll..",
+    "...lkkkl...",
+    ".bbdlllldbb",
+    ".bbdlllldbb",
+    ".bbd.ll.dbb",
+  ],
+  PAW = [".lll.", "lllll", "ldldl"];
 const wolfSet = (b, d, l, pup) => {
-  const pal = { b, d, l, m: mix(b, d, 0.55), x: mix(d, "#0d1513", 0.25), k: "#3a1518", e: "#0d1513" },
+  const pal = {
+      b,
+      d,
+      l,
+      m: mix(b, d, 0.55),
+      x: mix(d, "#0d1513", 0.25),
+      k: "#3a1518",
+      e: "#0d1513",
+      t: "#ee8296",
+    },
     near = ["b", "d"],
     far = ["x", "x"];
   const make = ({ tail = 0, head = "up", dip = 0, hop = 0, step = null, shut = false, flick = false }) => {
@@ -281,9 +325,31 @@ const wolfSet = (b, d, l, pup) => {
     }
     return bake(rows, pal, 0.28);
   };
-  const a = make({});
+  const a = make({}),
+    upright = ({ shut, tongue, flick }) => {
+      const rows = [...(pup ? PUPRIGHT : UPRIGHT)],
+        eyes = pup ? 4 : 6,
+        mouth = pup ? 7 : 10;
+      if (shut) rows[eyes] = rows[eyes].replace(/e/g, "d");
+      if (tongue)
+        rows.splice(
+          mouth,
+          2,
+          ...(pup ? ["..llkkkll..", "...ltttl..."] : ["...lllkkklll...", "....lltttll...."]),
+        );
+      // One ear goes down
+      if (flick) {
+        rows[0] = rows[0].replace("d", ".");
+        rows[1] = (pup ? "..." : "....") + rows[1].slice(pup ? 3 : 4);
+      }
+      return bake(rows, pal, 0.28);
+    };
   return {
     a,
+    counter: {
+      look: [{}, { shut: true }, { tongue: true }, { flick: true }].map(upright),
+      paw: bake(PAW, pal, 0.28),
+    },
     b: make({ step: 1, tail: 1 }),
     walk: Array.from({ length: GAIT }, (_, i) => make({ step: i, tail: 1, hop: i % 3 === 1 ? 1 : 0 })),
     idle: [a, make({ dip: 1 }), make({ shut: true }), make({ flick: true })],
@@ -1238,40 +1304,58 @@ export const HUT = (() => {
   glass(f, 30, 27, 4, 4);
   return outline(c, undefined, 0.12);
 })();
-// The trader's shop: a counter under a striped roof
-export const STALL = (() => {
-  const c = mk(38, 32),
-    g = c.getContext("2d"),
-    f = (col, x, y, w, h) => {
-      g.fillStyle = col;
-      g.fillRect(x | 0, y | 0, w | 0, h | 0);
-    };
-  // The inside, in the shade
-  f("#4d3a2c", 4, 9, 30, 11);
-  f("#63493a", 4, 16, 30, 4);
-  for (const x of [2, 34]) {
-    f("#7f5b38", x, 8, 2, 24);
-    f("#a67d4f", x, 8, 1, 24);
-  }
-  for (let i = 0; i < 6; i++) {
-    const col = i % 2 ? "#f3ead8" : "#7a4f9a";
-    f(col, 1 + i * 6, 0, 6, 9);
-    f(mix(col, "#ffffff", 0.28), 1 + i * 6, 0, 6, 2);
-    f(mix(col, "#2b1c3a", 0.22), 1 + i * 6, 7, 6, 2);
-    f(mix(col, "#2b1c3a", 0.22), 2 + i * 6, 9, 4, 2);
-  }
-  f("#a9794b", 1, 20, 36, 3);
-  f("#d3a06a", 1, 20, 36, 1);
-  planks(f, ["#a9794b", "#8a5f39", "#6f4a2b"], 2, 23, 34, 9, 4, 17);
-  f("#5f3e24", 2, 23, 34, 1);
-  f("#6f4a2b", 13, 23, 1, 9);
-  f("#6f4a2b", 24, 23, 1, 9);
-  f("#c4463a", 6, 17, 4, 3);
-  f("#e88374", 6, 17, 2, 1);
-  f("#ffd97a", 28, 17, 3, 3);
-  f("#fff3c4", 28, 17, 1, 1);
-  return outline(c, undefined, 0.12);
+// The trader's shop: a counter under a striped roof. It's open in the middle, so you can see who's working.
+// The back wall is its own picture, because they stand between the two.
+const shopParts = (paint) => {
+  const c = mk(38, 38),
+    g = c.getContext("2d");
+  paint((col, x, y, w, h) => {
+    g.fillStyle = col;
+    g.fillRect(x | 0, y | 0, w | 0, h | 0);
+  });
+  return c;
+};
+export const STALLBACK = (() => {
+  const c = mk(40, 40);
+  c.getContext("2d").drawImage(
+    shopParts((f) => {
+      f("#4d3a2c", 3, 8, 32, 19);
+      f("#5a4436", 3, 15, 32, 1);
+      f("#5a4436", 3, 21, 32, 1);
+      f("#3f2f24", 3, 8, 32, 5);
+    }),
+    1,
+    1,
+  );
+  return c;
 })();
+export const STALL = outline(
+  shopParts((f) => {
+    for (const x of [2, 34]) {
+      f("#7f5b38", x, 8, 2, 30);
+      f("#a67d4f", x, 8, 1, 30);
+    }
+    for (let i = 0; i < 6; i++) {
+      const col = i % 2 ? "#f3ead8" : "#7a4f9a";
+      f(col, 1 + i * 6, 0, 6, 8);
+      f(mix(col, "#ffffff", 0.28), 1 + i * 6, 0, 6, 2);
+      f(mix(col, "#2b1c3a", 0.22), 1 + i * 6, 6, 6, 2);
+      f(mix(col, "#2b1c3a", 0.22), 2 + i * 6, 8, 4, 2);
+    }
+    f("#a9794b", 1, 26, 36, 3);
+    f("#d3a06a", 1, 26, 36, 1);
+    planks(f, ["#a9794b", "#8a5f39", "#6f4a2b"], 2, 29, 34, 9, 4, 17);
+    f("#5f3e24", 2, 29, 34, 1);
+    f("#6f4a2b", 13, 29, 1, 9);
+    f("#6f4a2b", 24, 29, 1, 9);
+    f("#c4463a", 5, 23, 4, 3);
+    f("#e88374", 5, 23, 2, 1);
+    f("#ffd97a", 30, 23, 3, 3);
+    f("#fff3c4", 30, 23, 1, 1);
+  }),
+  undefined,
+  0.12,
+);
 export const BENCH = (() => {
   const c = mk(26, 15),
     g = c.getContext("2d"),

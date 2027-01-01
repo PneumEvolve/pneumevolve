@@ -1729,6 +1729,7 @@ function Panel({ menu, goals, onTab, onJob, onWear, onClose }) {
               <p className="cu-row">
                 Language <Bar value={you.lang} max={100} className="cu-words" /> <b>{you.lang}</b>
               </p>
+              <p>Once you understand 2 out of 3 words, you can answer.</p>
               <ul className="cu-parts">
                 {you.phrases.map(([la, en]) => (
                   <li key={la}>

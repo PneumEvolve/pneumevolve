@@ -31,6 +31,7 @@ import {
   LAMP,
   LOG,
   STALL,
+  STALLBACK,
   STUMP,
   TENT,
   dress,
@@ -85,7 +86,19 @@ import {
   wet,
 } from "./art.js";
 import { hushSound, play as playSound, setPlace, soundOn, toggleSound, wakeSound } from "./sound.js";
-import { PEOPLE_TALK, PHRASES, WOLF_TALK, growly, knows, read, readMixed } from "./language.js";
+import {
+  PEOPLE_TALK,
+  PHRASES,
+  SAYINGS,
+  WOLF_TALK,
+  grasp,
+  growly,
+  knows,
+  read,
+  readMixed,
+  understands,
+  wordsIn,
+} from "./language.js";
 
 // ---------- Two more drawings ----------
 const paint = (w, h, parts) => {
@@ -111,13 +124,13 @@ const STAND = (() => {
     };
   g.drawImage(STALL, 0, 0);
   for (let i = 0; i < 6; i++) {
-    f(i % 2 ? "#5f9a55" : "#3f7a4b", 2 + i * 6, 1, 6, 9);
-    f(i % 2 ? "#4a8850" : "#2f6140", 3 + i * 6, 10, 4, 2);
+    f(i % 2 ? "#5f9a55" : "#3f7a4b", 2 + i * 6, 1, 6, 8);
+    f(i % 2 ? "#4a8850" : "#2f6140", 3 + i * 6, 9, 4, 2);
     f("#7fb86a", 3 + i * 6, 3 + (i % 3), 2, 1);
   }
-  f("#22302d", 6, 17, 8, 4);
-  f("#a3713f", 7, 18, 6, 3);
-  f("#e3c79c", 9, 18, 2, 1);
+  f("#22302d", 4, 23, 7, 4);
+  f("#a3713f", 5, 24, 5, 3);
+  f("#e3c79c", 7, 24, 2, 1);
   return c;
 })();
 // Two forked sticks with a fur hung between them, and leaves all over it. Somebody could hide behind it.
@@ -1228,6 +1241,7 @@ export const CFG = {
     necklace: 2, // made of bones
     beads: 2, // the village's own
     heap: 2,
+    talk: 2, // he understood them, and gave them an answer that fits
   }, // each night, for each person. forest is a day in the forest, guard is a wolf looking after the carrots, pelt is fur clothes, and heap is sleeping in the village pile
   chop: 2.5, // seconds to chop down a tree
   // The farm. The farmer moves in once somebody in the village is this wild.
@@ -1299,7 +1313,6 @@ export const CFG = {
   },
 
   // Language and the village
-  phraseWorth: 5, // how much each learned phrase adds to the language meter (out of 100)
   berryStart: 30, // berries in the storehouse at the start. That's all the village has been eating
   berryComfort: 2, // what a meal of berries is worth to somebody in the village. Cooked meat is worth 4
   // What everybody else learns each time they do their own job. It slows down as they get better.
@@ -2452,6 +2465,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     woodQ: 0,
     woodTree: null, // the one he's going to show you
     hutSeen: false, // he asked who the first hut is for
+    chatted: false, // he's given somebody an answer that fits
     manUp: false, // and he's working again
     carrot: 0,
     seeds: 0,
@@ -3366,7 +3380,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const humanBest = () => sum(CFG.humanHalf) - (S.fireKnown ? 0 : CFG.humanHalf.fire),
     villageBest = () => {
       const { howl, carrot, ...always } = CFG.villageComfort;
-      for (const k of ["forest", "guard", "dinner", "bell", "pelt", "shirt", "necklace", "beads", "heap"])
+      for (const k of [
+        "forest",
+        "guard",
+        "dinner",
+        "bell",
+        "pelt",
+        "shirt",
+        "necklace",
+        "beads",
+        "heap",
+        "talk",
+      ])
         delete always[k]; // these are extra
       return (
         (S.goalsTold ? humanBest() : 0) +
@@ -5195,9 +5220,26 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // One phrase a day from each person, no exceptions
   const canAsk = () => !!talking?.who && S.village && S.asked[talking.who] !== S.day;
-  // You can only answer somebody once you understand enough of it: 2 of 3 phrases, or all of 1 or 2.
-  const enoughOf = (line) => (line.length > 2 ? line.length - 1 : line.length),
-    got = (line) => line.filter((id) => knows(id, S)).length >= enoughOf(line);
+  // You can only answer somebody once you understand enough of it: 2 out of 3 words
+  const got = (line) => understands(line, S),
+    // How they'd act it out if she was the one saying it
+    asHer = (text) =>
+      text.replace(
+        /\b(he|his|him|himself)\b/gi,
+        (w) => ({ he: "she", He: "She", his: "her", His: "Her", him: "her", himself: "herself" })[w] || w,
+      ),
+    // What it says under somebody's words
+    howMuch = () => {
+      const { line, who, gate, chat } = talking;
+      if (!who || !line?.length) return null;
+      const [n, all] = grasp(line, S),
+        need = Math.ceil((all * 2) / 3),
+        some = n ? `You understand ${n} of ${all} words` : "You don't understand any of it yet";
+      if (n === all) return null;
+      if (!gate && !chat) return `${some}.`;
+      if (got(line)) return `${some}, and that's enough to answer.`;
+      return `${some}. You can answer once you understand ${all > 1 ? need : "it"}.`;
+    };
   const bye = (line) => [got(line) ? "Nod" : "Shrug", null];
   // Ask about one phrase: he says it again, acts it out, and you keep it
   function askAbout(id) {
@@ -5207,8 +5249,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       first = !S.phrases.length;
     S.asked[who] = S.day;
     S.phrases.push(id);
-    S.words = [...new Set([...S.words, ...p.teaches])];
-    S.lang = Math.min(100, S.lang + CFG.phraseWorth);
+    S.words = [...new Set([...S.words, ...wordsIn(id)])];
+    S.lang = Math.min(100, S.lang + 100 / Object.keys(PHRASES).length);
     const back = () =>
       first
         ? talk(
@@ -5220,7 +5262,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const she = person(who)?.she;
     talk(
       h,
-      `You say it back to ${she ? "her. She" : "him. He"} says it again, slower.\n\n${p.show}`,
+      `You say it back to ${she ? "her. She" : "him. He"} says it again, slower.\n\n${she ? asHer(p.show) : p.show}`,
       [["Oh.", back]],
       {
         learned: { la: p.la, en: p.en },
@@ -6224,7 +6266,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ? ["haveFire", "good", "bewareWolves"]
         : S.fireKnown
           ? ["makeFire", "bewareWolves"]
-          : ["haveMeat", "good", "bewareWolves"];
+          : ["haveMeat", "good", "bewareWolves"],
+      jobs = () => [
+        // The game never tells you to do this
+        ...(S.taught && c.job !== "follow" ? [[`Say "${PHRASES.letsGo.la}"`, () => askCook(c)]] : []),
+        ...(c.job === "follow" ? [["Go back to your fire", () => setJob("cook", "cook")]] : []),
+        ...(S.taught && c.job === "cook" ? [["Orders for the cook", () => openOrders("village")]] : []),
+      ];
+    if (sayingOf(c)) return smallTalk(c, jobs);
     talk(
       "The cook",
       c.job === "follow"
@@ -6232,13 +6281,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         : S.four === 2
           ? "He's asleep on his feet, smiling."
           : "",
-      [
-        // The game never tells you to do this
-        ...(S.taught && c.job !== "follow" ? [[`Say "${PHRASES.letsGo.la}"`, () => askCook(c)]] : []),
-        ...(c.job === "follow" ? [["Go back to your fire", () => setJob("cook", "cook")]] : []),
-        ...(S.taught && c.job === "cook" ? [["Orders for the cook", () => openOrders("village")]] : []),
-        bye(line),
-      ],
+      [...jobs(), bye(line)],
       o(line),
     );
   }
@@ -6402,6 +6445,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         [["Leave", null]],
         o(["seeWolves", "notComing"]),
       );
+    if (sayingOf(h)) return smallTalk(h, () => tell(h));
     talk(
       h.name,
       S.taught && sky() !== "light" ? "After dark, he won't go any farther than the bridge." : "",
@@ -6491,6 +6535,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (S.haulJob === 3) return learnHauling();
     if (S.haulOff === S.day)
       return talk("The hauler", "He waves at you with one foot.", [["Wave back", null]], o(["heavy"]));
+    if (sayingOf(p)) return smallTalk(p, () => (S.taught ? tell(p) : []));
     talk("The hauler", "", [...(S.taught ? tell(p) : []), ["Leave", null]], o(["heavy"]));
   }
   function helpHauler() {
@@ -6879,6 +6924,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         { ...o(["makeHut"]), gate: true },
       );
     }
+    if (sayingOf(person("man"))) return smallTalk(person("man"), () => []);
     if (S.manUp)
       return talk(
         "The old man",
@@ -7360,8 +7406,87 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       ? [[`Give ${him(p)} the empty hut`, () => (giveHut(hut, p.id), emit())]]
       : [];
   };
+  // ---------- What they want to say ----------
+  // Everybody in the village has one thing to say every day. Once he understands 2 out of 3 words, he can answer, and one
+  // of his two answers fits. It's what petting is for a wolf: a little more comfort for whoever it was.
+  // These are when each one is true. Being hungry always comes first.
+  const TRUE_NOW = {
+      tent: (p) => p.tent !== null,
+      wolves: (p) => p.wild < CFG.deaf && wolves().some((w) => inVillage(w) && dist(w, whereIs(p)) < 90),
+      river: () => S.flood?.told > 0 && !S.flood.up,
+      rain: raining,
+      sleepy: () => sky() !== "light",
+    },
+    TRUE_TODAY = {
+      cook: (p) => p.job === "cook",
+      heavy: (p) => p.job === "haul",
+      wild: (p) => p.wild >= CFG.deaf,
+      calling: (p) => p.wild >= CFG.deaf,
+      howls: () => S.townHowl,
+      fur: (p) => S.peltKnown && !p.pelt,
+      carrot: () => S.farming,
+      fish: () => S.fishKnown,
+      money: () => S.sold,
+      fire: () => !!S.fire,
+      needs: () => stored() < CFG.storeNight,
+      thanks: (p) => p.ate === "cooked",
+      beware: (p) => p.wild < CFG.deaf,
+      smell: (p) => p.wild < CFG.deaf,
+      sit: () => true,
+      grows: () => true,
+      hello: () => true,
+    },
+    // The same all day, and something else tomorrow
+    seed = (p) => S.day + [...p.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+  function sayingOf(p) {
+    if (!S.cozyTown || !p || p.talked || p.misheard === S.day || merchant(p)) return null;
+    const is = p.saying,
+      still =
+        is && (is.id === "hungry" ? p.hungry : !p.hungry && (TRUE_NOW[is.id] || TRUE_TODAY[is.id])?.(p));
+    if (is?.day !== S.day || !still) {
+      const now = Object.keys(TRUE_NOW).filter((k) => TRUE_NOW[k](p)),
+        // What's going on right now comes up a lot more
+        all = [...now, ...now, ...now, ...Object.keys(TRUE_TODAY).filter((k) => TRUE_TODAY[k](p))];
+      p.saying = { day: S.day, id: p.hungry ? "hungry" : all[seed(p) % all.length] };
+    }
+    return SAYINGS[p.saying.id];
+  }
+  // more: what else he could ask them to do
+  function smallTalk(p, more) {
+    const q = sayingOf(p),
+      can = got(q.line),
+      k = { hungry: "cooked", carrot: "carrot" }[p.saying.id],
+      gives = !!q.give && pocket(k) > 0,
+      say1 = ([label, then], fits) => [
+        inWords(label, p),
+        () => {
+          if (!fits) {
+            p.misheard = S.day;
+            return talk(nameOf(p), inWords(then, p), [["Try again tomorrow", changed(p)]]);
+          }
+          if (gives) {
+            unpocket(k, 1);
+            if (k === "cooked") Object.assign(p, { hungry: false, ate: "cooked" });
+          }
+          p.talked = S.chatted = true;
+          const at = whereIs(p);
+          pop(at.x, at.y - 28, "♥", "#ff9db0");
+          pop(at.x, at.y - 40, `+${CFG.villageComfort.talk} comfort tonight`, "#ff9db0");
+          talk(nameOf(p), inWords(then, p), [["Keep going", changed(p)]]);
+        },
+      ],
+      answers = can ? [say1(gives ? q.give : q.yes, true), say1(q.no, false)] : [];
+    if (seed(p) % 3 > 0) answers.reverse();
+    talk(nameOf(p), inWords(q.see, p), [...answers, ...more(), [can ? "Leave" : "Shrug", changed(p)]], {
+      line: q.line,
+      who: p.id,
+      again: () => smallTalk(p, more),
+      chat: true,
+    });
+  }
   // Anybody else who moved here
   function neighbourTalk(p, again) {
+    if (sayingOf(p)) return smallTalk(p, () => [...moveIn(p), ...tell(p)]);
     const n = again ?? nextLine(p);
     talk(
       p.name,
@@ -7395,6 +7520,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           he: low(He1),
           his: his1,
           His: his1[0].toUpperCase() + his1.slice(1),
+          him: p.human || p.id === "pup" ? him(p) : "it",
         };
       return t.replace(/\{(\w+)\}/g, (_, k) => words[k]);
     };
@@ -14280,6 +14406,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       v = CFG.villageComfort,
       used = pack.filter(likesFire).length,
       pets = pack.filter((w) => w.petted).length,
+      chats = folk.filter((p) => p.human && !merchant(p)),
       out = wolves().filter((w, i) => !towny(w) && scared(w, i + 1)).length,
       berries = S.eaten.berries || 0,
       fed = pack.filter((w) => !w.hungry).length,
@@ -14472,6 +14599,12 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                 more: folk.every(housed) ? "" : `${folk.filter((p) => !housed(p)).length} in a tent`,
                 done: folk.every(housed),
                 worth: v.home * folks,
+              },
+              {
+                label: "Understand everybody, and answer",
+                more: `${chats.filter((p) => p.talked).length} of ${chats.length}`,
+                done: chats.every((p) => p.talked),
+                worth: v.talk * chats.length,
               },
               ...(S.fill || goalsOn()
                 ? [
@@ -15584,6 +15717,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         necklace: yes(p.neck === "necklace", vc.necklace),
         beads: yes(p.neck === "beads", vc.beads),
         heap: yes(heaped[p.id], vc.heap),
+        talk: yes(p.talked, vc.talk),
         ...fromShop(p),
         ...workedWith(p),
         ...(heaped[p.id] ? {} : roomFor(bedroom(p))),
@@ -15796,7 +15930,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const lost = F?.eaten || 0;
     if (F) F.eaten = 0;
     for (const x of [...S.beings, ...S.people, ...S.kin]) {
-      x.worked = x.hunted = x.petted = x.treated = x.dined = false;
+      x.worked = x.hunted = x.petted = x.talked = x.treated = x.dined = false;
       x.town = 0;
       x.goal = null;
     }
@@ -16058,6 +16192,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     necklace: "bone necklace",
     beads: "village necklace",
     heap: "village pile",
+    talk: "talked with you",
     wildgoods: "bought something from the forest",
     tamegoods: "bought something from the village",
     wildwork: "worked with a wolf",
@@ -17106,6 +17241,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (S.sold && !S.bought)
       side("Something for the forest", "See if the trader has anything the wolves would like.");
     if (have("lantern") && !building("lamp")) side("Hang the lantern", "Press C, close to the pile.");
+    if (S.cozyTown && !S.chatted && !feral())
+      side(
+        "Everybody has something to say",
+        `Talk to people in the village, and ask about what you don't understand. Once you understand 2 out of 3 words, you can answer. If your answer fits, it's +${CFG.villageComfort.talk} comfort for them tonight.`,
+      );
     if (goalsOn() && !S.townHowl) side("It's quiet over there", "After sunset, go to the village and howl.");
     // Somebody is changing
     const calmer = S.payKnown && wolves().find((w) => w.wild <= CFG.almost.wolf && !ripe(w) && !kinOf(w)),
@@ -18036,6 +18176,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                   ...(S.taught ? { forest: "Spent the day in the forest" } : {}),
                   ...(b.last.guard ? { guard: "A wolf guarded the carrots" } : {}),
                   ...(S.dinnerKnown ? { dinner: "Had dinner" } : {}),
+                  ...(S.chatted && !merchant(b) ? { talk: "Talked with you" } : {}),
                   ...(b.last.bell ? { bell: "Heard the bell" } : {}),
                   ...(b.last.pelt ? { pelt: "Wore fur clothes" } : {}),
                   ...(b.last.shirt ? { shirt: "Wore human clothes" } : {}),
@@ -18239,7 +18380,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           ...["copper"].filter((k) => S[k] > 0).map((k) => [k, THINGS[k], S[k]]),
         ],
         slots: `${filled()} of ${slots()} slots full. ${CFG.stack} of one thing fit in each, or ${CFG.tiny.berries} berries${S.farming ? `, or ${CFG.tiny.seeds} bags of seeds` : ""}.${S.axe ? ` A log takes up ${CFG.huge.log}.` : ""}`,
-        lang: S.phrases.length ? S.lang : null,
+        lang: S.phrases.length ? Math.round(S.lang) : null,
         phrases: S.phrases.map((id) => [PHRASES[id].la, PHRASES[id].en]),
       },
       wolves: livesIn("forest").map((p) => ({ ...card(p), name: nameOf(p) })),
@@ -18385,7 +18526,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       /running out of food|can't understand you|too tame to hunt|sleeping outside|waiting for orders|Keep the deer|Protect your|Buy more seeds|too far away|^Be at work/,
     SOON = /^Work tomorrow|turning into|wants to (move|live)/,
     NEWS =
-      /dinner bell|Show somebody a fur|Look inside|Try out your hut|wolves about furs|looking at the meat|quiet over there|to the city|^Check the mailbox|job in the city|cotton|^Weave|^Build a loom|^Make a crafting spot|wolves a shirt|^Something for|home for everybody|wolf can't get|^Make your own plot|place of your own|^Pay somebody in|standing order/,
+      /dinner bell|Show somebody a fur|Look inside|Try out your hut|wolves about furs|looking at the meat|quiet over there|something to say|to the city|^Check the mailbox|job in the city|cotton|^Weave|^Build a loom|^Make a crafting spot|wolves a shirt|^Something for|home for everybody|wolf can't get|^Make your own plot|place of your own|^Pay somebody in|standing order/,
     // Work that has to get done, but doesn't teach him anything. The trader's hut does: he pays for it with an idea.
     CHORE =
       /^Build a hut$|^Finish your (hut|stockpile)$|getting crowded|^Save the (storehouse|stockpile)|^Make the .* comfortable$/,
@@ -18511,7 +18652,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       land: (here() === "forest" ? S.wildWolf : S.wildTown) ? sideComfort(here()) : null,
       langs: !S.phrases.length
         ? []
-        : [...(here() === "village" ? [{ name: "Latin", n: S.lang, low: false }] : [])],
+        : [...(here() === "village" ? [{ name: "Latin", n: Math.round(S.lang), low: false }] : [])],
       goals: talking || placing || shop ? null : quests(),
       today:
         !talking && !placing && !shop && todayOn() ? { ...today(), soFar: goalsOn() ? soFar() : null } : null,
@@ -18521,12 +18662,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             text: say(talking.p),
             choices: talking.c.map((c) => c[0]),
             slider: talking.slider || null,
-            needs:
-              talking.gate && !got(talking.line)
-                ? talking.line.length > 1
-                  ? `Understand ${enoughOf(talking.line)} of these ${talking.line.length} to answer.`
-                  : "You have to understand this to answer."
-                : null,
+            needs: howMuch(),
             // What it sounds like depends on how wild whoever says it is
             line: talking.voice
               ? [talking.voice]
@@ -19796,6 +19932,15 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (!raining() && dusty(b.x, b.y)) dust(b.x - Math.sign(q.vx) * 4, b.y, 1);
   };
   // Everybody in the village, and anybody else on two legs
+  // The shop somebody is standing behind, if they're the one selling. They get drawn right at the counter.
+  function atCounter(b) {
+    const q =
+      !b.mv &&
+      shopOf(
+        SIDES.find((side) => shopOf(side) && (b.id === "boy" ? vend?.side === side : clerkAt(side) === b)),
+      );
+    return q && Math.abs(b.x - q.x) < 16 && b.y < q.y && b.y > q.y - 26 ? q : null;
+  }
   function drawPerson(p) {
     const q = strideOf(p),
       look = lookOf(p),
@@ -19960,6 +20105,51 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       g.fillStyle = "#8fd07a";
       g.fillRect(x - 8, y + 1, ((16 * b.sn) / (b.goal ? CFG.gather : CFG.sniff)) | 0, 1);
     }
+  }
+  // A wolf who runs a shop stands on its back legs, with its front paws up on the counter
+  const clerkTime = (b) => clock + strideOf(b).own,
+    // It leans in a little when somebody is standing there
+    buyer = (q) => [boy(), ...S.people].some((o) => o.y > q.y && o.y < q.y + 34 && Math.abs(o.x - q.x) < 26);
+  function drawClerk(b, q) {
+    const { look } = ART[b.id].counter,
+      t = clerkTime(b),
+      busy = buyer(q),
+      im = look[t % 3.9 < 0.14 ? 1 : howlT > 0 || (busy && t % 5 < 3) ? 2 : t % 6.3 > 6.05 ? 3 : 0],
+      small = im.height < 16,
+      x = Math.round(q.x - cam.x) - (im.width >> 1),
+      // Breathing, and everybody's paws stay where they are
+      y =
+        Math.round(q.y - cam.y) - 11 - im.height + (small ? 2 : 3) - (busy || Math.sin(t * 2) > 0.3 ? 1 : 0);
+    g.drawImage(im, x, y);
+    const mid = Math.round(q.x - cam.x),
+      neck = y + (small ? 10 : 13);
+    if (b.vest) {
+      g.fillStyle = "#f1ead9";
+      g.fillRect(mid - 5, neck + 1, 10, 6);
+      g.fillStyle = "#d8455f";
+      for (let i = -4; i < 5; i += 4) g.fillRect(mid + i, neck + 1, 1, 6);
+    }
+    if (b.collar || b.dog) {
+      g.fillStyle = b.collar ? "#e24d8f" : "#c2542f";
+      g.fillRect(mid - 4, neck, 8, 2);
+      g.fillStyle = b.collar ? "#ff86b9" : "#e07a4f";
+      g.fillRect(mid - 4, neck, 8, 1);
+      if (b.collar && ((clock * 5) | 0) % 3) {
+        g.fillStyle = "#fff6c9";
+        g.fillRect(mid - 4 + (((clock * 5) | 0) % 8), neck, 1, 1);
+      }
+    }
+  }
+  function drawPaws(b, q) {
+    const { paw, look } = ART[b.id].counter,
+      t = clerkTime(b),
+      wide = look[0].height < 16 ? 6 : 8,
+      // Two quick taps now and then, if somebody is taking too long
+      tap = buyer(q) && t % 4 < 0.5 && ((t * 8) | 0) % 2 ? 1 : 0,
+      x = Math.round(q.x - cam.x),
+      y = Math.round(q.y - cam.y) - 14;
+    g.drawImage(paw, x - wide - 2, y);
+    g.drawImage(paw, x + wide - 5, y - tap);
   }
   // A deer or a rabbit: running, eating, or listening
   function drawPrey(k, p, afraid) {
@@ -20837,8 +21027,21 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     for (const h of S.huts) L.push([h.y, () => building(HUT, h, PANES.hut, !!h.who || h.mine)]);
     for (const p of S.people)
       if (p.tent !== null && !hutOf(p)) L.push([tents[p.tent].y, () => building(TENT, tents[p.tent])]);
-    if (S.stall) L.push([S.stall.y, () => spr(STALL, S.stall.x, S.stall.y, 1, 0, 42)]);
-    if (S.stand) L.push([S.stand.y, () => spr(STAND, S.stand.x, S.stand.y, 1, 0, 42)]);
+    // The back wall, whoever is selling, and then the counter. Anybody else back there can be seen through all of it.
+    for (const side of SIDES) {
+      const q = shopOf(side);
+      if (!q || !on(q.x, q.y)) continue;
+      const hides = folk2.some(
+          (o) => !atCounter(o) && o.y < q.y - 1 && o.y > q.y - 36 && Math.abs(o.x - q.x) < 17,
+        ),
+        thin = (paint) => () => {
+          g.globalAlpha = see(q, hides, 0.45);
+          paint();
+          g.globalAlpha = 1;
+        };
+      L.push([q.y - 26, thin(() => spr(STALLBACK, q.x, q.y, 1, 0, 42))]);
+      L.push([q.y, thin(() => spr(side === "village" ? STALL : STAND, q.x, q.y, 1, 0, 0))]);
+    }
     for (const l of S.lamps) L.push([l.y, () => spr(LAMP, l.x, l.y)]);
     for (const h of homes)
       L.push([
@@ -20894,7 +21097,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     for (const q of sticks) if (on(q.x, q.y)) L.push([q.y - 6, () => spr(BRANCH, q.x, q.y, q.f)]);
     [...S.people, ...S.kin.filter((k) => k.human)]
       .filter((p) => !seated(p) && !inBed(p) && !denned(p))
-      .forEach((p) => L.push([p.y, () => drawPerson(p)]));
+      .forEach((p) => {
+        const q = atCounter(p);
+        L.push(q ? [q.y - 1, () => drawPerson({ ...p, y: q.y - 10 })] : [p.y, () => drawPerson(p)]);
+      });
     for (const q of S.stores.filter((o) => !o.up))
       L.push([q.y + 2, () => (q.shed ? drawShed(q, inPlace(q.id)) : drawStore(q.x, q.y, 1, inPlace(q.id)))]);
     for (const [side, q] of Object.entries(S.signs))
@@ -20985,8 +21191,14 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         },
       ]);
     for (const b of [...S.beings, ...S.kin.filter((k) => !k.human)])
-      if (b.id === "boy") L.push([b.y, () => drawBoy(b)]);
-      else if (!denned(b)) L.push([b.y, () => drawWolf(b)]);
+      if (denned(b) && b.id !== "boy") continue;
+      else {
+        const q = atCounter(b);
+        if (b.id === "boy")
+          L.push(q ? [q.y - 1, () => drawBoy({ ...b, y: q.y - 10 })] : [b.y, () => drawBoy(b)]);
+        else if (!q) L.push([b.y, () => drawWolf(b)]);
+        else L.push([q.y - 1, () => drawClerk(b, q)], [q.y + 0.5, () => drawPaws(b, q)]);
+      }
     // One thing that can't be drawn shouldn't take the rest of the map with it
     for (const [, paint] of L.sort((a, b) => a[0] - b[0]))
       try {
@@ -22095,6 +22307,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     shopTalk,
     seller,
     clerkAt,
+    sayingOf,
+    smallTalk,
+    farmerTalk,
+    cookTalk,
+    hunterTalk,
+    haulerTalk,
+    understood: (line) => [...grasp(line, S), got(line)],
     mayTrade,
     markBench,
     useBench,
