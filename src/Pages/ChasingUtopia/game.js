@@ -2428,7 +2428,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     pay: { pack: 0, town: 0 }, // meat spent on that today
     got: {}, // what came in today
     start: null, // what there was this morning
-    view: { quests: true, today: window.innerWidth > 700 && window.innerHeight > 500 && "wolf" }, // which side panels are open
     mined: {}, // which day each stone deposit last gave stone
     // your fire: { x, y, n: raw meat on it, want: asked for, but nobody has brought it yet, left: seconds for this one, ready }
     fire: null,
@@ -2484,7 +2483,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     doze = null, // he's asleep, and this says when to wake him up
     gateT = 0,
     menu = null, // "panel", "who", "craft", "shop", "log", "report" or null
-    tab = "you", // which part of the panel is open
+    tab = "goals", // which page of the menu is open
     report = null, // what the morning screen shows
     afterReport = null,
     scene = null, // something to say as soon as nothing else is open
@@ -3782,7 +3781,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   () =>
                     talk(
                       "You still can",
-                      "It sounds a little different than it used to.\n\nYour own comfort counts from now on, and it changes you like it changes everybody else. What the wolves do adds wildness, and what the people do takes it away. The top of the screen shows both, and what they add up to.",
+                      "It sounds a little different than it used to.\n\nYour own comfort counts from now on, and it changes you like it changes everybody else. What the wolves do adds wildness, and what the people do takes it away. The bar at the top shows which side you're closer to, and your goals are in the menu.",
                       [
                         [
                           "Look both ways",
@@ -3846,7 +3845,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "Making the village comfortable",
-              "He points at the hunter first, because the hunter sleeps on the floor.\n\nToday's list shows what helps the village now. The hunter's house is at the bottom right of the village. Walk up to the door to go in.",
+              "He points at the hunter first, because the hunter sleeps on the floor.\n\nToday's list in the menu shows what helps the village now. The hunter's house is at the bottom right of the village. Walk up to the door to go in.",
               [["Go and look", save]],
             ),
         ],
@@ -4871,6 +4870,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const ateMeal = () => (S.eaten.meat || 0) > 0 || S.eaten.berries >= CFG.berryMeal,
     ateAny = () => Object.keys(S.eaten).length > 0;
   const pop = (x, y, t, c = "#fff", big = false) => {
+    // The same thing again in the same place, like one carrot after another, only shows up once
+    const again = t[0] === "+" && floats.find((f) => f.t === t && Math.hypot(f.x - x, f.y - y) < 44);
+    if (again) return void (again.a = 1.4);
     // They go on top of each other, never through each other
     for (let i = 0; i < 6 && floats.some((f) => Math.abs(f.x - x) < 34 && Math.abs(f.y - y) < 10); i++)
       y -= 10;
@@ -7209,7 +7211,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
             pet(by("pup"));
             talk(
               "You learned to pet a wolf",
-              "His back leg starts kicking all by itself.\n\nClick on a wolf next to you to pet it. That's comfort: anything that helps them sleep better. Today's list shows what counts tonight.",
+              "His back leg starts kicking all by itself.\n\nClick on a wolf next to you to pet it. That's comfort: anything that helps them sleep better. Today's list in the menu shows what counts tonight.",
               [["Keep going", save]],
             );
           },
@@ -11067,14 +11069,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
       better = novice(b) ? skillsOf(b.job).includes(k) : hunts ? o && lv(o, k) > b[k] : taughtBy(b, k);
     grow(b, k, better ? g * CFG.pair.learn : g);
     if (b[k] === was) return; // as good as anybody gets
-    const level = Math.floor(b[k] + 1e-6) > Math.floor(was + 1e-6);
-    pop(
-      b.x,
-      b.y - (b.human ? 38 : 28),
-      `${SAY[k]} ${fmt(b[k])}${level ? "!" : ""}`,
-      level ? "#ffe27a" : "#8fd07a",
-      level,
-    );
+    // A number over every head all day is too much, so it's only when they reach a whole new level
+    if (Math.floor(b[k] + 1e-6) > Math.floor(was + 1e-6))
+      pop(b.x, b.y - (b.human ? 38 : 28), `${SAY[k]} ${fmt(b[k])}!`, "#ffe27a", true);
     learned(b, k, was);
   }
   // The boy gets better at something, and the number shows up over his head
@@ -11667,9 +11664,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
           }));
     // Some buttons come and go with whoever is close. Until he walks again, nobody steps back under one of those.
     const now = [
-        // He can still click on somebody through a list, but not through a button
-        ...find(".cu-actions button, .cu-toasts, .cu-side > button", 8),
-        ...find(".cu-side", 4),
+        // He can still click on somebody through the day, but not through a button
+        ...find(".cu-actions button, .cu-toasts, .cu-hud button", 8),
+        ...find(".cu-corner > *", 4),
       ],
       same = (p, q) => ["bad", "l", "r", "t", "b"].every((k) => Math.abs(p[k] - q[k]) < 1),
       kept =
@@ -13792,13 +13789,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     tab = id;
     emit();
   };
-  // Show or hide a side panel
-  const toggle = (id) => {
-    // Today goes from the wolf half to the human half, then closes
-    S.view[id] =
-      id === "today" && goalsOn() ? ({ wolf: "human", human: false }[S.view.today] ?? "wolf") : !S.view[id];
-    if (S.view.today === true) S.view.today = "wolf";
-    emit();
+  const openGoals = () => {
+    if (!canMenu()) return;
+    tab = "goals";
+    openMenu("panel");
   };
   // Who understands him. In the middle, everybody does. Under 30, it's people like before, but not the ones over 70, and
   // the wolves and dogs who are as tame as he is. Over 70, it's wolves like before, but not the ones under 30, and the
@@ -16989,7 +16983,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (goalsOn() && !S.worn && ["pelt", "shirt", "necklace", "beads", "collar"].some(pocket))
       side(
         "Try something on",
-        "You can wear clothes too, and something around your neck. Click on one you're carrying and pick Wear, or use the You page of the panel. What you have on changes your wildness every night.",
+        "You can wear clothes too, and something around your neck. Click on one you're carrying and pick Wear, or use the You page of the menu. What you have on changes your wildness every night.",
       );
     if (S.whistle && !S.tooth)
       side(
@@ -17014,7 +17008,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "Let them teach each other",
         `Once a wolf or a person can do something, they can teach the rest of their side. Have somebody who can't do it yet follow you to ${workName(lesson)}, and put them to work there. They learn twice as fast as somebody working alone, and it's free until they know how.`,
       );
-    const carver = hands().sort((a, b) => b.craft - a.wood)[0];
+    const carver = hands().sort((a, b) => b.craft - a.craft)[0];
     if (knowsWood() && S.benches.length && carver && carver.craft < 1)
       side(
         "Teach somebody to craft",
@@ -17827,11 +17821,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
       };
     return {
       kind: "panel",
-      tab: tab === "people" && !S.village ? "you" : tab,
+      tab: tab === "people" && !S.village ? "goals" : tab,
       tabs: [
-        ["you", "You"],
+        ["goals", "Goals"],
         ["wolves", S.village ? "Forest" : "Wolves"],
         ...(S.village ? [["people", "Village"]] : []),
+        ["you", "You"],
       ],
       you: {
         comfort: goalsOn() ? { ...myNight(), parts: myParts() } : null,
@@ -17987,7 +17982,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ["ress Space", "ap the orange button", "t"],
           ["ress E", "ap the yellow button", "t"],
           ["ress C", "ap Build", "t"],
-          ["ress F", "ap Panel", "t"],
+          ["ress F", "ap Menu", "t"],
           ["lick on", "ap", "t"],
         ].reduce(
           (all, [from, to, t]) =>
@@ -18161,6 +18156,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const x = (boy().x - cam.x) * sc,
       up = cv.height * sc - (boy().y - cam.y) * sc,
       wide = cv.width * sc;
+    if (cv.height * sc - up < (wide < 640 ? 190 : cv.height * sc < 460 ? 100 : 160)) return "top";
     if (cv.height * sc < 460) return wide > 540 && Math.abs(x - wide / 2) < 130 && up < 56 ? "mid" : null;
     if (wide < 640) return null;
     if (Math.abs(x - wide / 2) < 40 + slots() * 27 && up < 125) return "mid";
@@ -18212,10 +18208,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
       goals: talking || placing || shop ? null : quests(),
       today:
         !talking && !placing && !shop && todayOn() ? { ...today(), soFar: goalsOn() ? soFar() : null } : null,
-      // Until he counts himself, the list is just for whichever side he's on
-      view: goalsOn()
-        ? { ...S.view }
-        : { ...S.view, today: S.view.today && (here() === "forest" ? "wolf" : "human"), one: true },
       talk: talking
         ? {
             title: talking.h,
@@ -20188,8 +20180,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     else if (k === "e") gatherUp();
     else if (k === "f") openMenu("panel");
     else if (k === "l") openMenu("log");
-    else if (k === "t") toggle("today");
-    else if (k === "j") toggle("quests");
+    else if (k === "j" || k === "t") openGoals();
     else if (k === "c") openMenu("craft");
     else if (k === "h") howl();
     else if (k === "m") switchSound();
@@ -20292,14 +20283,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (tap && !talking && !menu) openWho(pick(tap, 5));
     },
     onLeave = () => (hover = null);
-  // The panels at the sides scroll, so they catch the mouse. These find whoever is standing behind one.
-  const poke = (e) => {
-      if (!talking && !menu && !placing && !fading) openWho(pick(pt(e), touch ? 5 : 1));
-    },
-    peek = (e) => {
-      hover = e && !talking && !menu && !placing ? pick(pt(e), 1)?.id || null : null;
-      return !!hover;
-    };
   const snap = () =>
     JSON.parse(
       JSON.stringify(S, (k, v) =>
@@ -20345,7 +20328,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     raidDay = 0;
     chases = {};
     naps = {};
-    tab = "you";
+    tab = "goals";
     menu = null;
     wake();
   }
@@ -20659,7 +20642,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       for (const x of [...S.beings, ...S.people]) x.load = x.carry = null;
       delete S.bagKnown;
     }
-    if (S.view.today === true) S.view = { ...S.view, today: "wolf" };
+    delete S.view; // the lists used to be on the screen all the time
     if (Array.isArray(saved.log)) Object.assign(S, { history: saved.log, log: 0 });
     setLand(S.land);
     townStones();
@@ -21110,8 +21093,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     act,
     gather: gatherUp,
     order,
-    poke,
-    peek,
     gesture,
     slotDo,
     moveAll,
@@ -21142,10 +21123,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     choose,
     askAbout,
     panel: () => openMenu("panel"),
+    goals: openGoals,
     log: () => openMenu("log"),
     setTab,
     wear,
-    toggle,
     closeMenu,
     setJob,
     assign,

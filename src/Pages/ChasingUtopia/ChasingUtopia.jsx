@@ -13,7 +13,6 @@ function Bar({ value, max, className = "", color }) {
   );
 }
 
-const SKY = { light: "Light", dusk: "Getting dark", dark: "Dark", dawn: "Getting light" };
 // One moon for each of the 6 days, and then it starts over
 const MOON = ["Full moon", "Half moon", "Crescent moon", "New moon", "Crescent moon", "Half moon"];
 
@@ -61,13 +60,45 @@ function Halves({ up, down, net, short }) {
 
 // ---------- A phone on its side ----------
 // There's lots of room to the sides and almost none from top to bottom, so everything is laid out differently. The game
-// covers the whole screen, the top bar is one thin line, and the buttons are where the right thumb is.
+// covers the whole screen, and the buttons are where the right thumb is.
 const FLAT = "(orientation: landscape) and (max-height: 500px) and (min-width: 540px) and (pointer: coarse)";
 const isFlat = () => !!window.matchMedia?.(FLAT).matches,
   isTall = () => window.innerWidth <= 640 && !isFlat();
-// The first part is for thumbs in general: every button has its own place, and nothing moves when another one shows up.
-// From the bottom up on a phone: what he's carrying, Build and Panel, the action button, and picking things up above it.
+// First, what's on the screen all the time: what to do next, how wild he is, and the day. Everything else is in the menu.
+// Then the part for thumbs in general: every button has its own place, and nothing moves when another one shows up.
+// From the bottom up on a phone: what he's carrying, Build and Menu, the action button, and picking things up above it.
 const FLATCSS = `
+.cu-root.cu-root{grid-template-rows:minmax(0,1fr)}
+.cu-hud{position:absolute;inset:12px 12px auto;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px 12px;align-items:start;pointer-events:none;transition:opacity .15s}
+.cu-root .cu-hud :is(.cu-next,.cu-between,.cu-day,.cu-tired){background:#12241fe6;border:3px solid var(--cu-black)}
+.cu-root .cu-hud button{pointer-events:auto}
+.cu-next{grid-column:1;justify-self:start;max-width:360px;padding:6px 13px 7px;text-align:left;font-size:15px;line-height:1.35}
+.cu-next b{display:block;font-size:17px;line-height:1.3;color:var(--cu-leaf)}
+.cu-between{grid-column:2;display:flex;align-items:center;gap:10px;min-height:40px;padding:0 11px}
+.cu-between img{height:22px;image-rendering:pixelated}
+.cu-track{position:relative;width:200px;height:14px;background:var(--cu-black)}
+.cu-track i{position:absolute}
+.cu-zone{inset:3px 30%;background:var(--cu-line)}
+.cu-here{top:-5px;bottom:-5px;width:9px;margin-left:-4px;background:var(--cu-ink);border:2px solid var(--cu-black);transition:left .6s}
+.cu-off{background:var(--cu-warm)}
+.cu-way{top:1px;border:6px solid transparent;transition:left .6s}
+.cu-corner{grid-column:3;justify-self:end;display:grid;justify-items:end;gap:6px}
+.cu-day,.cu-tired{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 13px;font-size:16px}
+.cu-day b{font-size:18px}
+.cu-day img{height:20px;image-rendering:pixelated}
+.cu-root .cu-toasts{bottom:14px}
+.cu-actions .cu-mid{grid-template-rows:auto;grid-auto-rows:minmax(0,auto)}
+.cu-actions .cu-pocket{min-height:44px}
+.cu-actions .cu-spare{visibility:hidden}
+.cu-goals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:14px;align-items:start}
+.cu-goals .cu-goal,.cu-goals .cu-also,.cu-menu .cu-list{background:#0f211c}
+.cu-goals .cu-also button{padding:6px 12px;font-size:15px}
+.cu-goals .cu-also p{font-size:15px}
+.cu-menu .cu-list{padding:9px 12px 11px;font-size:15px}
+.cu-menu .cu-list li{padding-top:5px}
+.cu-menu .cu-sub{margin:20px 0 8px;font-size:17px;color:var(--cu-leaf)}
+.cu-menu .cu-sub small{display:inline;margin-left:8px;font-weight:400}
+.cu-menu .cu-more-buttons{margin:20px 0 0}
 .cu-touch .cu-do{flex-direction:column;align-items:center;flex-wrap:nowrap}
 .cu-root .cu-do .cu-idle{background:var(--cu-panel);color:var(--cu-soft);opacity:.55;box-shadow:none;transform:none;cursor:default}
 .cu-touch .cu-actions .cu-do button{min-width:132px}
@@ -76,30 +107,26 @@ const FLATCSS = `
 .cu-root:not(.cu-flat) .cu-pocket{order:0}
 .cu-root:not(.cu-flat) .cu-keys{order:1;flex-wrap:nowrap}
 .cu-root:not(.cu-flat) .cu-do{order:2;flex-direction:column;align-items:flex-end}
+.cu-root:not(.cu-flat) .cu-hud{inset:8px 8px auto;grid-template-columns:auto minmax(0,1fr)}
+.cu-root:not(.cu-flat) .cu-between{grid-column:1;grid-row:1}
+.cu-root:not(.cu-flat) .cu-corner{grid-column:2;grid-row:1}
+.cu-root:not(.cu-flat) .cu-next{grid-column:1/-1;max-width:300px}
+.cu-root:not(.cu-flat) .cu-track{width:128px}
+.cu-root:not(.cu-flat) .cu-toasts{bottom:132px;max-width:44%}
+.cu-root:not(.cu-flat) .cu-tabs{gap:4px}
+.cu-root:not(.cu-flat) .cu-menu-top{gap:6px}
+.cu-root:not(.cu-flat) .cu-menu-top button{padding:0 8px;font-size:15px;flex:none}
 }
 .cu-flat{position:fixed;inset:0;z-index:2000;height:100vh;height:100dvh;min-height:0;overscroll-behavior:none;touch-action:manipulation}
-.cu-flat .cu-header{flex-wrap:nowrap;gap:0 12px;height:36px;padding:0 max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left));border-bottom-width:3px;overflow:hidden;justify-content:space-between}
-.cu-flat .cu-header h1{display:none}
-.cu-flat .cu-slot{margin:0!important}
-.cu-flat .cu-header .cu-slot{flex:none;padding:2px 9px;font-size:13px;line-height:20px}
-.cu-flat .cu-stat{flex:none;gap:5px;font-size:13px;white-space:nowrap}
-.cu-flat .cu-stat b{font-size:15px}
-.cu-flat .cu-stat img{height:15px}
-.cu-flat .cu-bar{width:46px;height:10px}
-.cu-flat .cu-bar.cu-half{width:26px}
-.cu-flat .cu-nights i{width:8px;height:8px}
 .cu-flat .cu-stage{--l:max(8px,env(safe-area-inset-left));--r:max(8px,env(safe-area-inset-right));--b:max(8px,env(safe-area-inset-bottom))}
-.cu-flat .cu-side{top:6px;gap:4px;max-height:calc(100% - 60px)}
-.cu-flat .cu-side>button{min-height:32px;padding:0 10px;font-size:14px;border-width:2px}
-.cu-flat .cu-quests{left:var(--l);width:min(250px,31%)}
-.cu-flat .cu-today{right:var(--r);width:min(230px,30%);max-height:calc(100% - 118px)}
-.cu-flat :is(.cu-goal,.cu-list){padding:5px 9px;font-size:13px;line-height:1.3}
-.cu-flat .cu-goal b{font-size:14px}
-.cu-flat .cu-also button,.cu-flat .cu-also p{font-size:13px}
-.cu-flat .cu-toasts{left:calc(var(--l) + 100px);bottom:var(--b);max-width:27%;font-size:13px}
-.cu-flat .cu-toasts span:not(.cu-hide):not(.cu-open){padding:2px 8px;line-height:1.3}
-.cu-flat .cu-toasts span:nth-last-of-type(n+4){display:none}
-.cu-flat .cu-toasts .cu-open{padding:4px 10px;border-width:2px}
+.cu-flat .cu-hud{inset:6px var(--r) auto var(--l)}
+.cu-flat .cu-next{max-width:250px;padding:4px 10px 5px;font-size:13px;line-height:1.3}
+.cu-flat .cu-next b{font-size:15px}
+.cu-flat :is(.cu-between,.cu-day,.cu-tired){min-height:32px;font-size:14px}
+.cu-flat .cu-between img,.cu-flat .cu-day img{height:18px}
+.cu-flat .cu-track{width:140px;height:12px}
+.cu-flat .cu-toasts{left:calc(var(--l) + 100px);bottom:calc(var(--b) + 50px);max-width:40%;font-size:13px}
+.cu-flat .cu-toasts span:not(.cu-hide){padding:2px 8px;line-height:1.3}
 .cu-flat .cu-actions{inset:auto var(--r) var(--b) var(--l);display:block;height:42px;max-width:none}
 .cu-flat .cu-mid{position:static;display:block}
 .cu-flat .cu-pocket{position:absolute;left:50%;bottom:0;max-width:none;width:max-content;transform:translateX(-50%);gap:3px;margin:0;flex-wrap:nowrap}
@@ -166,12 +193,9 @@ const FLATCSS = `
 .cu-flat .cu-swap .cu-pocket button{width:42px;min-height:38px}
 .cu-flat .cu-log ol{columns:2;column-gap:28px}
 @media (max-width:760px){
-.cu-flat .cu-header{gap:0 8px}
-.cu-flat .cu-header .cu-half,.cu-flat .cu-nights{display:none}
-.cu-flat .cu-header .cu-slot{padding:2px 7px}
-.cu-flat .cu-bar{width:38px}
 .cu-flat .cu-actions .cu-keys button{padding:0 8px;font-size:13px}
 .cu-flat .cu-keys{gap:4px}
+.cu-flat .cu-track{width:110px}
 }
 
 .cu-root .cu-step{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;width:132px;min-height:40px;padding:0;flex:0 0 auto;background:#0f211c;border:2px solid var(--cu-line);color:var(--cu-soft);font-weight:700;font-size:15px;box-shadow:none;transform:none;overflow:hidden;cursor:pointer;touch-action:manipulation}
@@ -191,7 +215,6 @@ const FLATCSS = `
 @media (prefers-reduced-motion:reduce){.cu-root .cu-step i,.cu-root .cu-step span{transition:none}}
 `;
 
-// Where he's spent his day: the forest is on the left, like on the map. It fills up from the middle.
 // What everything in the hut adds up to, for whoever sleeps there
 const HutSum = ({ sum }) => (
   <>
@@ -199,114 +222,103 @@ const HutSum = ({ sum }) => (
     <Sum up={sum.up} down={sum.down} net={sum.net} />
   </>
 );
-const HutTotal = ({ sum }) => (
-  <div
-    style={{
-      position: "absolute",
-      top: isFlat() ? 36 : isTall() ? 88 : 52,
-      left: "50%",
-      transform: "translateX(-50%)",
-      padding: isFlat() ? "1px 9px" : "3px 10px",
-      background: "#12241fe0",
-      border: "3px solid var(--cu-black)",
-      fontSize: isFlat() ? 13 : 15,
-      whiteSpace: isFlat() ? "nowrap" : undefined,
-      textAlign: "center",
-      pointerEvents: "none",
-    }}
-  >
-    <HutSum sum={sum} />
-  </div>
-);
 
-function Lean({ n, at, most, city }) {
-  const flat = isFlat(),
-    small = flat || isTall(),
-    wide = flat && city ? 44 : small ? 110 : 170,
-    spot = (v) => `${50 - (v / most) * 50}%`,
-    end = { height: small ? 18 : 22, imageRendering: "pixelated" };
+// ---------- What's always on the screen ----------
+// The one thing to do next. While he's still learning the game, the explanation stays open. After that it folds itself
+// up, and clicking on it brings it back. On a phone, it starts out folded by then.
+let folded = ""; // the last one that got folded, so it stays that way after a menu closes
+function Next({ step: [title, text], late }) {
+  const [open, setOpen] = useState(folded !== title && !(late && (isTall() || isFlat())));
+  const fold = (on) => {
+    folded = on ? "" : title;
+    setOpen(on);
+  };
+  useEffect(() => {
+    if (!late || folded === title) return;
+    const timer = setTimeout(() => {
+      folded = title;
+      setOpen(false);
+    }, 15000);
+    return () => clearTimeout(timer);
+  }, [title, late]);
   return (
-    <div
-      role="img"
-      aria-label={`Where you've spent your day: ${signed(n)} wildness`}
-      title="Where you spend your day changes your wildness in the morning"
-      style={{
-        position: "absolute",
-        // In the weaving shop, it would cover what the weavers are asking for
-        ...(city && flat
-          ? { top: 6, left: "max(8px, env(safe-area-inset-left))" }
-          : {
-              ...(city ? { bottom: 12 } : { top: flat ? 6 : small ? 54 : 12 }),
-              left: "50%",
-              transform: "translateX(-50%)",
-            }),
-        display: "flex",
-        alignItems: "center",
-        gap: 8,
-        padding: small ? "3px 8px" : "4px 10px",
-        background: "#12241fe0",
-        border: "3px solid var(--cu-black)",
-        pointerEvents: "none",
+    <button
+      className="cu-next"
+      aria-expanded={open}
+      onClick={(e) => {
+        e.currentTarget.blur(); // or Space would press it again
+        fold(!open);
       }}
     >
-      <img src={ICONS.woods} alt="" style={end} />
-      <span style={{ position: "relative", width: wide, height: 12, background: "#0a1613" }}>
-        <span
-          style={{
-            position: "absolute",
-            top: 2,
-            bottom: 2,
-            left: spot(Math.max(0, n)),
-            right: `calc(100% - ${spot(Math.min(0, n))})`,
-            background: TINT[Math.sign(n) || 1],
-          }}
-        />
-        {Array.from({ length: most * 2 - 1 }, (_, i) => (
-          <span
-            key={i}
-            style={{
-              position: "absolute",
-              top: i === most - 1 ? -3 : 2,
-              bottom: i === most - 1 ? -3 : 2,
-              left: `calc(${((i + 1) / (most * 2)) * 100}% - 1px)`,
-              width: 2,
-              background: i === most - 1 ? "var(--cu-soft)" : "#12241f",
-            }}
-          />
-        ))}
-        <span
-          style={{
-            position: "absolute",
-            top: -4,
-            bottom: -4,
-            left: `calc(${spot(at)} - 3px)`,
-            width: 6,
-            background: "var(--cu-ink)",
-            border: "1px solid var(--cu-black)",
-            transition: "left 0.4s linear",
-          }}
-        />
-      </span>
-      <img src={ICONS.homes} alt="" style={end} />
-      <span style={{ minWidth: 24, textAlign: "center" }}>
-        <Wild n={n} />
-      </span>
-    </div>
+      <b>{title}</b>
+      {open && <Tint>{text}</Tint>}
+    </button>
   );
 }
 
-// Good nights in a row: three of them bring somebody new
-function Nights({ n, of }) {
-  if (!of) return null;
+// How wild he is, between the forest and the village, like on the map. Inside the middle part, everybody understands him.
+// The arrow is which way today is moving him.
+function Between({ wild, off, net, onClick }) {
+  const at = 100 - Math.max(2, Math.min(98, wild));
+  const says = `You're ${wild} wild${net ? `, and today is ${signed(net)} so far` : ""}. Below 30, the wolves can't understand you. Above 70, the village can't.`;
   return (
-    <span className="cu-nights" title={`${n} of ${of} good nights in a row. ${of} bring somebody new.`}>
-      {Array.from({ length: of }, (_, i) => (
-        <i key={i} className={i < n ? "cu-on" : undefined} />
-      ))}
-      <span className="cu-hide">
-        {n} of {of} good nights
+    <button className="cu-between" title={says} aria-label={`${says} Open your goals`} onClick={onClick}>
+      <img src={ICONS.woods} alt="" />
+      <span className="cu-track">
+        <i className="cu-zone" />
+        <i className={off ? "cu-here cu-off" : "cu-here"} style={{ left: `${at}%` }} />
+        {net !== 0 && (
+          <i
+            className="cu-way"
+            style={
+              net > 0
+                ? { left: `calc(${at}% - 19px)`, borderRightColor: TINT[1] }
+                : { left: `calc(${at}% + 7px)`, borderLeftColor: TINT[-1] }
+            }
+          />
+        )}
       </span>
-    </span>
+      <img src={ICONS.homes} alt="" />
+    </button>
+  );
+}
+
+const TIRED = 12; // how little energy he has before it shows up
+function Hud({ ui, onGoals }) {
+  const step = ui.goals?.main || ui.goals?.three?.find((g) => g.step)?.step,
+    city = ui.lean?.city;
+  return (
+    <div className={ui.behind === "top" ? "cu-hud cu-behind" : "cu-hud"}>
+      {step && <Next key={step[0]} step={step} late={!!ui.goals.three} />}
+      {ui.comfort && !city && (
+        <Between
+          wild={ui.comfort.wild}
+          off={ui.comfort.low || ui.comfort.high}
+          net={ui.today?.soFar?.net || 0}
+          onClick={onGoals}
+        />
+      )}
+      <div className="cu-corner">
+        <div className="cu-day" title={MOON[ui.moon]}>
+          <span>
+            Day <b>{ui.day}</b>
+          </span>
+          {ui.sky === "dark" ? (
+            <img src={MOONS[ui.moon]} alt={MOON[ui.moon]} />
+          ) : (
+            <img
+              src={ICONS[ui.sky]}
+              alt={{ light: "Light", dusk: "Getting dark", dawn: "Getting light" }[ui.sky]}
+            />
+          )}
+        </div>
+        {ui.energy && ui.energy.have <= TIRED && (
+          <div className="cu-tired">
+            Energy <Bar value={ui.energy.have} max={ui.energy.max} className="cu-energy" />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -327,157 +339,32 @@ function Slider({ label, value, min = 0, max, onChange }) {
   );
 }
 
-function Header({ ui, slot, flat, onSaves, onSound }) {
+// ---------- The first page of the menu ----------
+// A list of quests. The first one starts out open, and clicking on another one reads it.
+function QuestList({ list }) {
+  const [open, setOpen] = useState({}); // what he clicked on: true to show it, false to hide it
   return (
-    <header className="cu-header">
-      <h1>Chasing Utopia</h1>
-      <button
-        className="cu-slot"
-        style={{ marginRight: 0 }}
-        onClick={onSaves}
-        aria-label={`Save ${slot}. Open your saves`}
-      >
-        Save {slot}
-      </button>
-      <button
-        className="cu-slot"
-        onClick={(e) => {
-          e.currentTarget.blur(); // or Space would press it again
-          onSound();
-        }}
-        aria-pressed={ui.sound}
-        title="M turns the sound on and off"
-      >
-        {flat ? "♪" : "Sound"} {ui.sound ? "on" : "off"}
-      </button>
-      <span className="cu-stat">
-        Day <b>{ui.day}</b> <img src={MOONS[ui.moon]} alt={MOON[ui.moon]} title={MOON[ui.moon]} />
-      </span>
-      <span className="cu-stat">
-        {/* the moon is already next to the day */}
-        {ui.sky !== "dark" && <img src={ICONS[ui.sky]} alt="" />}
-        {(!flat || ui.sky === "dark") && SKY[ui.sky]}
-      </span>
-      {ui.silver > 0 && (
-        <span className="cu-stat" title="Silver">
-          <img src={ICONS.silver} alt="Silver" />
-          <b>{ui.silver}</b>
-        </span>
-      )}
-      {ui.copper !== null && (
-        <span className="cu-stat" title="Copper">
-          <img src={ICONS.copper} alt="Copper" />
-          <b>{ui.copper}</b>
-        </span>
-      )}
-      {ui.energy && (
-        <span className="cu-stat" title="Energy">
-          {flat ? <span aria-label="Energy">⚡</span> : "Energy "}
-          <Bar value={ui.energy.have} max={ui.energy.max} className="cu-energy" />
-          <b>{ui.energy.have}</b>
-        </span>
-      )}
-      {ui.comfort && (
-        <span
-          className="cu-stat"
-          title={`You're ${ui.comfort.wild} wild. Below 30, the wolves can't understand you. Above 70, the village can't. The bars are last night: green added wildness, and purple took it away.`}
-        >
-          You{" "}
-          <span style={{ whiteSpace: "nowrap" }}>
-            <b style={ui.comfort.low || ui.comfort.high ? { color: "var(--cu-warm)" } : undefined}>
-              {ui.comfort.wild}
-            </b>{" "}
-            wild
-          </span>{" "}
-          {/* There isn't room for the whole word on a phone */}
-          <Halves {...ui.comfort} short={flat || window.innerWidth <= 640} />
-        </span>
-      )}
-      {ui.land && (
-        <span
-          className="cu-stat"
-          title={`The ${ui.land.name.toLowerCase()} had ${ui.land.have} comfort last night. It takes ${ui.land.need} for a good night.`}
-        >
-          {ui.land.name}{" "}
-          <Bar value={ui.land.have} max={ui.land.need} color={ui.side === "forest" ? TINT[1] : TINT[-1]} />
-          <b>
-            {ui.land.have}/{ui.land.need}
-          </b>
-          <Nights n={ui.land.nights} of={ui.land.of} />
-        </span>
-      )}
-      {ui.langs.map(({ name, n }) => (
-        <span key={name} className="cu-stat cu-lang" title="How well you understand the village">
-          {name} <Bar value={n} max={100} className="cu-words" />
-          <b>{n}</b>
-        </span>
-      ))}
-    </header>
+    <ul className="cu-also">
+      {list.map(([title, text], i) => {
+        const on = open[title] ?? i === 0;
+        return (
+          <li key={title}>
+            <button aria-expanded={on} onClick={() => setOpen({ ...open, [title]: !on })}>
+              {title}
+            </button>
+            {on && (
+              <p>
+                <Tint>{text}</Tint>
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-// The panels at the sides of the screen. Their titles show and hide them.
-function Side({ id, title, hotkey, open, sign = open ? "−" : "+", onToggle, onPoke, onPeek, children }) {
-  // Clicks on the list go to whoever is behind it, unless they're on the scroll bar or the title
-  const onList = (e) => {
-    const box = e.currentTarget;
-    return !e.target.closest("button") && e.clientX < box.getBoundingClientRect().left + box.clientWidth;
-  };
-  return (
-    <section
-      className={`cu-side cu-${id}`}
-      onClick={(e) => onList(e) && onPoke(e)}
-      onMouseMove={(e) => {
-        e.currentTarget.style.cursor = onPeek(onList(e) ? e : null) ? "pointer" : "";
-      }}
-      onMouseLeave={() => onPeek(null)}
-    >
-      <button aria-expanded={open} onClick={onToggle}>
-        {title} <span aria-hidden="true">{sign}</span> <kbd>{hotkey}</kbd>
-      </button>
-      {open && children}
-    </section>
-  );
-}
-
-// The next step of the story, and a small list of everything else. Click one of those to read it.
-function Quests({ main, also, bars = [] }) {
-  const [open, setOpen] = useState(null);
-  return (
-    <>
-      {main && (
-        <div className="cu-goal">
-          <b>{main[0]}</b>
-          <Tint>{main[1]}</Tint>
-        </div>
-      )}
-      {/* How wild each side is, once he knows about it */}
-      {bars.map((g) => (
-        <div key={g.id} className="cu-goal" style={{ width: "100%", boxSizing: "border-box" }}>
-          <WildBar {...g} />
-        </div>
-      ))}
-      {also.length > 0 && (
-        <ul className="cu-also">
-          {also.map(([title, text]) => (
-            <li key={title}>
-              <button aria-expanded={open === title} onClick={() => setOpen(open === title ? null : title)}>
-                {title}
-              </button>
-              {open === title && (
-                <p>
-                  <Tint>{text}</Tint>
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}
-
-// A bar from tame to wild, with the middle filled in and one mark for everybody on it.
+// A bar from wild to tame, like the one at the top of the screen, with the middle filled in and one mark for everybody.
 // Point at a mark, or tap it, to see whose it is.
 function Middle({ all }) {
   const [at, setAt] = useState(null), // where on the bar he's pointing, from 0 to 100
@@ -489,7 +376,7 @@ function Middle({ all }) {
   const point = (e) => {
     const box = e.currentTarget.getBoundingClientRect();
     clearTimeout(timer.current);
-    setAt(((e.clientX - box.left) / box.width) * 100);
+    setAt(100 - ((e.clientX - box.left) / box.width) * 100);
     // There's nothing to move away on a touch screen
     if (e.pointerType !== "mouse") timer.current = setTimeout(() => setAt(null), 3000);
   };
@@ -519,7 +406,7 @@ function Middle({ all }) {
             position: "absolute",
             top: 6,
             bottom: 6,
-            left: `calc(${Math.max(0, Math.min(100, n))}% - 2px)`,
+            left: `calc(${100 - Math.max(0, Math.min(100, n))}% - 2px)`,
             width: 5,
             border: `1px solid ${who.some((o) => o.name === name) ? "var(--cu-ink)" : "var(--cu-black)"}`,
             background: n >= 30 && n <= 70 ? "var(--cu-leaf)" : "var(--cu-warm)",
@@ -531,8 +418,8 @@ function Middle({ all }) {
           style={{
             position: "absolute",
             top: 26,
-            left: spot < 50 ? 0 : "auto",
-            right: spot < 50 ? "auto" : 0,
+            left: spot > 50 ? 0 : "auto",
+            right: spot > 50 ? "auto" : 0,
             zIndex: 5,
             padding: "4px 8px",
             border: "2px solid var(--cu-leaf)",
@@ -561,50 +448,73 @@ const WildBar = ({ name, all, n }) => (
   </div>
 );
 
-// The three goals: you, the forest and the village. Each has a bar and one next step, and the rest is folded up.
-function Goals({ three, first }) {
-  const [open, setOpen] = useState({}); // what he clicked on: true to show it, false to hide it
-  const small = isTall() || isFlat();
-  const flip = (id, now) => () => setOpen({ ...open, [id]: !now });
-  const item = ([title, text], start = false) => {
-    const on = open[title] ?? start;
+// The three goals: you, the forest and the village. Each has a bar and what to do about it.
+// Before he knows about those, it's the story and everything else he could do.
+function Goals({ three, main, also, bars = [] }) {
+  if (!three)
     return (
-      <li key={title}>
-        <button aria-expanded={on} onClick={flip(title, on)}>
-          {title}
-        </button>
-        {on && (
-          <p>
-            <Tint>{text}</Tint>
-          </p>
-        )}
-      </li>
-    );
-  };
-  return three.map(({ id, name, all: marks, n, state, note, step, more }) => {
-    const all = !!open[id];
-    return (
-      <div key={id} style={{ width: "100%" }}>
-        <div className="cu-goal">
-          <WildBar name={name} all={marks} n={n} />
-          {note && <span style={{ display: "block", fontSize: 14, color: "var(--cu-soft)" }}>{note}</span>}
-          {state && !small && <span style={{ fontSize: 14, color: "#ffc9ad" }}>{state}</span>}
-        </div>
-        <ul className="cu-also">
-          {/* The story starts out open, unless the screen is small */}
-          {step && item(step, step[0] === first && !small)}
-          {all && more.map((q) => item(q))}
-          {more.length > 0 && (
-            <li>
-              <button aria-expanded={all} onClick={flip(id, all)}>
-                {all ? "Show less" : `${more.length} more`}
-              </button>
-            </li>
-          )}
-        </ul>
+      <div className="cu-goals">
+        {bars.map((g) => (
+          <div key={g.id} className="cu-goal">
+            <WildBar {...g} />
+          </div>
+        ))}
+        <QuestList list={[main, ...also].filter(Boolean)} />
       </div>
     );
-  });
+  return (
+    <div className="cu-goals">
+      {three.map(({ id, name, all, n, state, note, step, more }) => (
+        <div key={id}>
+          <div className="cu-goal">
+            <WildBar name={name} all={all} n={n} />
+            {note && <span style={{ display: "block", fontSize: 14, color: "var(--cu-soft)" }}>{note}</span>}
+            {state && <span style={{ fontSize: 14, color: "#ffc9ad" }}>{state}</span>}
+          </div>
+          <QuestList list={[step, ...more].filter(Boolean)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Everything that used to be on the screen: the goals, today's list, and the buttons he only needs once in a while
+function GoalsPage({ ui, slot, onLog, onSaves, onSound }) {
+  return (
+    <>
+      <p className="cu-carry" style={{ marginBottom: 12 }}>
+        <span>
+          <img src={MOONS[ui.moon]} alt="" /> Day <b>{ui.day}</b> {MOON[ui.moon]}
+        </span>
+        {ui.energy && (
+          <span>
+            Energy <b>{ui.energy.have}</b>
+          </span>
+        )}
+        {ui.copper !== null && (
+          <span>
+            {ui.silver > 0 && (
+              <>
+                <img src={ICONS.silver} alt="Silver" /> <b>{ui.silver}</b>
+              </>
+            )}
+            <img src={ICONS.copper} alt="Copper" /> <b>{ui.copper}</b>
+          </span>
+        )}
+      </p>
+      {ui.goals && <Goals {...ui.goals} />}
+      {ui.today && <Today today={ui.today} />}
+      <div className="cu-all cu-more-buttons">
+        <button onClick={onLog}>
+          Log <kbd>L</kbd>
+        </button>
+        <button onClick={onSaves}>Save {slot}</button>
+        <button aria-pressed={ui.sound} onClick={onSound}>
+          Sound {ui.sound ? "on" : "off"} <kbd>M</kbd>
+        </button>
+      </div>
+    </>
+  );
 }
 
 // What he's carrying: one box for each slot, and a double one for a log.
@@ -709,12 +619,14 @@ function Crew({ crew, act, fold }) {
   );
 }
 const PLAIN = { margin: 0, padding: 0, border: 0 }; // the save button's styles have the same class name
+// Only what he's carrying shows up. On a phone, the empty slots keep their place, so the buttons above them never move.
 function Pocket({ pocket, onSlot, onDo }) {
   const { open } = pocket,
-    seen = {};
+    seen = {},
+    spare = isTall() ? Math.max(0, pocket.max - pocket.filled) : 0;
   return (
     <div
-      className={pocket.max > 6 ? "cu-pocket cu-many" : "cu-pocket"}
+      className={pocket.slots.length > 6 ? "cu-pocket cu-many" : "cu-pocket"}
       role="group"
       aria-label="What you're carrying"
     >
@@ -739,8 +651,8 @@ function Pocket({ pocket, onSlot, onDo }) {
           </span>
         );
       })}
-      {Array.from({ length: Math.max(0, pocket.max - pocket.filled) }, (_, i) => (
-        <span key={i} className="cu-slot" style={PLAIN}>
+      {Array.from({ length: spare }, (_, i) => (
+        <span key={i} className="cu-slot cu-spare" style={PLAIN} aria-hidden="true">
           <button disabled />
         </span>
       ))}
@@ -749,53 +661,62 @@ function Pocket({ pocket, onSlot, onDo }) {
 }
 
 // What counts toward tomorrow morning, and what's done already.
-// One page for each half of the boy. The pack is on the wolf page, and the village is on the human one.
 // His own list is wildness. The pack's and the village's lists are comfort, with the wildness for each of them under it.
-function Today({ today, page }) {
-  const list = (title, rows, his) => (
-    <div className="cu-list">
-      <h3>{title}</h3>
-      <ul>
-        {rows.map((x) => (
-          <li key={x.label} className={x.done ? "cu-done" : undefined}>
-            <span className="cu-box" aria-hidden="true">
-              {x.done ? "✓" : ""}
-            </span>
-            <span>
-              {x.label} {x.more && <small>{x.more}</small>}
-            </span>
-            {his ? (
-              <Wild n={x.human ? -x.worth : x.worth} />
-            ) : (
-              <span style={{ textAlign: "right" }}>
-                <b>+{x.worth}</b>
-                {x.way ? (
-                  <small style={{ display: "block", color: TINT[x.way] }}>
-                    {signed(x.way * x.each)} each
-                  </small>
-                ) : null}
+function Today({ today }) {
+  const list = (title, rows, his) =>
+    rows.length > 0 && (
+      <div className="cu-list">
+        <h3>{title}</h3>
+        <ul>
+          {rows.map((x) => (
+            <li key={x.label} className={x.done ? "cu-done" : undefined}>
+              <span className="cu-box" aria-hidden="true">
+                {x.done ? "✓" : ""}
               </span>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+              <span>
+                {x.label} {x.more && <small>{x.more}</small>}
+              </span>
+              {his ? (
+                <Wild n={x.human ? -x.worth : x.worth} />
+              ) : (
+                <span style={{ textAlign: "right" }}>
+                  <b>+{x.worth}</b>
+                  {x.way ? (
+                    <small style={{ display: "block", color: TINT[x.way] }}>
+                      {signed(x.way * x.each)} each
+                    </small>
+                  ) : null}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
   return (
     <>
-      {today.soFar && (
-        <div className="cu-list" title="Where you sleep tonight still counts after this">
-          So far: <Sum {...today.soFar} />
-        </div>
-      )}
-      {today.mine.length > 0 &&
-        list(
-          page === "human" ? "You: less wild" : "You: more wild",
-          today.mine.filter((x) => !!x.human === (page === "human")),
+      <h3 className="cu-sub">
+        Today
+        {today.soFar && (
+          <small title="Where you sleep tonight still counts after this">
+            So far: <Sum {...today.soFar} />
+          </small>
+        )}
+      </h3>
+      <div className="cu-goals">
+        {list(
+          "You: more wild",
+          today.mine.filter((x) => !x.human),
           true,
         )}
-      {page === "wolf" && today.pack.length > 0 && list("The pack's comfort", today.pack)}
-      {page === "human" && today.town.length > 0 && list("The village's comfort", today.town)}
+        {list(
+          "You: less wild",
+          today.mine.filter((x) => x.human),
+          true,
+        )}
+        {list("The pack's comfort", today.pack)}
+        {list("The village's comfort", today.town)}
+      </div>
     </>
   );
 }
@@ -1494,7 +1415,7 @@ function Supplies({ title, things, full = [0, 0] }) {
   );
 }
 
-// You, the wolves and the people. Opens anywhere.
+// The one menu: goals, the wolves, the people, and you. Opens anywhere.
 // Ways to put everybody in order: [id, name, what it says, and what it says the other way around]
 const SORTS = [
     ["", "Who came first"],
@@ -1505,7 +1426,7 @@ const SORTS = [
   JOBS = ["hunt", "haul", "craft", "cook", "farm", "scav", "guard", "fish", "trade", "follow", "rest"],
   JOBNAME = { hunt: "Hunting", trade: "Running a shop", follow: "Following you", rest: "Resting" },
   JOBPIC = Object.fromEntries(JOBS.map((job) => [job, job === "hunt" ? "kill" : job]));
-function Panel({ menu, onTab, onJob, onWear, onClose }) {
+function Panel({ menu, goals, onTab, onJob, onWear, onClose }) {
   const box = useRef(null);
   const [worn, setWorn] = useState(null); // which of his own slots is open
   const [open, setOpen] = useState(null);
@@ -1583,7 +1504,7 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
     );
   };
   return (
-    <div className="cu-menu" role="dialog" aria-label="Your panel" ref={box} onKeyDown={onKeyDown}>
+    <div className="cu-menu" role="dialog" aria-label="The menu" ref={box} onKeyDown={onKeyDown}>
       <div className="cu-menu-top">
         <div className="cu-tabs" role="tablist">
           {menu.tabs.map(([id, label]) => (
@@ -1596,6 +1517,8 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
           Close <kbd>F</kbd>
         </button>
       </div>
+
+      {tab === "goals" && goals}
 
       {tab === "you" && (
         <div className="cu-you">
@@ -1749,9 +1672,7 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
           {menu.lost && <p className="cu-note cu-warn">{menu.lost}</p>}
           {menu.forest && (
             <p className="cu-note">
-              The forest had <b>{menu.forest.have}</b> comfort last night, and it takes{" "}
-              <b>{menu.forest.need}</b> for a good night. That's everybody who lives there added up
-              {menu.forest.mine ? `, plus your wolf half (${menu.forest.mine})` : ""}.{" "}
+              Last night: <b>{menu.forest.have}</b> comfort.{" "}
               <Good side={menu.forest} have={menu.forest.have} />
             </p>
           )}
@@ -1765,9 +1686,7 @@ function Panel({ menu, onTab, onJob, onWear, onClose }) {
           {menu.noise && <p className="cu-note cu-warn">{menu.noise}</p>}
           {menu.stock?.comfort && (
             <p className="cu-note">
-              The village had <b>{menu.stock.comfort.have}</b> comfort last night, and it takes{" "}
-              <b>{menu.stock.comfort.need}</b> for a good night. That's everybody who lives there added up
-              {menu.stock.comfort.mine ? `, plus your human half (${menu.stock.comfort.mine})` : ""}.{" "}
+              Last night: <b>{menu.stock.comfort.have}</b> comfort.{" "}
               <Good side={menu.stock.comfort} have={menu.stock.comfort.have} />
             </p>
           )}
@@ -2630,69 +2549,19 @@ export default function ChasingUtopia() {
       game.current?.[action](...values);
     };
 
-  // For the panels that people can be standing behind
-  const behind = { onPoke: (e) => game.current?.poke(e), onPeek: (e) => game.current?.peek(e) };
-
   // Whether the buttons are for thumbs
   const idle = !!ui?.pocket && (flat || ui.touch || isTall());
+  // He's walking around, and no menu is in the way
+  const playing = !!ui && !ui.talk && !ui.placing && (!ui.menu || !!ui.pocket?.open);
+  const toasts = ui?.toasts.slice(-2) || [];
 
   return (
     <div className={`cu-root${ui?.touch || flat ? " cu-touch" : ""}${flat ? " cu-flat" : ""}`} ref={root}>
       <style>{FLATCSS}</style>
-      {ui && (
-        <Header
-          ui={ui}
-          slot={run.slot}
-          flat={flat}
-          onSaves={() => showSaves(!saving)}
-          onSound={() => game.current?.switchSound()}
-        />
-      )}
       <div className="cu-stage">
         <canvas ref={canvas} aria-label="Top-down view of the forest" />
 
-        {ui?.lean &&
-          !ui.fishing &&
-          !ui.placing &&
-          (!ui.menu || ui.pocket?.open) &&
-          // An open list would cover half of it on a phone, and today's list says the same thing
-          !(isTall() && (ui.view.today || ui.view.quests)) && (
-            <>
-              <Lean {...ui.lean} />
-              {ui.hut && <HutTotal sum={ui.hut} />}
-            </>
-          )}
-
-        {/* On a small screen the lists would cover the fishing line */}
-        {ui &&
-          !(ui.fishing && (flat || isTall())) &&
-          (!ui.menu || ui.pocket?.open) &&
-          ui.goals &&
-          (ui.goals.three || ui.goals.main || ui.goals.also.length > 0) && (
-            <Side
-              id="quests"
-              title={ui.goals.three ? "Goals" : "Quests"}
-              hotkey="J"
-              open={ui.view.quests}
-              onToggle={press("toggle", "quests")}
-              {...behind}
-            >
-              {ui.goals.three ? <Goals {...ui.goals} /> : <Quests {...ui.goals} />}
-            </Side>
-          )}
-        {ui?.today && !(ui.fishing && (flat || isTall())) && (!ui.menu || ui.pocket?.open) && (
-          <Side
-            id="today"
-            title={ui.view.today && !ui.view.one ? `Today: ${ui.view.today} half` : "Today"}
-            hotkey="T"
-            open={!!ui.view.today}
-            sign={ui.view.one ? undefined : { wolf: "›", human: "−" }[ui.view.today] || "+"}
-            onToggle={press("toggle", "today")}
-            {...behind}
-          >
-            <Today today={ui.today} page={ui.view.today} />
-          </Side>
-        )}
+        {playing && !ui.fishing && <Hud ui={ui} onGoals={press("goals")} />}
 
         {ui?.placing && (
           <div className="cu-place">
@@ -2710,17 +2579,15 @@ export default function ChasingUtopia() {
             </div>
           </div>
         )}
-        {ui && !ui.talk && (!ui.menu || ui.pocket?.open) && !ui.placing && (
+        {playing && (
           <>
-            {ui.canLog && (
+            {/* What just happened. It goes away by itself, and the whole log is in the menu. */}
+            {ui.canLog && toasts.length > 0 && (
               <button className="cu-toasts" onClick={press("log")}>
                 <span className="cu-hide">Open the log. Latest:</span>
-                {ui.toasts.map((t) => (
+                {toasts.map((t) => (
                   <span key={t.id}>{t.text}</span>
                 ))}
-                <span className="cu-open">
-                  Log <kbd>L</kbd>
-                </span>
               </button>
             )}
             {/* What he's doing and carrying in the middle, everything else in the corner */}
@@ -2773,17 +2640,19 @@ export default function ChasingUtopia() {
                     Build <kbd>C</kbd>
                   </button>
                 )}
-                {ui.canMenu && (
+                {ui.canMenu ? (
                   <button className="cu-wolves" onClick={press("panel")}>
-                    Panel <kbd>F</kbd>
+                    Menu <kbd>F</kbd>
                   </button>
+                ) : (
+                  // There's nothing in the menu until after the first hunt
+                  !ui.lean?.city && !ui.menu && <button onClick={() => showSaves(true)}>Saves</button>
                 )}
               </div>
             </div>
           </>
         )}
 
-        {saving && <Saves slot={run.slot} onPlay={playSave} onWipe={wipe} onClose={() => showSaves(false)} />}
         <div className="cu-fade" style={{ opacity: ui?.fading ? 1 : 0 }} />
         {(ui?.menu?.kind === "craft" || ui?.menu?.kind === "station") && (
           <CraftMenu
@@ -2847,6 +2716,18 @@ export default function ChasingUtopia() {
         {ui?.menu?.kind === "panel" && (
           <Panel
             menu={ui.menu}
+            goals={
+              <GoalsPage
+                ui={ui}
+                slot={run.slot}
+                onLog={() => {
+                  game.current?.closeMenu();
+                  game.current?.log();
+                }}
+                onSaves={() => showSaves(true)}
+                onSound={() => game.current?.switchSound()}
+              />
+            }
             onTab={(id) => game.current?.setTab(id)}
             onWear={(id) => game.current?.wear(id)}
             onJob={(id, job) => game.current?.setJob(id, job)}
@@ -2864,6 +2745,7 @@ export default function ChasingUtopia() {
             act={act}
           />
         )}
+        {saving && <Saves slot={run.slot} onPlay={playSave} onWipe={wipe} onClose={() => showSaves(false)} />}
       </div>
     </div>
   );
