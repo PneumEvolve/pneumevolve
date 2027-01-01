@@ -64,14 +64,15 @@ function Halves({ up, down, net, short }) {
 const FLAT = "(orientation: landscape) and (max-height: 500px) and (min-width: 540px) and (pointer: coarse)";
 const isFlat = () => !!window.matchMedia?.(FLAT).matches,
   isTall = () => window.innerWidth <= 640 && !isFlat();
-// First, what's on the screen all the time: what to do next, where he's been today, how wild he is, and the day.
+// First, what's on the screen all the time: what to do next, where he's been today, how wild he is, the day, and how much
+// energy he has.
 // Everything else is in the menu.
 // Then the part for thumbs in general: every button has its own place, and nothing moves when another one shows up.
 // From the bottom up on a phone: what he's carrying, Build and Menu, the action button, and picking things up above it.
 const FLATCSS = `
 .cu-root.cu-root{grid-template-rows:minmax(0,1fr)}
 .cu-hud{position:absolute;inset:12px 12px auto;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px 12px;align-items:start;pointer-events:none;transition:opacity .15s}
-.cu-root .cu-hud :is(.cu-next,.cu-between,.cu-wildness,.cu-day,.cu-tired){background:#12241fe6;border:3px solid var(--cu-black)}
+.cu-root .cu-hud :is(.cu-next,.cu-between,.cu-wildness,.cu-day,.cu-power){background:#12241fe6;border:3px solid var(--cu-black)}
 .cu-root .cu-hud button{pointer-events:auto}
 .cu-next{grid-column:1;justify-self:start;max-width:360px;padding:6px 13px 7px;text-align:left;font-size:15px;line-height:1.35}
 .cu-next b{display:block;font-size:17px;line-height:1.3;color:var(--cu-leaf)}
@@ -88,12 +89,18 @@ const FLATCSS = `
 .cu-here{top:-5px;bottom:-5px;width:9px;margin-left:-4px;background:var(--cu-ink);border:2px solid var(--cu-black);transition:left 2s linear}
 .cu-gain{min-width:22px;text-align:center;font-size:17px}
 .cu-corner{grid-column:3;justify-self:end;display:grid;grid-template-columns:auto auto;justify-content:end;justify-items:end;gap:6px}
-.cu-tired{grid-column:1/-1}
+.cu-corner:not(:has(.cu-wildness)){grid-template-columns:auto}
+.cu-corner:not(:has(.cu-wildness)) .cu-day{justify-self:stretch;justify-content:space-between}
+.cu-power{grid-column:1/-1;justify-self:stretch;display:flex;align-items:center;gap:8px;min-width:104px;height:28px;padding:0 9px 0 8px;pointer-events:auto}
+.cu-power img{height:16px;image-rendering:pixelated}
+.cu-root .cu-power .cu-bar{flex:1;width:auto;height:12px;padding:2px}
+.cu-power .cu-bar i{transition:width .3s}
+.cu-root .cu-power.cu-low .cu-bar i{background:var(--cu-warm)}
 .cu-day,.cu-wildness{white-space:nowrap}
 .cu-wildness{gap:5px}
 .cu-wildness b{font-size:18px}
 .cu-wildness.cu-off{color:var(--cu-warm)}
-.cu-day,.cu-wildness,.cu-tired{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 13px;font-size:16px}
+.cu-day,.cu-wildness{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 13px;font-size:16px}
 .cu-day b{font-size:18px}
 .cu-day img{height:20px;image-rendering:pixelated}
 .cu-root .cu-toasts{bottom:14px}
@@ -121,15 +128,15 @@ const FLATCSS = `
 .cu-root:not(.cu-flat) .cu-pocket{order:0}
 .cu-root:not(.cu-flat) .cu-keys{order:1;flex-wrap:nowrap}
 .cu-root:not(.cu-flat) .cu-do{order:2;flex-direction:column;align-items:flex-end}
-.cu-root:not(.cu-flat) .cu-hud{inset:8px 8px auto;grid-template-columns:auto minmax(0,1fr)}
+.cu-root:not(.cu-flat) .cu-hud{inset:8px 8px auto;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto 1fr;gap:6px 12px}
 .cu-root:not(.cu-flat) .cu-between{grid-column:1;grid-row:1}
 .cu-root:not(.cu-flat) .cu-between{gap:7px;padding:0 8px}
 .cu-root:not(.cu-flat) .cu-corner{display:contents}
 .cu-root:not(.cu-flat) .cu-day{grid-column:2;grid-row:1;justify-self:end}
 .cu-root:not(.cu-flat) .cu-wildness{grid-column:1/-1;grid-row:2;justify-self:end}
-.cu-root:not(.cu-flat) .cu-tired{grid-row:3;justify-self:end}
-.cu-root:not(.cu-flat) .cu-next{grid-column:1/-1;grid-row:2;max-width:300px}
-.cu-root:not(.cu-flat) .cu-hud:has(.cu-wildness) .cu-next{max-width:min(300px,calc(100% - 112px))}
+.cu-root:not(.cu-flat) .cu-power{grid-row:3;justify-self:end;width:100px;min-width:0}
+.cu-root:not(.cu-flat) .cu-hud:not(:has(.cu-wildness)) .cu-power{grid-row:2}
+.cu-root:not(.cu-flat) .cu-next{grid-column:1/-1;grid-row:2/4;max-width:min(300px,calc(100% - 112px))}
 .cu-root:not(.cu-flat) .cu-track{width:min(112px,27vw)}
 .cu-root:not(.cu-flat) .cu-day{padding:0 10px;gap:7px}
 .cu-root:not(.cu-flat) .cu-toasts{bottom:132px;max-width:44%}
@@ -142,7 +149,10 @@ const FLATCSS = `
 .cu-flat .cu-hud{inset:6px var(--r) auto var(--l)}
 .cu-flat .cu-next{max-width:250px;padding:4px 10px 5px;font-size:13px;line-height:1.3}
 .cu-flat .cu-next b{font-size:15px}
-.cu-flat :is(.cu-between,.cu-wildness,.cu-day,.cu-tired){min-height:32px;font-size:14px}
+.cu-flat :is(.cu-between,.cu-wildness,.cu-day){min-height:32px;font-size:14px}
+.cu-flat .cu-power{height:22px;gap:6px;min-width:92px;padding:0 7px}
+.cu-flat .cu-power img{height:13px}
+.cu-flat .cu-power .cu-bar{height:10px}
 .cu-flat .cu-between img,.cu-flat .cu-day img{height:18px}
 .cu-flat .cu-track{width:140px;height:12px}
 .cu-flat .cu-toasts{left:calc(var(--l) + 100px);bottom:calc(var(--b) + 50px);max-width:40%;font-size:13px}
@@ -345,7 +355,18 @@ function HowWild({ wild, off, onClick }) {
   );
 }
 
-const TIRED = 12; // how little energy he has before it shows up
+// How much energy he has left. It turns orange when there isn't much.
+const TIRED = 12;
+function Energy({ have, max }) {
+  const says = `Energy: ${have} of ${max}. Eating and sleeping fill it up.`;
+  return (
+    <div className={have <= TIRED ? "cu-power cu-low" : "cu-power"} role="img" aria-label={says} title={says}>
+      <img src={ICONS.bolt} alt="" />
+      <Bar value={have} max={max} className="cu-energy" />
+    </div>
+  );
+}
+
 function Hud({ ui, onGoals }) {
   const step = ui.goals?.main || ui.goals?.three?.find((g) => g.step)?.step;
   return (
@@ -369,11 +390,7 @@ function Hud({ ui, onGoals }) {
             />
           )}
         </div>
-        {ui.energy && ui.energy.have <= TIRED && (
-          <div className="cu-tired">
-            Energy <Bar value={ui.energy.have} max={ui.energy.max} className="cu-energy" />
-          </div>
-        )}
+        {ui.energy && <Energy {...ui.energy} />}
       </div>
     </div>
   );
