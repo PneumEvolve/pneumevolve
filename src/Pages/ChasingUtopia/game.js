@@ -5,7 +5,20 @@ import {
   ART,
   AXE,
   BAG,
+  BIRD,
   BONE,
+  CHIMNEY,
+  FLAMES,
+  OAKS,
+  PANES,
+  POSE,
+  RIPPLES,
+  TUFTS,
+  dusty,
+  hash,
+  hills,
+  puff,
+  tufts,
   COLLAR,
   TREAT,
   FIELD,
@@ -491,24 +504,49 @@ const BROOKPIC = (() => {
   const c = paint(BROOK.w, BROOK.h, []),
     g = c.getContext("2d"),
     at = NORTH - BROOK.x;
-  for (let y = 26; y < BROOK.h; y++) {
-    g.fillStyle = "#b89660";
-    g.fillRect(at - 6 + Math.round(Math.sin(y / 23) * 2), y, 12, 1);
-  }
   for (let x = 0; x < BROOK.w; x++) {
-    const up = Math.round(Math.sin(x / 41) * 2 + Math.sin(x / 13));
-    g.fillStyle = "#c2a06a";
-    g.fillRect(x, 0, 1, 29 + up);
-    g.fillStyle = "#2f6fa3";
-    g.fillRect(x, 0, 1, 25 + up);
-    g.fillStyle = "#3f88bd";
-    g.fillRect(x, 0, 1, 22 + up);
+    const up = Math.round(Math.sin(x / 41) * 2 + Math.sin(x / 13)),
+      bank = 25 + up + Math.round((hills(x, 0, 6, 401) - 0.5) * 2.4);
+    for (let y = 0; y < 31 + up; y++) {
+      const deep = bank - y + (hills(x / 2.4, y, 7, 402) - 0.5) * 6;
+      g.fillStyle =
+        y >= bank
+          ? y === bank
+            ? "#7f6c48"
+            : y === bank + 1
+              ? "#a98c5a"
+              : hills(x, y, 4, 403) > 0.55
+                ? "#d6bb84"
+                : "#c6a86f"
+          : deep < 1.2
+            ? "#78bfe0"
+            : deep < 4
+              ? "#519fcd"
+              : deep < 11
+                ? "#408dc1"
+                : "#3882b6";
+      g.fillRect(x, y, 1, 1);
+    }
   }
+  const f = (col, ...box) => {
+    g.fillStyle = col;
+    g.fillRect(...box);
+  };
   for (let y = 0; y < 34; y += 5) {
-    g.fillStyle = "#5d3d2a";
-    g.fillRect(at - 13, y, 26, 5);
-    g.fillStyle = y % 2 ? "#a9794b" : "#bb8a58";
-    g.fillRect(at - 12, y, 24, 4);
+    f("#4f3423", at - 12, y, 24, 5);
+    f(hash(y, 1, 404) > 0.5 ? "#a9794b" : "#b9875a", at - 11, y, 22, 4);
+    f("#cf9f6c", at - 11, y, 22, 1);
+    f("#7d5536", at - 8 + ((hash(y, 2, 404) * 12) | 0), y + 2, 5, 1);
+  }
+  for (const x of [at - 14, at + 11]) {
+    f("#2b1d14", x - 1, 0, 5, 36);
+    f("#8a5f39", x, 0, 3, 35);
+    f("#c08f5c", x, 0, 1, 35);
+    for (const y of [2, 29]) {
+      f("#2b1d14", x - 2, y - 1, 7, 9);
+      f("#9a6b42", x - 1, y, 5, 7);
+      f("#c99a66", x - 1, y, 5, 2);
+    }
   }
   return c;
 })();
@@ -594,8 +632,23 @@ const HUTPIC = (() => {
   f("#4a3222", 4, 33, w - 8, 2);
   f("#b08457", 4, 35, w - 8, h - 40);
   for (let y = 35, i = 0; y < h - 5; y += 9, i++) {
-    f("#96703f", 4, y + 8, w - 8, 1);
-    for (let x = 14 + (i % 2) * 26; x < w - 6; x += 52) f("#96703f", x, y, 1, 8);
+    for (let x = 14 + (i % 2) * 26 - 52; x < w - 6; x += 52) {
+      const a = Math.max(4, x),
+        b = Math.min(w - 4, x + 52),
+        tone = hash(x, y, 431);
+      f(tone > 0.66 ? "#bb905f" : tone > 0.33 ? "#b08457" : "#a87c50", a, y, b - a, 8);
+      f("#c9a070", a, y, b - a, 1);
+      for (let k = 0; k < 3; k++)
+        f(
+          "#9c7247",
+          Math.min(b - 9, a + 2 + hash(x, k, y) * 38) | 0,
+          y + 2 + ((hash(k, x, y) * 5) | 0),
+          7,
+          1,
+        );
+      if (x > 4) f("#8a6438", x, y, 1, 8);
+    }
+    f("#8a6438", 4, y + 8, w - 8, 1);
   }
   // A window
   f("#22302d", 60, 10, 24, 16);
@@ -646,28 +699,62 @@ const MOUND = (() => {
       g.fillRect(...box);
     },
     half = (y) => Math.round(50 * Math.sqrt(Math.max(0, 1 - ((h - 6 - y) / (h - 8)) ** 2)));
-  for (let y = 3; y < h - 1; y++) {
-    const a = half(Math.min(y, h - 6));
-    f("#22302d", 52 - a - 1, y - 2, a * 2 + 2, 3);
+  const inside = (x, y) =>
+      y >= 3 &&
+      y < h - 2 &&
+      Math.abs(x - 52) < half(Math.min(y, h - 6)) + (hills(x > 52 ? 9 : 0, y, 6, 421) - 0.5) * 3,
+    // Where the grass stops and the dirt starts
+    hem = (x) => 35 + ((x * 7) % 5) + ((x * 3) % 4);
+  for (let y = 1; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (!inside(x, y)) {
+        if (inside(x, y + 1) || inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1))
+          f(y < hem(x) ? "#143428" : "#22302d", x, y, 1, 1);
+        continue;
+      }
+      const grain = hills(x, y, 7, 422) - 0.5,
+        light = 0.64 - ((x - 52) / 52) * 0.34 - ((y - 26) / 34) * 0.42,
+        at = (tones, n) => tones[Math.max(0, Math.min(tones.length - 1, Math.floor(n * tones.length)))];
+      if (y < hem(x)) {
+        const k = hash(x, y >> 1, 423);
+        f(
+          at(
+            ["#2a6038", "#347440", "#3e8247", "#4a914d", "#5ba457", "#78bd66"],
+            light + grain * 0.7 + (k > 0.9 ? 0.2 : k < 0.1 ? -0.2 : 0),
+          ),
+          x,
+          y,
+          1,
+          1,
+        );
+      } else
+        f(
+          y < hem(x) + 2
+            ? "#46301c"
+            : at(["#54381f", "#64452a", "#755032", "#855d3a", "#956b44"], light + 0.22 + grain * 0.8),
+          x,
+          y,
+          1,
+          1,
+        );
+    }
+  // Long grass around the edge, and a few flowers
+  for (let x = 6; x < 98; x += 2)
+    if (hash(x, 1, 424) > 0.35) {
+      let y = 0;
+      while (y < h && !inside(x, y)) y++;
+      if (y < 40) f(hash(x, 2, 424) > 0.5 ? "#3e8247" : "#5ba457", x, y - 2, 1, 3);
+    }
+  for (const [x, y, c] of [
+    [22, 22, "#ffffff"],
+    [34, 11, "#8f9bff"],
+    [70, 13, "#ffffff"],
+    [84, 26, "#8f9bff"],
+  ]) {
+    f(c, x, y, 3, 1);
+    f(c, x + 1, y - 1, 1, 3);
+    f("#ffd257", x + 1, y, 1, 1);
   }
-  for (let y = 3; y < h - 2; y++) {
-    const a = half(Math.min(y, h - 6));
-    f("#7a5534", 52 - a, y, a * 2, 1);
-    // Grass on top, hanging down over the dirt
-    const grass = half(Math.min(y + 1, h - 6));
-    if (y < 36) f(y < 7 ? "#5f9a55" : y < 14 ? "#4a8850" : "#3f7a4b", 52 - grass, y, grass * 2, 1);
-  }
-  for (let x = 4; x < 100; x++) {
-    const hang = 36 + ((x * 7) % 5) + ((x * 3) % 4);
-    if (Math.abs(x - 52) < half(hang) - 1) f("#3f7a4b", x, 34, 1, hang - 34);
-  }
-  for (let i = 0; i < 46; i++) {
-    const y = 8 + ((i * 17) % 28),
-      a = half(y) - 5,
-      x = 52 - a + ((i * 31) % Math.max(1, a * 2));
-    f(i % 3 ? "#5f9a55" : "#2f6140", x, y, i % 4 ? 2 : 3, 1);
-  }
-  for (let i = 0; i < 18; i++) f("#64452a", 8 + ((i * 29) % 88), 45 + ((i * 7) % 13), 3, 1);
   // Stones along the bottom
   for (const x of [6, 14, 23, 73, 82, 91]) {
     f("#22302d", x - 1, h - 8, 9, 7);
@@ -18300,52 +18387,532 @@ export function createGame(canvas, onUi, saveNo = 1) {
     top.style.height = cv.style.height;
     g.imageSmoothingEnabled = false;
   }
-  const spr = (im, x, y, f = 1) => {
+  // ---------- Making it move ----------
+  // Somebody who told their computer that they don't like moving things gets a calmer world
+  const calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const between = (n, low, high) => Math.max(low, Math.min(high, n));
+  // Soft and round, and darker in the middle
+  const SHADOWS = new Map();
+  function shadow(x, y, wide, tall = between(Math.round(wide * 0.34), 3, 11)) {
+    wide |= 0;
+    const id = wide * 100 + tall;
+    if (!SHADOWS.has(id)) {
+      const c = document.createElement("canvas"),
+        q = c.getContext("2d");
+      c.width = wide;
+      c.height = tall;
+      q.fillStyle = "rgba(8,28,28,0.17)";
+      for (const inner of [0, 1])
+        for (let i = inner; i < tall - inner; i++) {
+          const half =
+            (wide / 2 - inner * (1 + wide * 0.07)) *
+            Math.sqrt(Math.max(0, 1 - ((i + 0.5 - tall / 2) / (tall / 2 - inner * 0.6)) ** 2));
+          q.fillRect(Math.round(wide / 2 - half), i, Math.round(half * 2), 1);
+        }
+      SHADOWS.set(id, c);
+    }
+    g.drawImage(SHADOWS.get(id), Math.round(x - wide / 2), Math.round(y - tall / 2));
+  }
+  // lift is how high it is above its own shadow
+  const spr = (im, x, y, f = 1, lift = 0, wide = im.width * 0.74) => {
     x = Math.round(x - cam.x);
     y = Math.round(y - cam.y);
-    g.fillStyle = "#0c201a55";
-    g.fillRect(x - ((im.width * 0.36) | 0), y - 1, (im.width * 0.72) | 0, 3);
+    if (wide) shadow(x, y, wide);
+    if (f >= 0) return void g.drawImage(im, x - (im.width >> 1), y - lift - im.height + 2);
     g.save();
-    g.translate(x, y);
+    g.translate(x, y - lift);
     g.scale(f < 0 ? -1 : 1, 1);
     g.drawImage(im, -(im.width >> 1), -im.height + 2);
     g.restore();
   };
+  // How everybody has been moving: how far they've walked, which way, and when they last took a step. Their feet go by
+  // how far they get, so nobody slides over the ground.
+  const strides = new Map(),
+    loners = new WeakMap(); // animals don't have names
+  function strideOf(b, id = b.id) {
+    const list = id ? strides : loners,
+      at = id || b;
+    let q = list.get(at);
+    if (!q) {
+      let n = 7;
+      for (const k of String(id || Math.random())) n = (n * 31 + k.charCodeAt(0)) % 997;
+      // own: something different for each one, so they don't all blink together
+      q = { x: b.x, y: b.y, t: clock, far: 0, vx: 0, vy: 0, moved: -9, way: "s", own: n / 100, dust: 0 };
+      list.set(at, q);
+    }
+    if (q.t === clock) return q;
+    const dx = b.x - q.x,
+      dy = b.y - q.y,
+      d = Math.hypot(dx, dy),
+      dt = Math.max(0.001, clock - q.t);
+    if (d < 40 && dt < 0.5) {
+      q.vx += (dx / dt - q.vx) * 0.25;
+      q.vy += (dy / dt - q.vy) * 0.25;
+      if (d > 0.04) {
+        q.far += d;
+        q.dust += d;
+        q.moved = clock;
+        if (Math.hypot(q.vx, q.vy) > 8)
+          q.way = Math.abs(q.vy) > Math.abs(q.vx) * 1.25 ? (q.vy < 0 ? "u" : "d") : "s";
+      }
+    }
+    Object.assign(q, { x: b.x, y: b.y, t: clock });
+    return q;
+  }
+  const going = (q) => clock - q.moved < 0.09,
+    stepOf = (q, n, each) => Math.floor(q.far / each) % n,
+    // Standing around: breathing, and blinking now and then
+    atEase = (q) => {
+      const t = clock + q.own;
+      return t % 4.3 < 0.14 ? POSE.blink : Math.sin(t * 2.1) > 0.45 ? POSE.breath : POSE.stand;
+    };
+  // Swinging something: slowly up, then down fast. hit runs every time it lands.
+  function swing(q, every, hit) {
+    const t = (clock + q.own) / every,
+      n = Math.floor(t),
+      part = t - n;
+    if (part > 0.64 && q.hits !== n) {
+      if (q.hits === n - 1) hit?.();
+      q.hits = n;
+    }
+    const up = part > 0.64 ? 0 : part < 0.34 ? (part / 0.34) ** 0.7 : 1;
+    return { n: up > 0.45 ? POSE.up : POSE.down, turn: 1.6 - up * 2, up };
+  }
+  // Whatever he's swinging, in both hands
+  function drawHeld(b, im, { turn, up }) {
+    const old = im === AXE;
+    g.save();
+    g.translate(Math.round(b.x - cam.x + b.f * 4), Math.round(b.y - cam.y - 4 - up * 5));
+    g.scale(b.f < 0 ? -1 : 1, 1);
+    if (im === STONE) {
+      g.drawImage(im, -3, -5);
+      return g.restore();
+    }
+    g.rotate(turn);
+    g.scale(-1, 1); // the sharp side goes first
+    if (!old) g.rotate(-Math.PI / 4);
+    g.drawImage(im, old ? -5 : -3, old ? -13 : -13);
+    g.restore();
+  }
+  // ---------- Little bits in the air ----------
+  let motes = [],
+    motesAt = 0;
+  const seenHere = (x, y) =>
+    x > cam.x - 20 && x < cam.x + cv.width + 20 && y > cam.y - 30 && y < cam.y + cv.height + 20;
+  function mote(k, x, y, more = {}) {
+    if (calm || motes.length > 170 || !seenHere(x, y)) return;
+    motes.push({ k, x, y, vx: 0, vy: 0, left: 1, of: 1, floor: y, turn: Math.random() * 6, ...more });
+  }
+  const dust = (x, y, n = 1, col = "#d8c193") => {
+    for (let i = 0; i < n; i++)
+      mote("dust", x + rnd(-3, 3), y + rnd(-1, 1), {
+        vx: rnd(-7, 7),
+        vy: rnd(-9, -3),
+        left: 0.5,
+        of: 0.5,
+        col,
+      });
+  };
+  const chips = (x, y, n, cols = ["#e0b98a", "#b98a5a", "#8a5f39"]) => {
+    for (let i = 0; i < n; i++)
+      mote("chip", x, y, {
+        vx: rnd(-46, 46),
+        vy: rnd(-70, -25),
+        left: 0.8,
+        of: 0.8,
+        floor: y + rnd(8, 14),
+        col: cols[i % cols.length],
+      });
+  };
+  const leaves = (x, y, n, col) => {
+    for (let i = 0; i < n; i++)
+      mote("leaf", x + rnd(-12, 12), y - rnd(14, 36), {
+        vx: rnd(-4, 12),
+        vy: rnd(9, 16),
+        left: 3.4,
+        of: 3.4,
+        floor: y + rnd(-3, 8),
+        col,
+      });
+  };
+  function moveMotes() {
+    const dt = between(clock - motesAt, 0, 0.06);
+    motesAt = clock;
+    for (const q of motes) {
+      q.left -= dt;
+      if (q.k === "chip") q.vy += 230 * dt;
+      if (q.k === "leaf" && q.y < q.floor) q.x += Math.sin(clock * 3 + q.turn) * 14 * dt;
+      if (q.k === "spark") q.x += Math.sin(clock * 6 + q.turn) * 9 * dt;
+      if (q.y >= q.floor && q.vy > 0) q.vx = q.vy = 0;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+    }
+    motes = motes.filter((q) => q.left > 0);
+  }
+  // Dust is under everybody, sparks are on top of the night, and everything else is in between
+  function drawMotes(kinds) {
+    for (const q of motes) {
+      if (!kinds.includes(q.k)) continue;
+      const x = Math.round(q.x - cam.x),
+        y = Math.round(q.y - cam.y),
+        part = q.left / q.of;
+      if (q.k === "dust") {
+        const r = 1 + Math.round((1 - part) * 2);
+        g.globalAlpha = part * 0.55;
+        g.drawImage(puff(r, q.col), x - r, y - r);
+      } else if (q.k === "spark") {
+        g.globalAlpha = Math.min(1, part * 2);
+        g.fillStyle = part > 0.6 ? "#ffe48a" : part > 0.3 ? "#ff9d3c" : "#d9482a";
+        g.fillRect(x, y, 1, 1);
+      } else {
+        const flat = q.k === "leaf" && Math.sin(clock * 5 + q.turn) > 0;
+        g.globalAlpha = Math.min(1, part * 3);
+        g.fillStyle = q.col;
+        g.fillRect(x, y, flat ? 3 : 2, flat ? 1 : 2);
+      }
+    }
+    g.globalAlpha = 1;
+  }
+  // Smoke goes up in puffs that get bigger and thinner
+  function smoke(x, y, n = 5, a = 0.5, col = "#dfe3df", high = 44) {
+    x -= cam.x;
+    y -= cam.y;
+    if (x < -40 || x > cv.width + 20 || y < -4 || y - high > cv.height) return;
+    for (let i = 0; i < n; i++) {
+      const t = (clock * 0.2 + i / n + (x + cam.x) * 0.013) % 1,
+        r = 1 + Math.round(t * 3.4);
+      g.globalAlpha = a * Math.min(1, t * 7) * (1 - t) ** 1.2;
+      g.drawImage(
+        puff(r, col),
+        Math.round(x + Math.sin(t * 5 + i * 2) * (1 + t * 3) + t * t * 15) - r,
+        Math.round(y - t * high) - r,
+      );
+    }
+    g.globalAlpha = 1;
+  }
+  // ---------- The wind ----------
+  // It comes in waves from the left, so you can see it go through the forest. 0 is hardly any.
+  const gust = (x, y) =>
+      calm
+        ? 0
+        : Math.sin(clock * 1.25 - x * 0.019 - y * 0.006) * 0.8 +
+          Math.sin(clock * 0.43 - x * 0.0051 + 2) * 0.7 +
+          (raining() ? 0.6 : 0),
+    // Which of the four pictures of a plant to use
+    leaned = (x, y) => between(Math.round(1.35 + gust(x, y)), 0, 3);
+  // Nothing grows under a building
+  let meadow = { id: "", list: [], at: -9 };
+  function grassNow() {
+    if (Math.abs(clock - meadow.at) < 0.5 && meadow.from === tufts) return meadow.list;
+    meadow.at = clock;
+    meadow.from = tufts;
+    const flat = [
+        ...S.patches.map((q) => [q, 27, 20]),
+        ...S.spots.map((q) => [q, 25, 16]),
+        ...S.huts.map((q) => [q, 24, 12]),
+        ...[...S.stores, ...S.heaps, S.stall, S.stand, S.den && { x: DEN.x, y: DEN.y }]
+          .filter((q) => q && !q.up)
+          .map((q) => [q, q.x === DEN.x ? 58 : 25, 18]),
+        ...[
+          ...S.benches,
+          ...S.looms,
+          ...S.grounds,
+          ...S.beds,
+          ...S.sites.filter((q) => !q.at),
+          ...ownFires(),
+        ].map((q) => [q, 18, 11]),
+        ...[...S.posts, ...S.mails, ...S.bells, ...S.lamps].map((q) => [q, 7, 6]),
+      ],
+      id = tufts.length + "|" + flat.map(([q]) => (q.x | 0) + "," + (q.y | 0)).join();
+    if (meadow.id !== id)
+      Object.assign(meadow, {
+        id,
+        list: tufts.filter(
+          (t) => !flat.some(([q, w, h]) => Math.abs(t.x - q.x) < w && t.y > q.y - h && t.y < q.y + h * 0.7),
+        ),
+      });
+    return meadow.list;
+  }
+  // ---------- Light ----------
+  // The whole screen gets the colour of the sky, and every light takes some of the dark away again
+  const sheet = document.createElement("canvas");
+  function drawLight(vw, vh, air, spots) {
+    if (sheet.width !== vw || sheet.height !== vh) Object.assign(sheet, { width: vw, height: vh });
+    const q = sheet.getContext("2d");
+    q.globalCompositeOperation = "source-over";
+    q.fillStyle = `rgb(${air.map(Math.round).join(",")})`;
+    q.fillRect(0, 0, vw, vh);
+    q.globalCompositeOperation = "lighter";
+    for (const o of spots) glowOn(q, o.x - cam.x, o.y - cam.y, o.r, o.a, o.col);
+    g.globalCompositeOperation = "multiply";
+    g.drawImage(sheet, 0, 0);
+    g.globalCompositeOperation = "source-over";
+  }
+  const GLOWS = new Map();
+  // A light that fades out towards the edge, and flickers a bit
+  function glowOn(q, x, y, r, a, col = "250,164,92") {
+    const size = r * (1 + 0.025 * Math.sin(clock * 9 + r + x) + 0.018 * Math.sin(clock * 23 + x));
+    if (x < -size || y < -size || x > cv.width + size || y > cv.height + size) return;
+    if (!GLOWS.has(col)) {
+      const c = document.createElement("canvas"),
+        p = c.getContext("2d"),
+        ray = p.createRadialGradient(64, 64, 0, 64, 64, 64);
+      c.width = c.height = 128;
+      for (const [at, part] of [
+        [0, 1],
+        [0.22, 0.86],
+        [0.5, 0.45],
+        [0.75, 0.16],
+        [1, 0],
+      ])
+        ray.addColorStop(at, `rgba(${col},${part})`);
+      p.fillStyle = ray;
+      p.fillRect(0, 0, 128, 128);
+      GLOWS.set(col, c);
+    }
+    q.save();
+    q.imageSmoothingEnabled = true;
+    q.globalAlpha = Math.min(1, a);
+    q.drawImage(GLOWS.get(col), x - size, y - size, size * 2, size * 2);
+    q.restore();
+  }
+  // Big soft clouds go by, and this is the shade they make
+  const CLOUD = (() => {
+    const c = document.createElement("canvas"),
+      q = c.getContext("2d");
+    c.width = 300;
+    c.height = 190;
+    q.fillStyle = "#0c2a3a";
+    for (let y = 0; y < 190; y++)
+      for (let x = 0; x < 300; x++) {
+        // Thick in the middle, and nothing at all at the edge of the picture
+        const mid = Math.max(0, 1 - ((x - 150) / 148) ** 2 - ((y - 95) / 93) ** 2),
+          n = mid * (0.55 + hills(x, y, 44, 301) + (hills(x, y, 16, 302) - 0.5) * 0.5);
+        if (n < 0.34) continue;
+        q.globalAlpha = n < 0.42 ? 0.045 : n < 0.52 ? 0.08 : 0.115;
+        q.fillRect(x, y, 1, 1);
+      }
+    return c;
+  })();
+  function drawClouds(a) {
+    if (a <= 0.02 || calm) return;
+    g.globalAlpha = a;
+    const wide = 540,
+      tall = 400,
+      at = clock * 7;
+    for (let j = Math.floor((cam.y - 190) / tall); j * tall < cam.y + cv.height; j++)
+      for (let i = Math.floor((cam.x - at - 440) / wide); i * wide + at < cam.x + cv.width; i++) {
+        const x = i * wide + at + hash(i, j, 303) * 130,
+          y = j * tall + hash(i, j, 304) * 200;
+        g.drawImage(CLOUD, Math.round(x - cam.x), Math.round(y - cam.y));
+      }
+    g.globalAlpha = 1;
+  }
+  // ---------- Small lives ----------
+  function drawButterflies(list, a) {
+    if (a <= 0 || calm) return;
+    list.forEach((t, i) => {
+      if (
+        !["sun", "daisy", "rose", "bell"].includes(t.k) ||
+        (t.x * 7 + t.y * 3) % 9 > 1 ||
+        !seenHere(t.x, t.y)
+      )
+        return;
+      const s = clock * 0.55 + i,
+        x = Math.round(t.x + Math.sin(s) * 17 + Math.sin(s * 3.1) * 5 - cam.x),
+        y = Math.round(t.y - 13 + Math.cos(s * 1.3) * 7 + Math.sin(s * 5.3) * 3 - cam.y),
+        open = Math.sin(clock * 17 + i) > -0.1;
+      g.globalAlpha = a * 0.3;
+      g.fillStyle = "#08201c";
+      g.fillRect(x - 1, y + 13, 3, 1);
+      g.globalAlpha = a;
+      g.fillStyle = ["#ffffff", "#ffd257", "#ffa04d", "#9db4ff"][(t.x + t.y) % 4];
+      if (open) {
+        g.fillRect(x - 2, y - 1, 2, 2);
+        g.fillRect(x + 1, y - 1, 2, 2);
+        g.fillRect(x - 1, y + 1, 1, 1);
+        g.fillRect(x + 1, y + 1, 1, 1);
+      } else {
+        g.fillRect(x - 1, y - 2, 1, 3);
+        g.fillRect(x + 1, y - 2, 1, 3);
+      }
+      g.fillStyle = "#2b2233";
+      g.fillRect(x, y - 1, 1, 3);
+    });
+    g.globalAlpha = 1;
+  }
+  // Fireflies, in the long grass on the forest's side
+  function drawFireflies(list, a) {
+    if (a <= 0 || calm) return;
+    list.forEach((t, i) => {
+      if ((!["long", "fern", "reed"].includes(t.k) || (t.x + t.y) % 3) && (t.x * 5 + t.y) % 11) return;
+      if (!seenHere(t.x, t.y)) return;
+      const s = clock * 0.5 + i * 2.3,
+        on = Math.sin(s * 2.4) * a;
+      if (on < 0.05) return;
+      const x = Math.round(t.x + Math.sin(s) * 12 + Math.sin(s * 2.7) * 4 - cam.x),
+        y = Math.round(t.y - 9 + Math.cos(s * 1.4) * 8 - cam.y);
+      g.globalAlpha = on * 0.2;
+      g.drawImage(puff(3, "#d9ff7a"), x - 3, y - 3);
+      g.globalAlpha = on * 0.45;
+      g.drawImage(puff(1, "#d9ff7a"), x - 1, y - 1);
+      g.globalAlpha = on;
+      g.fillStyle = "#fbffd0";
+      g.fillRect(x, y, 1, 1);
+    });
+    g.globalAlpha = 1;
+  }
+  // A few birds cross the sky now and then, a long way up
+  function drawBirds(a) {
+    if (a <= 0 || calm) return;
+    for (let k = 0; k < 2; k++) {
+      const turn = clock / 34 + k * 0.5,
+        n = Math.floor(turn),
+        part = turn - n,
+        way = hash(n, k, 311) > 0.5 ? 1 : -1,
+        x0 = cam.x * 0.3 + X0 + (way > 0 ? -60 : X1 - X0 + 60) + way * part * (X1 - X0 + 160),
+        y0 = 40 + hash(n, k, 312) * (HH - 120) + Math.sin(part * 9) * 14;
+      for (let i = 0; i < 3 + ((hash(n, k, 313) * 3) | 0); i++) {
+        const x = Math.round(x0 - way * ((i + 1) >> 1) * 12 - cam.x),
+          y = Math.round(y0 + (i % 2 ? 1 : -1) * ((i + 1) >> 1) * 9 - cam.y),
+          im = BIRD[[0, 1, 2, 1][Math.floor(clock * 8 + i * 1.3) % 4]];
+        g.globalAlpha = a * 0.16;
+        g.fillStyle = "#08201c";
+        g.fillRect(x - 3, y + 34, 7, 1);
+        g.fillRect(x - 1, y + 32, 2, 5);
+        g.globalAlpha = a;
+        g.save();
+        g.translate(x, y);
+        g.scale(way, 1);
+        g.drawImage(im, -4, -3);
+        g.restore();
+      }
+    }
+    g.globalAlpha = 1;
+  }
+  // ---------- The river ----------
+  // Light sliding along the water. Every row goes where the river bends.
+  function slide(tile, pad, speed, off, skip) {
+    const { width: w, height: h } = tile,
+      wide = Math.min(w, RW + pad * 2),
+      from = Math.max(0, cam.y),
+      to = Math.min(HH, cam.y + cv.height);
+    let y = from;
+    while (y < to) {
+      if (skip && Math.abs(y - BR) < 15) {
+        y++;
+        continue;
+      }
+      const x = riverX(y),
+        sy = (((y - Math.floor(clock * speed)) % h) + h) % h;
+      let n = 1;
+      while (y + n < to && riverX(y + n) === x && sy + n < h && !(skip && Math.abs(y + n - BR) < 15)) n++;
+      g.drawImage(tile, off, sy, wide, n, x - pad - cam.x, y - cam.y, wide, n);
+      y += n;
+    }
+  }
+  function drawRiver() {
+    const left = riverX(cam.y + cv.height / 2) - cam.x;
+    if (left > cv.width + 30 || left < -RW - 50) return;
+    const over = flooded(),
+      [light, dark] = over ? RIPPLES.flood : RIPPLES.calm,
+      pad = over ? 9 : -3;
+    slide(dark, pad, over ? 44 : 7, 12, !over);
+    slide(light, pad, over ? 62 : 11, 0, !over);
+    if (calm) return;
+    // Foam along both banks, and a glint here and there
+    if (!over) {
+      g.fillStyle = "#dff3fa";
+      for (let y = Math.max(0, cam.y); y < Math.min(HH, cam.y + cv.height); y++) {
+        if (Math.abs(y - BR) < 16) continue;
+        const a = Math.sin(y * 0.31 + clock * 1.7) + Math.sin(y * 0.087 - clock * 1.1);
+        if (a > 0.75) g.fillRect(riverX(y) + (a > 1.4 ? 1 : 0) - cam.x, y - cam.y, 1, 1);
+        if (a < -0.75) g.fillRect(riverX(y) + RW - 1 - (a < -1.4 ? 1 : 0) - cam.x, y - cam.y, 1, 1);
+      }
+    }
+    g.fillStyle = "#ffffff";
+    for (let i = 0; i < 26; i++) {
+      const t = clock * 0.55 + i * 0.37,
+        n = Math.floor(t),
+        on = Math.sin((t - n) * 3.14),
+        y = Math.floor(hash(i, n, 321) * HH),
+        x = Math.round(riverX(y) + 7 + hash(i, n, 322) * (RW - 14) - cam.x);
+      if (!over && Math.abs(y - BR) < 18) continue;
+      const Y = y - cam.y;
+      g.globalAlpha = on * 0.9;
+      g.fillRect(x, Y, 1, 1);
+      if (on > 0.6) {
+        g.globalAlpha = (on - 0.6) * 1.6;
+        g.fillRect(x - 1, Y, 3, 1);
+        g.fillRect(x, Y - 1, 1, 3);
+      }
+    }
+    g.globalAlpha = 1;
+  }
   // A fire, with whatever is cooking or waiting on it
   function drawFire(wx, wy, done, cooking, ready = 0) {
     const x = (wx - cam.x) | 0,
       y = (wy - cam.y) | 0,
-      f = ((clock * 7) | 0) % 3,
       box = (col, a, b, w, h) => {
         g.fillStyle = col;
         g.fillRect((x + a) | 0, (y + b) | 0, w, h);
+      },
+      stone = (a, b) => {
+        box("#2e3634", a - 3, b - 2, 6, 5);
+        box("#7b7f7c", a - 2, b - 1, 4, 3);
+        box("#a9ada8", a - 2, b - 1, 3, 1);
+        // The side by the fire glows
+        box("#d98a55", a < 0 ? a + 1 : a - 2, b, 1, 1);
       };
+    if (x < -60 || y < -60 || x > cv.width + 60 || y > cv.height + 60) return;
+    g.globalAlpha = 0.5;
+    box("#3a2c22", -9, -3, 19, 8);
+    box("#3a2c22", -7, -4, 15, 10);
+    g.globalAlpha = 1;
     for (const [a, b] of [
+      [-6, -3],
+      [0, -4],
+      [6, -3],
       [-9, 0],
+      [9, 0],
+    ])
+      stone(a, b);
+    // Two logs, and the coals between them
+    box("#2b1a12", -7, -1, 15, 4);
+    box("#6b4630", -6, 0, 13, 2);
+    box("#8a5f3c", -6, 0, 6, 1);
+    box(Math.sin(clock * 5 + wx) > 0 ? "#ff8f35" : "#e2572b", -4, 0, 9, 1);
+    const n = Math.floor(clock * 11 + wx) % FLAMES.length;
+    g.drawImage(FLAMES[n], x - 8, y - 20);
+    for (const [a, b] of [
       [-6, 3],
       [0, 4],
       [6, 3],
-      [8, 0],
-      [-6, -3],
-      [6, -3],
     ])
-      box("#6f6a66", a - 2, b - 1, 4, 3);
-    box("#5d3d2a", -6, -1, 12, 3);
-    box("#e2512f", -5, -9 - f, 10, 9 + f);
-    box("#ff9d3c", -3, -12 + f, 7, 11 - f);
-    box("#ffe48a", -1, -6 - f, 3, 5 + f);
-    for (let i = 0; i < 4; i++) {
-      const q = (clock * 12 + i * 13) % 52;
-      box("#d9d4cc66", Math.sin(q / 7 + i) * 4, -16 - q, 3, 3);
-    }
+      stone(a, b);
+    if (Math.random() < 0.05)
+      mote("spark", wx + rnd(-4, 4), wy - 12, {
+        vx: rnd(-3, 6),
+        vy: rnd(-30, -16),
+        left: 1.3,
+        of: 1.3,
+        floor: 1e6,
+      });
+    smoke(wx, wy - 17, 6, 0.42);
     if (!cooking && !ready) return;
-    box("#3f2a1c", -11, -15, 2, 16);
-    box("#3f2a1c", 10, -15, 2, 16);
-    box("#3f2a1c", -11, -14, 23, 2);
-    g.drawImage(cooking && done < 0.6 ? MEAT : COOKED, x - 5, y - 17);
+    for (const a of [-11, 10]) {
+      box("#22160f", a - 1, -16, 4, 18);
+      box("#6b4630", a, -15, 2, 16);
+      box("#8a5f3c", a, -15, 1, 16);
+    }
+    box("#22160f", -12, -15, 25, 4);
+    box("#8a5f3c", -11, -14, 23, 2);
+    g.drawImage(cooking && done < 0.6 ? MEAT : COOKED, x - 5, y - 17 + (Math.sin(clock * 2.3) > 0.6 ? 1 : 0));
     if (cooking) {
-      box("#0a1613", -11, -24, 23, 4);
-      box("#ffcf8a", -10, -23, 21 * Math.max(0, Math.min(1, done)), 2);
+      box("#0a1613", -12, -25, 25, 5);
+      box("#3a2c22", -11, -24, 23, 3);
+      box("#ffcf8a", -11, -24, 23 * Math.max(0, Math.min(1, done)), 3);
+      box("#fff0cf", -11, -24, 23 * Math.max(0, Math.min(1, done)), 1);
     }
   }
   // Something half built: the stones go down one at a time, then the branches
@@ -18444,11 +19011,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
       Math.round(b.y - cam.y + dy - im.height / 2),
     );
   }
-  function drawCollar(b, im) {
-    const x = Math.round(b.x - cam.x + b.f * (im.width * 0.2)),
-      y = Math.round(b.y - cam.y - im.height * (b.lie ? 0.35 : 0.55));
+  function drawCollar(b, small, hop = 0) {
+    const x = Math.round(b.x - cam.x + b.f * (small ? 1 : b.lie ? 3 : 4)),
+      y = Math.round(b.y - cam.y - (small ? 7 : b.lie ? 6 : 10) - hop);
     g.fillStyle = b.collar ? "#e24d8f" : "#c2542f";
-    g.fillRect(x - 1, y, 3, 4);
+    g.fillRect(x - 1, y, 3, small ? 4 : 5);
+    g.fillStyle = b.collar ? "#ff86b9" : "#e07a4f";
+    g.fillRect(x - 1, y, 3, 1);
     if (!b.collar) return;
     g.fillStyle = "#fff6c9";
     if (((clock * 5) | 0) % 3) g.fillRect(x, y + (((clock * 5) | 0) % 4), 1, 1);
@@ -18472,36 +19041,99 @@ export function createGame(canvas, onUi, saveNo = 1) {
     g.globalAlpha = 1;
   }
   // One carrot, from a dark bit of dirt to something you can pull out
+  const blowing = (q) => Math.round(between(gust(q.x * 3, q.y), -1, 1.4));
+  function clod(x, y) {
+    g.fillStyle = "#54381f";
+    g.fillRect(x - 4, y - 3, 9, 4);
+    g.fillStyle = "#7d5836";
+    g.fillRect(x - 3, y - 4, 7, 3);
+    g.fillStyle = "#94693f";
+    g.fillRect(x - 2, y - 4, 3, 1);
+  }
   function drawCarrot(q, n) {
     const x = Math.round(q.x - cam.x),
-      y = Math.round(q.y - cam.y);
-    g.fillStyle = "#6f4a2b";
-    g.fillRect(x - 4, y - 4, 9, 5);
+      y = Math.round(q.y - cam.y),
+      w = blowing(q);
+    clod(x, y);
     if (!n) return;
-    g.fillStyle = "#5fbf5a";
-    if (n === 1) g.fillRect(x, y - 4, 1, 2);
-    if (n === 2) g.fillRect(x - 1, y - 6, 3, 4);
-    if (n < 3) return;
-    g.fillRect(x - 2, y - 8, 5, 5);
+    const green = (list) =>
+      list.forEach(([a, b, h, c]) => {
+        g.fillStyle = ["#3f8f44", "#5fbf5a", "#8bdc73"][c];
+        g.fillRect(x + a + (b < -6 ? w : 0), y + b, 1, h);
+      });
+    if (n === 1)
+      return green([
+        [0, -6, 3, 1],
+        [-1, -7, 1, 2],
+        [1, -7, 1, 2],
+      ]);
+    if (n === 2)
+      return green([
+        [0, -8, 5, 1],
+        [-1, -7, 3, 0],
+        [1, -7, 3, 0],
+        [-2, -8, 2, 2],
+        [2, -8, 2, 1],
+      ]);
+    green([
+      [-1, -9, 6, 0],
+      [1, -9, 6, 0],
+      [0, -10, 7, 1],
+      [-2, -10, 3, 1],
+      [2, -10, 3, 1],
+      [-3, -9, 2, 2],
+      [3, -9, 2, 1],
+      [0, -11, 1, 2],
+      [-1, -11, 1, 2],
+    ]);
+    g.fillStyle = "#c96a22";
+    g.fillRect(x - 2, y - 4, 5, 3);
     g.fillStyle = "#f28c3a";
     g.fillRect(x - 1, y - 4, 3, 3);
+    g.fillStyle = "#ffb56b";
+    g.fillRect(x - 1, y - 4, 1, 2);
   }
   function drawCotton(q, n) {
     const x = Math.round(q.x - cam.x),
-      y = Math.round(q.y - cam.y);
-    g.fillStyle = "#6f4a2b";
-    g.fillRect(x - 4, y - 4, 9, 5);
+      y = Math.round(q.y - cam.y),
+      w = blowing(q);
+    clod(x, y);
     if (!n) return;
     g.fillStyle = "#4f8f4a";
     g.fillRect(x, y - 3 - n * 2, 1, n * 2);
-    if (n > 1) g.fillRect(x - 2, y - 5, 5, 2);
+    if (n > 1) {
+      g.fillRect(x - 2, y - 5, 5, 1);
+      g.fillStyle = "#7cb86a";
+      g.fillRect(x - 3, y - 6, 2, 1);
+      g.fillRect(x + 2, y - 6, 2, 1);
+    }
     if (n < 3) return;
-    g.fillStyle = "#d8d6cb";
-    g.fillRect(x - 3, y - 11, 7, 5);
-    g.fillStyle = "#ffffff";
-    g.fillRect(x - 3, y - 12, 3, 4);
-    g.fillRect(x + 1, y - 12, 3, 4);
-    g.fillRect(x - 1, y - 10, 3, 3);
+    for (const [a, b] of [
+      [-3, -11],
+      [1, -11],
+      [-1, -9],
+    ]) {
+      g.fillStyle = "#c9c6ba";
+      g.fillRect(x + a + w, y + b + 1, 4, 3);
+      g.fillStyle = "#ffffff";
+      g.fillRect(x + a + w, y + b, 3, 3);
+    }
+  }
+  // Rows of dark dirt, with a light edge on top of each one
+  function soil(x, y, w, h) {
+    g.fillStyle = "#4f351f";
+    g.fillRect(x - 1, y, w + 2, h);
+    g.fillRect(x, y - 1, w, h + 2);
+    g.fillStyle = "#74502f";
+    g.fillRect(x, y, w, h);
+    for (let b = 0; b < h; b += 9) {
+      g.fillStyle = "#8a6239";
+      g.fillRect(x, y + b, w, 1);
+      g.fillStyle = "#614226";
+      g.fillRect(x, y + Math.min(h - 2, b + 7), w, 2);
+    }
+    g.fillStyle = "#8a6239";
+    for (let i = 0; i < w / 5; i++) g.fillRect(x + ((i * 37) % (w - 2)), y + 2 + ((i * 23) % (h - 4)), 2, 1);
   }
   // A little sign that says what goes in: orange for carrots, white for cotton, and nothing until he picks
   function drawSeedSign(x, y, at) {
@@ -18521,10 +19153,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function drawPatch(q, list = q.plots) {
     const x = Math.round(q.x - cam.x),
       y = Math.round(q.y - cam.y);
-    g.fillStyle = "#6b4a2e";
-    g.fillRect(x - 20, y - 9, 41, 25);
-    g.fillStyle = "#8a6239";
-    g.fillRect(x - 19, y - 8, 39, 23);
+    soil(x - 20, y - 9, 41, 25);
     list.forEach((n, i) => (grown(q, i) === "cotton" ? drawCotton : drawCarrot)(inPatch(q, i), n));
     if (S.patches.includes(q)) drawSeedSign(x - 19, y - 5, q);
   }
@@ -18543,10 +19172,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const F = S.farm,
       X = (x) => Math.round(x - cam.x),
       Y = (y) => Math.round(y - cam.y);
-    g.fillStyle = "#6b4a2e";
-    g.fillRect(X(FIELD.x - 32), Y(FIELD.y - 18), 62, 34);
-    g.fillStyle = "#8a6239";
-    g.fillRect(X(FIELD.x - 31), Y(FIELD.y - 17), 60, 32);
+    soil(X(FIELD.x - 32), Y(FIELD.y - 18), 62, 34);
     plots.forEach((q, i) => (grown(F, i) === "cotton" ? drawCotton : drawCarrot)(q, F.plots[i]));
     if (S.farming) drawSeedSign(X(FIELD.x - 31), Y(FIELD.y - 13), F);
     // Chickens wander around next to it, and stay put at night
@@ -18554,8 +19180,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const t = sky() === "light" ? clock * 0.25 + i * 1.7 : i * 1.7,
         x = FIELD.x + 44 + Math.sin(t * 1.3 + i) * 13,
         y = FIELD.y + 8 + Math.cos(t + i * 2) * 11,
-        peck = Math.sin(clock * 3 + i * 2) > 0.4 && sky() === "light";
-      L.push([y, () => spr(HEN[peck ? 1 : 0], x, y, Math.cos(t * 1.3 + i) > 0 ? 1 : -1)]);
+        up = sky() === "light",
+        peck = Math.sin(clock * 0.9 + i * 2) > 0.3,
+        n = !up ? 0 : peck ? (Math.sin(clock * 9 + i) > 0 ? 1 : 0) : Math.floor(clock * 6 + i) % 2 ? 2 : 3;
+      L.push([y, () => spr(HEN[n], x, y, Math.cos(t * 1.3 + i) > 0 ? 1 : -1, 0, 8)]);
     }
   }
   // The stockpile: a square of branches with a stone on each corner, and everything that's inside
@@ -18648,6 +19276,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     });
   }
   // A clearing with a flat log to sit on, and whatever he's working on in front of it
+  const ragged = (b, wide) => hash(b, wide | 0, 411);
   function drawSpot(q, busy) {
     const x = Math.round(q.x - cam.x),
       y = Math.round(q.y - cam.y),
@@ -18655,11 +19284,25 @@ export function createGame(canvas, onUi, saveNo = 1) {
         g.fillStyle = c;
         g.fillRect(x + a, y + b, w, h);
       };
-    box("#a5854f", -20, -7, 41, 16);
-    box("#a5854f", -16, -10, 33, 22);
-    box("#c2a067", -17, -6, 35, 14);
-    box("#c2a067", -13, -8, 27, 18);
-    box("#d3b47c", -11, 3, 22, 4);
+    for (let b = -11; b <= 12; b++)
+      for (const [col, wide, tall] of [
+        ["#8f7140", 22, 12],
+        ["#b4925c", 20.5, 10.6],
+        ["#c6a86f", 15, 7.5],
+      ]) {
+        const w = Math.round(
+          wide * Math.sqrt(Math.max(0, 1 - (b / tall) ** 2)) + (ragged(b, wide) - 0.5) * 3,
+        );
+        if (Math.abs(b) < tall) box(col, -w, b + 1, w * 2 + 1, 1);
+      }
+    for (const [a, b] of [
+      [-12, 6],
+      [8, 8],
+      [15, -3],
+      [-15, -2],
+      [3, 9],
+    ])
+      box("#94743f", a, b, 2, 1);
     // The seat
     box("#22302d", -9, -7, 19, 8);
     box("#9a6b42", -8, -6, 17, 6);
@@ -18718,9 +19361,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const x = (wx - cam.x) | 0,
       y = (wy - cam.y - up) | 0;
     g.fillStyle = "#0a1613";
-    g.fillRect(x - 13, y, 26, 4);
-    g.fillStyle = "#8fd07a";
-    g.fillRect(x - 12, y + 1, (24 * Math.min(1, done)) | 0, 2);
+    g.fillRect(x - 13, y, 27, 5);
+    g.fillRect(x - 14, y + 1, 29, 3);
+    g.fillStyle = "#2a3a33";
+    g.fillRect(x - 13, y + 1, 27, 3);
+    const w = Math.round(27 * between(done, 0, 1));
+    g.fillStyle = "#6fbf5f";
+    g.fillRect(x - 13, y + 1, w, 3);
+    g.fillStyle = "#b6ec9a";
+    g.fillRect(x - 13, y + 1, w, 1);
   }
   function drawSite(wx, wy, done, kind) {
     if (kind === "spot") {
@@ -18878,32 +19527,115 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // The hill in the forest, with light in the door at night if there's a fire on
   function drawMound() {
-    spr(MOUND, DEN.x, DEN.y + 17);
+    spr(MOUND, DEN.x, DEN.y + 17, 1, 0, 104);
     const x = Math.round(DEN.x - cam.x),
       y = Math.round(DEN.y + 17 - cam.y);
     if (!denFires().length) return;
     g.fillStyle = `rgba(255,150,60,${0.35 + 0.1 * Math.sin(clock * 9)})`;
     g.fillRect(x - 11, y - 23, 22, 22);
     // Smoke, out of a hole in the roof
-    for (let i = 0; i < 4; i++) {
-      const t = (clock * 0.22 + i / 4) % 1;
-      g.fillStyle = `rgba(214,221,218,${0.5 * (1 - t)})`;
-      const big = 3 + Math.round(t * 4);
-      g.fillRect(x + 18 + Math.round(Math.sin(t * 5 + i) * 4), y - 54 - Math.round(t * 34), big, big);
+    smoke(DEN.x + 19, DEN.y + 17 - 53, 6, 0.5);
+  }
+  // What somebody with two legs is doing, when it isn't walking
+  const sawWork = new WeakMap(); // how far each building was the last time somebody looked
+  function handwork(p, q) {
+    if (going(q) || p.carry) return null;
+    if (p.cut > 0 && busyNow(p)) return "low";
+    if (p.sn > 0 && busyNow(p))
+      return p.log ? "saw" : p.mat ? "make" : p.crop ? "hoe" : p.tree != null ? "chop" : "low";
+    if (p.job !== "craft") return null;
+    for (const site of S.sites) {
+      if (site.at || dist(site, p) > 30) continue;
+      const was = sawWork.get(site);
+      if (!was || was.work !== site.work) sawWork.set(site, { work: site.work, at: was ? clock : -9 });
+      if (clock - sawWork.get(site).at < 0.4) return "make";
     }
+    return null;
+  }
+  // One of their pictures, and where their feet and hands go
+  function posture(p, q, what, look) {
+    const way = p.f || 1;
+    if (what === "low") return [look.s[POSE.low[Math.floor((clock + q.own) * 3) % 2]]];
+    if (what === "saw") {
+      const n = Math.floor((clock + q.own) * 7) % 2;
+      if (n && Math.random() < 0.2) chips(p.x + way * 12, p.y - 9, 1, ["#e8c48e", "#cfa066"]);
+      return [look.s[POSE.down], null, n * way];
+    }
+    const every = what === "make" ? 0.62 : 0.85,
+      s = swing(q, every, () => {
+        if (what === "chop") chips(p.x + way * 14, p.y - 8, 5);
+        else if (what === "hoe") chips(p.x + way * 10, p.y - 1, 3, ["#8a6239", "#6b4a2e"]);
+        else dust(p.x + way * 11, p.y - 3, 1);
+      }),
+      tool = what === "make" ? STONE : TOOLPICS[p.tool] || (what === "chop" ? AXE : null);
+    return [look.s[s.n], tool && (() => drawHeld(p, tool, s)), 0];
+  }
+  const kickUp = (b, q, each = 15) => {
+    if (q.dust < each) return;
+    q.dust = 0;
+    if (!raining() && dusty(b.x, b.y)) dust(b.x - Math.sign(q.vx) * 4, b.y, 1);
+  };
+  // Everybody in the village, and anybody else on two legs
+  function drawPerson(p) {
+    const q = strideOf(p),
+      look = lookOf(p),
+      tired =
+        (p.id === "hauler" && S.haulOff === S.day && !p.mv && !p.mate) || !awake(p) || (p.mate && p.lie);
+    if (piled(p)) return drawAsleep(p);
+    if (tired) {
+      // Flat on his back, on top of everything he owns
+      const im = look.s[POSE.blink];
+      shadow(p.x - cam.x, p.y - cam.y + 2, 20, 7);
+      g.save();
+      g.translate((p.x - cam.x) | 0, (p.y - cam.y) | 0);
+      g.rotate(-Math.PI / 2);
+      g.drawImage(im, -8, -(im.width >> 1));
+      g.restore();
+      return drawSnore(p.x - 10, p.y + 6);
+    }
+    const walks = going(q),
+      what = handwork(p, q);
+    let way = "s",
+      im,
+      extra = null,
+      nudge = 0;
+    if (what) [im, extra, nudge = 0] = posture(p, q, what, look);
+    else if (walks) {
+      way = q.way;
+      im = look[way][POSE.walk[stepOf(q, 4, 6)]];
+      kickUp(p, q);
+    } else {
+      // They turn around after standing there for a bit, so you can see their face
+      const since = clock - q.moved;
+      way = p.carry || p.mate || since < 1.4 ? (q.way === "u" && since > 1.4 ? "d" : q.way) : "d";
+      if ((clock * 0.11 + q.own) % 1 < 0.3 && way === "d") way = "s";
+      im = look[way][atEase(q)];
+    }
+    if (p.tool && !extra) drawTool(p, -p.f * 6, -im.height + 13);
+    spr(im, p.x + nudge, p.y, way === "s" ? p.f : 1, 0, 11);
+    extra?.();
+    if (p.neck && way !== "u") drawNeck(p, im);
+    drawAngler(p);
+    if (merchant(p) && !S.running && S.stall && !walks && sky() === "light" && S.awake !== S.day)
+      drawSnore(p.x, p.y);
+    drawCarry(p, p.f * 7, -9);
+    if (p.cut > 0 && busyNow(p)) drawBar(p.x, p.y, 30, p.cut / p.cutOf);
   }
   function drawBoy(b) {
-    const n = b.mv ? 1 + (((clock * 8) | 0) % 2) : 0,
+    const q = strideOf(b, "boy"),
       me = lookOf({ ...b, id: "boy" }, !!S.bag);
     if (rocking || (lying && inside && !inside.heap && !down && !hutIn)) return;
     if (lying) {
-      const im = lookOf({ ...b, id: "boy" }, false).s[0];
+      const im = lookOf({ ...b, id: "boy" }, false).s[POSE.blink];
+      shadow(b.x - cam.x, b.y - cam.y + 2, 20, 7);
       g.save();
       g.translate((b.x - cam.x) | 0, (b.y - cam.y) | 0);
       g.rotate(-Math.PI / 2);
       g.drawImage(im, -7, -9);
       g.restore();
-    } else if (sitting) {
+      return;
+    }
+    if (sitting) {
       // The same picture with his legs tucked away
       const look = lookOf({ ...b, id: "boy" }, false);
       if (!look.sit) {
@@ -18911,50 +19643,86 @@ export function createGame(canvas, onUi, saveNo = 1) {
         Object.assign(look.sit, { width: SIT.width, height: SIT.height });
         look.sit.getContext("2d").drawImage(look.s[0], 0, 0);
       }
-      spr(look.sit, b.x, b.y, b.f);
-    } else {
-      spr(
-        working || wreck || chop || carving || grab || sawing || sewing
-          ? me.s[((clock * 5) | 0) % 2]
-          : me[faceY][faceY === "s" ? (b.mv ? ((clock * 8) | 0) % 2 : 0) : n],
-        b.x,
-        b.y,
-        working || chop || carving || grab || sawing
-          ? (carving
-              ? S.bodies.find((q) => q.id === carving.id) || b
-              : working
-                ? working
-                : grab || sawing || trees[chop.i]
-            ).x < b.x
-            ? -1
-            : 1
-          : faceY === "s"
-            ? b.f
-            : 1,
-      );
-      if (b.neck && faceY !== "u") drawNeck(b, BOY.s[0]);
-      if (wreck) drawBar(b.x, b.y, 38, wreck.t / CFG.wreck);
+      return spr(look.sit, b.x, b.y, b.f, 0, 13);
     }
+    const at = carving
+        ? S.bodies.find((o) => o.id === carving.id) || b
+        : working || grab || sawing || (chop && trees[chop.i]),
+      f = at ? (at.x < b.x ? -1 : 1) : b.f,
+      him = { ...b, f };
+    let im,
+      way = "s",
+      extra = null,
+      nudge = 0;
+    if (grab || carving || sewing) im = me.s[POSE.low[Math.floor(clock * (sewing ? 2.4 : 4)) % 2]];
+    else if (sawing) {
+      nudge = (Math.floor(clock * 7) % 2) * f;
+      im = me.s[POSE.down];
+      if (nudge && Math.random() < 0.2) chips(b.x + f * 12, b.y - 9, 1, ["#e8c48e", "#cfa066"]);
+    } else if (working || wreck || chop) {
+      const s = swing(q, chop ? 0.62 : 0.5, () => {
+        if (!chop) return dust(b.x + f * 11, b.y - 3, 2);
+        const t = trees[chop.i];
+        chips(t.x - f * 3, t.y - 7, 6);
+        leaves(t.x, t.y, 2, leafTone(t));
+        hitAt = clock;
+      });
+      im = me.s[s.n];
+      extra = () => drawHeld(him, chop || wreck ? TOOLPICS[S.tools?.axe] || AXE : STONE, s);
+    } else if (b.mv || going(q)) {
+      way = faceY;
+      im = me[way][b.mv || going(q) ? POSE.walk[stepOf(q, 4, 6)] : 0];
+      kickUp(b, q);
+    } else {
+      way = faceY;
+      im = me[way][atEase(q)];
+    }
+    spr(im, b.x + nudge, b.y, at || way === "s" ? f : 1, 0, 12);
+    extra?.();
+    if (b.neck && way !== "u") drawNeck(b, im);
+    if (wreck) drawBar(b.x, b.y, 38, wreck.t / CFG.wreck);
   }
+  let hitAt = -9; // the last time his axe hit
+  const leafTone = (t) => (isOak(t) ? (t.k > 1 ? "#9ecb66" : "#5cab53") : "#37855c"),
+    // The forest is pines. On the village's side, most trees are round.
+    isOak = (t) => t.k > 0 && t.x > riverX(t.y) + RW / 2;
   function drawWolf(b) {
     const a = ART[b.id],
-      up = napping(b) ? S.nap.up : 0;
-    spr(howlT > 0 ? a.howl : b.lie ? a.lie : b.mv && ((clock * 8) | 0) % 2 ? a.b : a.a, b.x, b.y - up, b.f);
+      q = strideOf(b),
+      small = a.a.height < 16,
+      up = napping(b) ? S.nap.up : 0,
+      t = clock + q.own,
+      walks = going(q) && !b.lie;
+    let im = a.a;
+    if (howlT > 0) im = a.howls[Math.floor(t * 1.6) % 3 ? 1 : 0];
+    else if (b.lie) {
+      const out = napping(b) || sky() === "dark",
+        breath = Math.sin(t * (out ? 1.3 : 1.9)) > 0.25 ? 1 : 0;
+      im = a.lies[out ? 2 + breath : t % 5 < 0.25 ? 4 : t % 3.7 < 0.13 ? 2 : breath];
+    } else if (walks) {
+      im = a.walk[stepOf(q, a.walk.length, small ? 4 : 5.5)];
+      if (Math.hypot(q.vx, q.vy) > 45) kickUp(b, q, 18);
+    } else if (dist(b, boy()) < 42 && !b.flee)
+      // Happy to see him
+      im = [a.a, a.wag[0], a.wag[1], a.wag[0]][Math.floor(t * 8) % 4];
+    else im = a.idle[t % 4.1 < 0.14 ? 2 : t % 6.3 > 6.1 ? 3 : Math.sin(t * 2) > 0.4 ? 1 : 0];
+    const hop = im.hop || 0;
+    spr(im, b.x, b.y - up, b.f, 0, small ? 13 : 21);
     if (up) drawSnore(b.x, b.y - up);
     const x = (b.x - cam.x) | 0,
       y = (b.y - cam.y - a.a.height - 4) | 0;
-    drawCarry(b, b.f * (a.a.width / 2), -a.a.height * 0.5);
-    if (b.vest) drawVest(b, a.a, up);
-    if (b.collar || b.dog) drawCollar(b, a.a);
+    drawCarry(b, b.f * (small ? 8 : 12), (small ? -5 : -7) - hop);
+    if (b.vest) drawVest(b, small, up + hop);
+    if (b.collar || b.dog) drawCollar(b, small, hop);
     if (b.bag) {
       const bx = Math.round(b.x - cam.x - b.f * 2),
-        by2 = Math.round(b.y - cam.y - a.a.height * (b.lie ? 0.45 : 0.68));
+        by2 = Math.round(b.y - cam.y - (small ? 9 : 12) - hop + (b.lie ? 3 : 0));
       const [dark, light] = {
         bags: ["#8a4b2c", "#c98a4f"],
         clothbag: ["#c9b98f", "#f7f2e4"],
         toolbag: ["#5f7f4c", "#93b67c"],
       }[bagKind(b)];
-      if (toolOf(b)) drawTool(b, -b.f * 3, -a.a.height * (b.lie ? 0.45 : 0.68) - 5);
+      if (toolOf(b)) drawTool(b, -b.f * 3, (small ? -14 : -17) - hop + (b.lie ? 3 : 0));
       g.fillStyle = "#22302d";
       g.fillRect(bx - 4, by2 - 1, 8, 7);
       g.fillStyle = dark;
@@ -18972,6 +19740,25 @@ export function createGame(canvas, onUi, saveNo = 1) {
       g.fillStyle = "#8fd07a";
       g.fillRect(x - 8, y + 1, ((16 * b.sn) / (b.goal ? CFG.gather : CFG.sniff)) | 0, 1);
     }
+  }
+  // A deer or a rabbit: running, eating, or listening
+  function drawPrey(k, p, afraid) {
+    const q = strideOf(p),
+      t = clock + q.own,
+      list = PREY[k];
+    let im = list[0],
+      lift = 0;
+    if (going(q)) {
+      if (k === "rabbit") {
+        const part = (q.far / 21) % 1;
+        im = list[part < 0.3 ? 1 : part < 0.72 ? 2 : 3];
+        lift = Math.round(Math.sin(part * Math.PI) * 5);
+      } else im = list[1 + stepOf(q, 6, 7)];
+      kickUp(p, q, 16);
+    } else if (k === "rabbit") im = list[t % 3.1 < 0.35 ? 4 : 0];
+    else if (!afraid && t % 9 < 5.5) im = list[Math.sin(t * 7) > 0 ? 7 : 8];
+    else im = list[t % 2.3 < 0.2 ? 9 : 0];
+    spr(im, p.x, p.y, p.f, lift, k === "rabbit" ? 9 : 19);
   }
   // Over somebody's shoulder, or sticking out of a backpack
   function drawTool(b, dx, dy) {
@@ -19009,13 +19796,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
     q.drawImage(im, 0, 0);
     const ink = at(was, 0, 0) && ["22,34,32,255", "0,0,0,0"],
       skin = "220,160,122,255",
-      shoe = "93,64,48,255";
-    for (let y = 8; y < was.height; y++)
+      shoes = ["93,64,48,255", "69,46,34,255"],
+      raised = "220,160,123,255",
+      far = "181,125,88,255";
+    for (let y = 7; y < was.height; y++)
       for (let x = 0; x < was.width; x++) {
         const px = at(was, x, y);
-        if (px.endsWith(",0") || ink.includes(px) || px === shoe || at(now, x + dx, y + dy) !== px) continue;
+        if (px.endsWith(",0") || ink.includes(px) || shoes.includes(px) || at(now, x + dx, y + dy) !== px)
+          continue;
         let col = null;
-        if (y > 12) col = legs[(pose === "s" ? x > 6 : x > 7) ? 1 : 0];
+        if (px === raised) col = LINEN.c;
+        else if (y < 8) continue;
+        else if (y > 12) col = legs[(pose === "s" ? px === far : x > 7) ? 1 : 0];
         else if (px === skin)
           // Sleeves, down to the wrist
           col = y < 11 ? LINEN.d : null;
@@ -19088,17 +19880,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
   }
   // Around the middle of a wolf, with two little sleeves
-  function drawVest(b, im, up) {
-    const w = Math.round(im.width * 0.4),
-      h = Math.round(im.height * 0.42),
-      x = Math.round(b.x - cam.x - w / 2 - b.f),
-      y = Math.round(b.y - cam.y - up - im.height * (b.lie ? 0.48 : 0.72));
+  function drawVest(b, small, up) {
+    const w = small ? 7 : 10,
+      h = small ? 4 : 6,
+      x = Math.round(b.x - cam.x - w / 2 - b.f * 2),
+      y = Math.round(b.y - cam.y - up - (small ? 7 : b.lie ? 7 : 10));
     g.fillStyle = "#22302d";
     g.fillRect(x - 1, y - 1, w + 2, h + 2);
     g.fillStyle = "#f1ead9";
     g.fillRect(x, y, w, h);
     g.fillStyle = "#d8455f";
     for (let i = 2; i < w; i += 4) g.fillRect(x + i, y, 1, h);
+    g.fillStyle = "#cfc3a4";
+    g.fillRect(x, y + h - 1, w, 1);
     if (b.lie) return;
     const leg = b.f > 0 ? x + w - 3 : x;
     g.fillStyle = "#22302d";
@@ -19108,7 +19902,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
   }
   // Curled up, whether that's in the pile or in bed
   function drawAsleep(p) {
-    const im = lookOf(p, false).s[0];
+    const im = lookOf(p, false).s[POSE.blink];
+    shadow(p.x - cam.x, p.y - cam.y + 2, 20, 7);
     g.save();
     g.translate(Math.round(p.x - cam.x), Math.round(p.y - cam.y));
     g.rotate(-Math.PI / 2);
@@ -19215,12 +20010,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
           q.y,
           () => {
             const p = inShop(q);
+            // Turned around when she wants something, and busy at the loom when she doesn't
             spr(
               seat.c
-                ? sprites("weaver" + i, false).d[0]
-                : sprites("weaver" + i, false).u[((clock * 3 + i) | 0) % 2],
+                ? sprites("weaver" + i, false).d[clock % 3 < 0.14 ? POSE.blink : 0]
+                : sprites("weaver" + i, false).u[[1, 3][((clock * 3 + i) | 0) % 2]],
               p.x,
               p.y,
+              1,
+              0,
+              12,
             );
           },
         ]);
@@ -19344,9 +20143,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
           : [
               at(R.home).y,
               () => {
-                const im = lookOf(p).s[0],
-                  o = at(R.home);
-                spr(im, o.x, o.y, hutIn.x < R.home.x ? -1 : 1);
+                const o = at(R.home),
+                  q = strideOf({ ...o, id: p.id + "|home" }),
+                  im = lookOf(p).s[atEase(q)];
+                spr(im, o.x, o.y, hutIn.x < R.home.x ? -1 : 1, 0, 11);
                 if (p.neck) drawNeck({ ...p, ...o }, im);
               },
             ],
@@ -19361,22 +20161,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
         g.globalAlpha = 1;
         oops(e);
       }
-    const warmth = q.has.fire === "fire";
-    g.fillStyle = `rgba(10,16,40,${0.05 + (warmth ? 0.25 : 0.45) * night})`;
-    g.fillRect(0, 0, vw, vh);
+    const warmth = q.has.fire === "fire",
+      spots = [{ ...at({ x: 72, y: 52 }), r: 66, a: 0.35 * (1 - night), col: "255,246,220" }];
+    if (warmth) spots.push({ ...at({ x: R.fire.x, y: R.fire.y - 6 }), r: 116, a: 0.35 + 0.55 * night });
+    drawLight(
+      vw,
+      vh,
+      [232, 224, 214].map((v, i) => v + ([88, 92, 138][i] - v) * night),
+      spots,
+    );
     if (warmth) {
-      g.save();
-      g.beginPath();
-      g.rect(2 - rx, 2 - ry, R.w - 4, R.h - 4);
-      g.clip();
       g.globalCompositeOperation = "lighter";
-      for (const rad of [70, 56, 42, 28, 16]) {
-        g.fillStyle = `rgba(255,150,60,${0.02 + 0.035 * night})`;
-        g.beginPath();
-        g.arc(R.fire.x - rx, R.fire.y - 5 - ry, rad + Math.sin(clock * 9 + rad), 0, 6.3);
-        g.fill();
-      }
-      g.restore();
+      glowOn(g, R.fire.x - rx, R.fire.y - 8 - ry, 54, 0.1 + 0.12 * night, "255,120,40");
+      g.globalCompositeOperation = "source-over";
     }
     if (sewing) drawBar(me.x, me.y, 38, sewing.t / sewing.of);
     if (touch && !talking && !menu && !placing && !fading) drawStick(vh);
@@ -19487,26 +20284,22 @@ export function createGame(canvas, onUi, saveNo = 1) {
       }
     // It's never very bright in there. A fire helps a lot.
     const night = Math.max(gloom(), f ? 0.7 : 0);
-    g.fillStyle = `rgba(10,16,40,${0.14 + (fire ? 0.26 : 0.46) * night})`;
-    g.fillRect(0, 0, vw, vh);
-    g.globalCompositeOperation = "lighter";
-    const glow = (p, size, col, a) => {
-      for (const rad of [1, 0.88, 0.76, 0.64, 0.52, 0.4, 0.28, 0.16]) {
-        g.fillStyle = `rgba(${col},${a})`;
-        g.beginPath();
-        g.arc(p.x - rx, p.y - ry, size * rad + Math.sin(clock * 9 + rad * 60) * 1.2, 0, 6.3);
-        g.fill();
-      }
-    };
-    g.save();
-    g.beginPath();
-    g.rect(3 - rx, 2 - ry, ROOM.w - 6, ROOM.h - 4);
-    g.clip();
-    if (fire) glow({ x: ROOM.fire.x, y: ROOM.fire.y - 5 }, 96, "255,150,60", 0.025 + 0.025 * night);
-    if (!f && gloom() < 0.8) glow(ROOM.door, 46, "255,236,170", 0.035 * (1 - gloom()));
-    g.restore();
-    g.globalCompositeOperation = "source-over";
-    if (fire) drawPotHere();
+    const spots = [];
+    if (fire) spots.push({ ...at({ x: ROOM.fire.x, y: ROOM.fire.y - 6 }), r: 128, a: 0.62 + 0.3 * night });
+    if (!f && gloom() < 0.9)
+      spots.push({ ...at(ROOM.door), r: 84, a: 0.6 * (1 - gloom()), col: "255,240,200" });
+    drawLight(
+      vw,
+      vh,
+      [196, 184, 178].map((v, i) => v + ([92, 92, 128][i] - v) * night),
+      spots,
+    );
+    if (fire) {
+      g.globalCompositeOperation = "lighter";
+      const p = at(ROOM.fire);
+      glowOn(g, p.x - cam.x, p.y - 8 - cam.y, 58, 0.12 + 0.1 * night, "255,120,40");
+      g.globalCompositeOperation = "source-over";
+    }
     if (sewing) drawBar(DOOR.x, DOOR.y, 38, sewing.t / sewing.of);
     if (touch && !talking && !menu && !placing && !fading) drawStick(vh);
     drawFloats();
@@ -19531,12 +20324,15 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const lap = Math.sin(y / 11 + clock * 1.3) * 1.6 + Math.sin(y / 4.3 - clock * 2.1),
         x = Math.round(riverX(y) - wide - lap - cam.x),
         w = Math.round(RW + 2 * wide + 2 * lap);
-      g.fillStyle = "#cfe3ea";
+      // Foam, then shallow, then deep and brown from everything it took along
+      g.fillStyle = "#d8eaf0";
       g.fillRect(x - 1, y - cam.y, w + 2, 1);
-      g.fillStyle = "#456f88";
-      g.fillRect(x, y - cam.y, w, 1);
-      g.fillStyle = "#4f829c";
-      g.fillRect(x + 5, y - cam.y, w - 10, 1);
+      g.fillStyle = "#86a9b6";
+      g.fillRect(x + 1, y - cam.y, w - 2, 1);
+      g.fillStyle = "#5b8699";
+      g.fillRect(x + 4, y - cam.y, w - 8, 1);
+      g.fillStyle = "#4a7489";
+      g.fillRect(x + 11, y - cam.y, w - 22, 1);
     }
     if (!over) return;
     // The tops of the posts are all that's left of the bridge
@@ -19569,17 +20365,40 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (!raining()) return;
     const w = cv.width,
       h = cv.height;
-    g.fillStyle = "rgba(34,52,76,0.16)";
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = "rgba(205,226,240,0.5)";
-    const n = Math.round((w * h) / 900);
-    for (let i = 0; i < n; i++) {
-      const v = 210 + ((i * 37) % 90),
-        y = (i * 71 + clock * v) % (h + 12),
-        x = (i * 113 - clock * 24 - cam.x) % w;
-      g.fillRect((x < 0 ? x + w : x) | 0, (y - 6) | 0, 1, 4 + (i % 3));
+    // Near drops are long and bright, far ones are short and pale
+    for (const [n, long, fast, col] of [
+      [(w * h) / 620, 4, 230, "rgba(190,214,232,0.3)"],
+      [(w * h) / 1300, 9, 340, "rgba(220,236,247,0.5)"],
+    ]) {
+      g.fillStyle = col;
+      for (let i = 0; i < n; i++) {
+        const v = fast + ((i * 37) % 70),
+          y = (i * 71 + clock * v) % (h + 14),
+          x = (i * 113 - clock * v * 0.2 - cam.x) % w,
+          at = x < 0 ? x + w : x;
+        for (let k = 0; k < long; k += 2) g.fillRect(Math.round(at - k * 0.2), (y - 8 + k) | 0, 1, 2);
+      }
     }
+    // Little crowns where they land
+    for (let cy = Math.floor(cam.y / 26); cy * 26 < cam.y + h; cy++)
+      for (let cx = Math.floor(cam.x / 26); cx * 26 < cam.x + w; cx++) {
+        const t = clock * 2.1 + hash(cx, cy, 331) * 7,
+          n = Math.floor(t),
+          part = t - n;
+        if (part > 0.5) continue;
+        const x = Math.round(cx * 26 + hash(cx, n, 332 + cy) * 26 - cam.x),
+          y = Math.round(cy * 26 + hash(cy, n, 333 + cx) * 26 - cam.y),
+          out = part < 0.2 ? 1 : 2;
+        g.globalAlpha = 1 - part * 1.7;
+        g.fillStyle = "#e6f3f8";
+        g.fillRect(x - out, y - (part < 0.3 ? 1 : 2), 1, 1);
+        g.fillRect(x + out, y - (part < 0.3 ? 1 : 2), 1, 1);
+        if (part < 0.25) g.fillRect(x, y, 1, 1);
+      }
+    g.globalAlpha = 1;
   }
+  const gaze = { x: 0, y: 0, at: 0 };
+  const faded = new Map(); // how see-through each tree and building is right now
   function draw() {
     if (down) return drawDen();
     if (hutIn) return drawHut();
@@ -19587,10 +20406,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const me = boy(),
       vw = cv.width,
       vh = cv.height;
-    cam.x = Math.round(Math.max(X0, Math.min(X1 - vw, me.x - vw / 2)));
+    // The camera looks a little ahead of him, and takes its time to get there
+    const his = strideOf(me, "boy"),
+      dt = between(clock - gaze.at, 0, 0.1),
+      ease = 1 - Math.exp(-dt * 1.9),
+      ahead = !calm && going(his) && !placing;
+    gaze.at = clock;
+    gaze.x += ((ahead ? between(his.vx * 0.3, -18, 18) : 0) - gaze.x) * ease;
+    gaze.y += ((ahead ? between(his.vy * 0.22, -11, 11) : 0) - gaze.y) * ease;
+    cam.x = between(Math.round(me.x - vw / 2) + Math.round(gaze.x), X0, X1 - vw);
     // On a phone, the buttons take up the bottom, so he stands a little above the middle
     const lift = vw * sc < 640 ? Math.round(48 / sc) : 0;
-    cam.y = Math.round(Math.max(0, Math.min(HH - vh, me.y - 8 + lift - vh / 2)));
+    cam.y = between(Math.round(me.y - 8 + lift - vh / 2) + Math.round(gaze.y), 0, HH - vh);
     if (vw > X1 - X0) cam.x = (X0 + X1 - vw) >> 1;
     if (vh > HH) cam.y = (HH - vh) >> 1;
     g.fillStyle = "#1c4a3c";
@@ -19603,26 +20430,34 @@ export function createGame(canvas, onUi, saveNo = 1) {
       const from = Math.max(riverX(8) + RW - 5, cam.x),
         to2 = Math.min(cam.x + vw, X1);
       if (to2 > from)
-        g.drawImage(
-          BROOKPIC,
-          from - BROOK.x,
-          0,
-          to2 - from,
-          BROOK.h,
-          from - cam.x,
-          -cam.y,
-          to2 - from,
-          BROOK.h,
-        );
+        for (const [a, b, tall] of [
+          [from, Math.min(to2, riverX(20) + RW + 2), 21],
+          [Math.max(from, riverX(20) + RW + 2), to2, BROOK.h],
+        ])
+          if (b > a) g.drawImage(BROOKPIC, a - BROOK.x, 0, b - a, tall, a - cam.x, -cam.y, b - a, tall);
+      // This one runs to the left
+      if (to2 > from && cam.y < 24)
+        for (const [tile, speed] of [
+          [RIPPLES.calm[1], 7],
+          [RIPPLES.calm[0], 11],
+        ])
+          for (
+            let x = Math.floor((from + clock * speed) / 96) * 96 - Math.floor(clock * speed);
+            x < to2;
+            x += 96
+          ) {
+            const a = Math.max(x, from),
+              b = Math.min(x + 96, to2);
+            for (const [u, v] of [
+              [a, Math.min(b, NORTH - 13)],
+              [Math.max(a, NORTH + 13), b],
+            ])
+              if (v > u) g.drawImage(tile, u - x, 0, v - u, 21, u - cam.x, -cam.y, v - u, 21);
+          }
     }
     drawHigh();
-    g.fillStyle = flooded() ? "#a9cbd8" : "#7fc0e6";
-    const rush = flooded() ? 46 : 9;
-    for (let i = 0; i < (flooded() ? 90 : 60); i++) {
-      const y = ((i * 37 + clock * rush) % HH) | 0;
-      if (Math.abs(y - BR) < 12 && !flooded()) continue;
-      g.fillRect((riverX(y) + 8 + ((i * 23) % (RW - 22)) - cam.x) | 0, y - cam.y, 6 + (i % 5), 1);
-    }
+    drawRiver();
+    moveMotes();
     for (const q of drift) if (!q.held) drawDrift(q, driftX(q), q.y);
     for (const q of S.patches) if (Math.abs(q.x - me.x) < vw) drawPatch(q);
     for (const q of S.spots)
@@ -19681,6 +20516,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
         }
       });
     g.globalAlpha = 1;
+    const part = (from, to) => Math.max(0, Math.min(1, (S.t - from) / (to - from))),
+      dawn = part(CFG.firstLight, CFG.dayLength),
+      dark = gloom();
     const L = [],
       full = [...layout("forest"), ...layout("village")],
       inPlace = (id) => full.find((q) => q.id === id)?.has || {};
@@ -19688,20 +20526,56 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const folk2 = [...S.beings, ...S.people, ...S.kin, ...S.bodies].filter(
       (o) => !(o.human && seated(o)) && on(o.x, o.y),
     );
+    drawMotes(["dust"]);
+    // Something goes see-through when anybody is behind it. It takes a moment.
+    const see = (id, hides, low) => {
+      const was = faded.get(id) ?? 1,
+        now = was + ((hides ? low : 1) - was) * Math.min(1, dt * 9);
+      if (now > 0.995) faded.delete(id);
+      else faded.set(id, now);
+      return now > 0.995 ? 1 : now;
+    };
+    // Grass bends out of the way of everybody's feet
+    const grass = grassNow(),
+      feet = [...folk2, ...inSight().filter((p) => on(p.x, p.y))];
+    for (const t of grass) {
+      if (!on(t.x, t.y)) continue;
+      const by = feet.find((o) => Math.abs(o.x - t.x) < 8 && Math.abs(o.y - t.y) < 5);
+      L.push([
+        t.y,
+        () =>
+          g.drawImage(
+            TUFTS[t.k][by ? (by.x < t.x ? 3 : 0) : leaned(t.x, t.y)],
+            t.x - 7 - cam.x,
+            t.y - 12 - cam.y,
+          ),
+      ]);
+    }
     trees.forEach((t, i) => {
       if (t.gone || !on(t.x, t.y)) return;
       const cut = S.cut[i] === S.day;
+      if (!cut) shadow(t.x + 4 - cam.x, t.y + 3 - cam.y, 30, 11);
       L.push([
         t.y + 3,
         () => {
-          if (cut) return spr(STUMP, t.x, t.y + 3);
-          // See-through when anybody is behind it
-          g.globalAlpha = folk2.some((o) => o.y < t.y && o.y > t.y - 36 && Math.abs(o.x - t.x) < 13)
-            ? 0.55
-            : 1;
-          const shake = chop?.i === i ? Math.round(Math.sin(clock * 30)) : 0;
-          spr(PINES[t.k], t.x + shake, t.y + 3);
+          if (cut) return spr(STUMP, t.x, t.y + 3, 1, 0, 11);
+          const hides = folk2.some((o) => o.y < t.y && o.y > t.y - 36 && Math.abs(o.x - t.x) < 13),
+            since = clock - hitAt,
+            hit = chop?.i === i && since < 0.3,
+            wind = gust(t.x, t.y);
+          g.globalAlpha = see(t, hides, 0.45);
+          spr(
+            (isOak(t) ? OAKS[t.k - 1] : PINES[t.k])[
+              hit ? (Math.sin(since * 60) > 0 ? 3 : 0) : leaned(t.x, t.y)
+            ],
+            t.x,
+            t.y + 3,
+            1,
+            0,
+            0,
+          );
           g.globalAlpha = 1;
+          if (wind > 1.25 && Math.random() < 0.004) leaves(t.x, t.y, 1, leafTone(t));
           if (chop?.i === i) drawBar(t.x, t.y, 50, chop.t / CFG.chop);
         },
       ]);
@@ -19713,45 +20587,80 @@ export function createGame(canvas, onUi, saveNo = 1) {
         d.y,
         () => {
           g.globalAlpha = Math.max(0, seen(d));
-          spr(PREY.deer[d.mv ? ((clock * 9) | 0) % 2 : 0], d.x, d.y, d.f);
+          drawPrey("deer", d, false);
           g.globalAlpha = 1;
         },
       ]);
     // A building goes see-through when somebody is behind it, the same as a tree
-    const building = (im, q) => {
+    const building = (im, q, panes = [], warm = false) => {
       const hides = folk2.some(
         (o) => o.y < q.y - 5 && o.y > q.y - im.height - 2 && Math.abs(o.x - q.x) < im.width / 2 + 3,
       );
-      g.globalAlpha = hides ? 0.5 : 1;
-      spr(im, q.x, q.y);
+      if (im.width > 40) shadow(q.x + 2 - cam.x, q.y - cam.y, im.width * 0.98, 11);
+      g.globalAlpha = see(q, hides, 0.45);
+      spr(im, q.x, q.y, 1, 0, im.width > 40 ? 0 : im.width);
+      // Somebody's home, so the windows are warm
+      if (warm && dark > 0.15)
+        for (const [x, y, w, h] of panes) {
+          const X = Math.round(q.x - cam.x) + x,
+            Y = Math.round(q.y - cam.y) + y;
+          g.globalAlpha = Math.min(1, dark * 1.6) * (hides ? 0.5 : 1);
+          g.fillStyle = "#ffca6a";
+          g.fillRect(X, Y, w, h);
+          g.fillStyle = "#fff0b8";
+          g.fillRect(X, Y, w, h >> 1);
+          g.fillStyle = "#7a4a2a";
+          g.fillRect(X + (w >> 1), Y, 1, h);
+        }
       g.globalAlpha = 1;
     };
-    for (const h of S.huts) L.push([h.y, () => building(HUT, h)]);
+    for (const h of S.huts) L.push([h.y, () => building(HUT, h, PANES.hut, !!h.who || h.mine)]);
     for (const p of S.people)
       if (p.tent !== null && !hutOf(p)) L.push([tents[p.tent].y, () => building(TENT, tents[p.tent])]);
-    if (S.stall) L.push([S.stall.y, () => spr(STALL, S.stall.x, S.stall.y)]);
-    if (S.stand) L.push([S.stand.y, () => spr(STAND, S.stand.x, S.stand.y)]);
+    if (S.stall) L.push([S.stall.y, () => spr(STALL, S.stall.x, S.stall.y, 1, 0, 42)]);
+    if (S.stand) L.push([S.stand.y, () => spr(STAND, S.stand.x, S.stand.y, 1, 0, 42)]);
     for (const l of S.lamps) L.push([l.y, () => spr(LAMP, l.x, l.y)]);
-    for (const h of homes) L.push([h.y, () => building(HOUSES[h.i], h)]);
+    for (const h of homes)
+      L.push([
+        h.y,
+        () => {
+          building(HOUSES[h.i], h, PANES.house, true);
+          // Somebody's cooking, in the morning and in the evening
+          if (S.t < 14 || S.t > CFG.evening - 12)
+            smoke(h.x + CHIMNEY.house.x, h.y + CHIMNEY.house.y, 5, 0.4, "#e6e8e4", 34);
+        },
+      ]);
     // What he's cooking, or what the cook is
     const drawPot = (at, mine, st) => {
       const f = mine.n || mine.ready || !(st.n || st.ready) ? mine : st;
       drawFire(at.x, at.y, f.left > 0 ? 1 - f.left / f.of : 0, f.n > 0, f.ready);
     };
-    const drawVillageFire = () => drawPot(FIRE, S.hearth, S.stove.village);
-    const drawOwnFire = () => {
-      for (const f of ownFires()) drawPot(f, f, f === S.fire ? S.stove.forest : f);
-    };
-    L.push([FIRE.y, drawVillageFire]);
+    L.push([FIRE.y, () => drawPot(FIRE, S.hearth, S.stove.village)]);
     for (const f of ownFires()) L.push([f.y, () => drawPot(f, f, f === S.fire ? S.stove.forest : f)]);
     rocks.forEach(
-      (k, i) => on(k.x, k.y) && L.push([k.y + 3, () => spr(ROCK[leftIn(i).length ? 0 : 1], k.x, k.y + 4)]),
+      (k, i) =>
+        on(k.x, k.y) && L.push([k.y + 3, () => spr(ROCK[leftIn(i).length ? 0 : 1], k.x, k.y + 4, 1, 0, 20)]),
     );
     bushes.forEach(
       (k, i) =>
         !k.gone &&
         on(k.x, k.y) &&
-        L.push([k.y + 3, () => spr(young(i) ? SPROUT : BUSH[bare(i) ? 1 : 0], k.x, k.y + 4)]),
+        L.push([
+          k.y + 3,
+          () =>
+            spr(
+              young(i)
+                ? SPROUT
+                : BUSH[bare(i) ? 1 : 0][
+                    grab && dist(grab, k) < 9 ? [0, 1, 2, 1][Math.floor(clock * 9) % 4] : leaned(k.x, k.y)
+                  ],
+              k.x,
+              k.y + 4,
+              1,
+              0,
+              20,
+            ),
+        ]),
     );
     if (S.den) L.push([DEN.y + 8, drawMound]);
     for (const q of S.bells) L.push([q.y, () => spr(BELL, q.x, q.y)]);
@@ -19765,36 +20674,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     for (const q of sticks) if (on(q.x, q.y)) L.push([q.y - 6, () => spr(BRANCH, q.x, q.y, q.f)]);
     [...S.people, ...S.kin.filter((k) => k.human)]
       .filter((p) => !seated(p) && !inBed(p) && !denned(p))
-      .forEach((p) =>
-        L.push([
-          p.y,
-          () => {
-            if (piled(p)) return drawAsleep(p);
-            const im = lookOf(p).s[p.mv ? ((clock * 8) | 0) % 2 : 0];
-            if (
-              (p.id === "hauler" && S.haulOff === S.day && !p.mv && !p.mate) ||
-              !awake(p) ||
-              (p.mate && p.lie)
-            ) {
-              // Flat on his back, on top of everything he owns
-              g.save();
-              g.translate((p.x - cam.x) | 0, (p.y - cam.y) | 0);
-              g.rotate(-Math.PI / 2);
-              g.drawImage(im, -8, -(im.width >> 1));
-              g.restore();
-              return drawSnore(p.x - 10, p.y + 6);
-            }
-            if (p.tool) drawTool(p, -p.f * 6, -im.height + 13);
-            spr(im, p.x, p.y, p.f);
-            if (p.neck) drawNeck(p, im);
-            drawAngler(p);
-            if (merchant(p) && !S.running && S.stall && !p.mv && sky() === "light" && S.awake !== S.day)
-              drawSnore(p.x, p.y);
-            drawCarry(p, p.f * 7, -9);
-            if (p.cut > 0 && busyNow(p)) drawBar(p.x, p.y, 30, p.cut / p.cutOf);
-          },
-        ]),
-      );
+      .forEach((p) => L.push([p.y, () => drawPerson(p)]));
     for (const q of S.stores.filter((o) => !o.up))
       L.push([q.y + 2, () => (q.shed ? drawShed(q, inPlace(q.id)) : drawStore(q.x, q.y, 1, inPlace(q.id)))]);
     for (const [side, q] of Object.entries(S.signs))
@@ -19868,7 +20748,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         p.y,
         () => {
           g.globalAlpha = seen(p);
-          spr(PREY[p.k][p.mv ? ((clock * 9) | 0) % 2 : 0], p.x, p.y, p.f);
+          drawPrey(p.k, p, p.left !== null);
           if (p.left !== null) {
             const x = (p.x - cam.x - 12) | 0,
               y = (p.y - cam.y - PREY[p.k][0].height - 3) | 0;
@@ -19895,33 +20775,45 @@ export function createGame(canvas, onUi, saveNo = 1) {
         g.globalAlpha = 1;
         oops(e);
       }
-    // Sunset, then dark, then first light
-    const part = (from, to) => Math.max(0, Math.min(1, (S.t - from) / (to - from))),
-      up = part(CFG.firstLight, CFG.dayLength),
-      d = part(CFG.evening - 6, CFG.evening + 4) * (1 - up),
-      n = part(CFG.evening, CFG.nightfall) * (1 - up);
-    if (d) {
-      g.fillStyle = `rgba(255,120,60,${0.2 * d * (1 - n)})`;
-      g.fillRect(0, 0, vw, vh);
+    drawMotes(["chip", "leaf"]);
+    drawButterflies(grass, (1 - dark) * (raining() ? 0 : 1));
+    drawBirds((1 - dark) * (raining() ? 0 : 1));
+    drawClouds((1 - dark) * (raining() ? 0 : 1));
+    // Warm before sunset, blue at night, and pink when the sun comes up
+    const warm = part(CFG.evening - 9, CFG.evening + 3) * (1 - dawn) * (1 - dark),
+      pours = raining() ? 1 : 0,
+      toward = (a, b, n) => a.map((v, i) => v + (b[i] - v) * n),
+      fullMoon = (S.day - 1) % CFG.moon === 0,
+      tone = toward(
+        toward(toward([255, 255, 255], [186, 200, 214], pours), [255, 186, 138], warm * 0.85),
+        fullMoon ? [98, 116, 188] : [78, 94, 164],
+        dark,
+      );
+    if (tone.some((v) => v < 254)) {
+      const spots = [];
+      if (dark > 0.02 || warm > 0.3) {
+        const a = Math.max(dark, warm * 0.4);
+        for (const f of lights())
+          spots.push({ x: f.x, y: f.y - 6, r: CFG.firelight * (S.lamps.includes(f) ? 1.05 : 1.35), a });
+        for (const h of homes)
+          for (const [x, y, w, t] of PANES.house)
+            spots.push({ x: h.x + x + w / 2, y: h.y + y + t + 3, r: 21, a: a * 0.75 });
+        for (const h of S.huts)
+          if (h.who || h.mine) spots.push({ x: h.x + 10, y: h.y - 9, r: 20, a: a * 0.75 });
+        // He can always be seen
+        spots.push({ x: me.x, y: me.y - 8, r: 44, a: dark * 0.24, col: "170,184,214" });
+        if (S.den && denFires().length) spots.push({ x: DEN.x, y: DEN.y + 12, r: 46, a: a * 0.85 });
+      }
+      drawLight(vw, vh, tone, spots);
+      // A bit of glow in the air around the fires
+      if (dark > 0.1) {
+        g.globalCompositeOperation = "lighter";
+        for (const f of lights()) glowOn(g, f.x - cam.x, f.y - 8 - cam.y, 64, 0.24 * dark, "255,120,40");
+        g.globalCompositeOperation = "source-over";
+      }
     }
-    if (n) {
-      g.fillStyle = `rgba(10,16,62,${0.62 * n})`;
-      g.fillRect(0, 0, vw, vh);
-    }
-    // Firelight: brighten the ground around each fire, then draw the fire again so the night doesn't dull it
-    if (n) {
-      g.globalCompositeOperation = "lighter";
-      for (const f of lights())
-        for (const rad of [CFG.firelight, 52, 34, 18]) {
-          g.fillStyle = `rgba(255,150,60,${0.09 * n})`;
-          g.beginPath();
-          g.arc(f.x - cam.x, f.y - 5 - cam.y, rad + Math.sin(clock * 9 + rad) * 1.5, 0, 6.3);
-          g.fill();
-        }
-      g.globalCompositeOperation = "source-over";
-      drawVillageFire();
-      drawOwnFire();
-    }
+    drawMotes(["spark"]);
+    drawFireflies(grass, between((dark - 0.35) * 1.8, 0, 1) * (raining() ? 0 : 1));
     if (carving) {
       const q = S.bodies.find((o) => o.id === carving.id);
       if (q) drawBar(q.x, q.y, 24, carving.t / carving.of);
