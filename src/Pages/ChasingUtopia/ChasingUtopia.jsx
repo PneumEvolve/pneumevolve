@@ -640,7 +640,7 @@ function Crew({ crew, act, fold }) {
           </h3>
           {j.here.map(([id, name, n, note, pelt]) => (
             <div key={id} style={HAND}>
-              <img src={portrait(id, pelt)} alt="" style={FACE} />
+              <img src={face(id, pelt)} alt="" style={FACE} />
               <span style={{ flex: 1 }}>
                 <strong>{name}</strong>{" "}
                 <small>
@@ -659,14 +659,14 @@ function Crew({ crew, act, fold }) {
           {j.near.map(([id, name, n, why, price, pelt]) =>
             why ? (
               <div key={id} style={{ ...HAND, opacity: 0.75 }}>
-                <img src={portrait(id, pelt)} alt="" style={FACE} />
+                <img src={face(id, pelt)} alt="" style={FACE} />
                 <span style={{ flex: 1 }}>
                   <strong>{name}</strong> <small>{why}</small>
                 </span>
               </div>
             ) : (
               <button key={id} style={PLACE} onClick={() => act.assign(crew.id, j.job, id)}>
-                <img src={portrait(id, pelt)} alt="" style={FACE} />
+                <img src={face(id, pelt)} alt="" style={FACE} />
                 <span>
                   Put {name.replace(/^The /, "the ")} to work{" "}
                   <small>
@@ -913,6 +913,8 @@ function Orders({ menu, onOrder, onClose }) {
   );
 }
 
+// Human clothes come with their own picture
+const face = (id, look) => (typeof look === "string" ? look : portrait(id, look));
 // The top of every full-screen menu
 // Three games, side by side
 function Saves({ slot, onPlay, onWipe, onClose }) {
@@ -1072,7 +1074,7 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
     <li className="cu-card">
       <div style={{ minWidth: 0 }}>
         <button className="cu-name" style={{ width: "100%" }} aria-expanded={open} onClick={onOpen}>
-          <img src={portrait(who.id, who.pelt)} alt="" />
+          <img src={face(who.id, who.pelt)} alt="" />
           <span>
             <strong>{who.name}</strong>
             <small>{who.doing}</small>
@@ -1806,7 +1808,7 @@ function HowMany({ r, onMake }) {
         <Slider label={`How many: ${r.name}`} min={1} max={r.most} value={n} onChange={setWant} />
       )}
       <button disabled={!!r.cannot} onClick={() => onMake(r.id, n)}>
-        Make {r.most > 1 ? n : ""}
+        Make {n > 1 ? n : "it"} yourself
       </button>
       <small style={{ textAlign: "center" }}>{r.time * n} seconds</small>
     </span>
