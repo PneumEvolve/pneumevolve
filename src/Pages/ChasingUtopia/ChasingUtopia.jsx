@@ -64,13 +64,14 @@ function Halves({ up, down, net, short }) {
 const FLAT = "(orientation: landscape) and (max-height: 500px) and (min-width: 540px) and (pointer: coarse)";
 const isFlat = () => !!window.matchMedia?.(FLAT).matches,
   isTall = () => window.innerWidth <= 640 && !isFlat();
-// First, what's on the screen all the time: what to do next, how wild he is, and the day. Everything else is in the menu.
+// First, what's on the screen all the time: what to do next, where he's been today, how wild he is, and the day.
+// Everything else is in the menu.
 // Then the part for thumbs in general: every button has its own place, and nothing moves when another one shows up.
 // From the bottom up on a phone: what he's carrying, Build and Menu, the action button, and picking things up above it.
 const FLATCSS = `
 .cu-root.cu-root{grid-template-rows:minmax(0,1fr)}
 .cu-hud{position:absolute;inset:12px 12px auto;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px 12px;align-items:start;pointer-events:none;transition:opacity .15s}
-.cu-root .cu-hud :is(.cu-next,.cu-between,.cu-day,.cu-tired){background:#12241fe6;border:3px solid var(--cu-black)}
+.cu-root .cu-hud :is(.cu-next,.cu-between,.cu-wildness,.cu-day,.cu-tired){background:#12241fe6;border:3px solid var(--cu-black)}
 .cu-root .cu-hud button{pointer-events:auto}
 .cu-next{grid-column:1;justify-self:start;max-width:360px;padding:6px 13px 7px;text-align:left;font-size:15px;line-height:1.35}
 .cu-next b{display:block;font-size:17px;line-height:1.3;color:var(--cu-leaf)}
@@ -78,12 +79,21 @@ const FLATCSS = `
 .cu-between img{height:22px;image-rendering:pixelated}
 .cu-track{position:relative;width:200px;height:14px;background:var(--cu-black)}
 .cu-track i{position:absolute}
-.cu-zone{inset:3px 30%;background:var(--cu-line)}
-.cu-here{top:-5px;bottom:-5px;width:9px;margin-left:-4px;background:var(--cu-ink);border:2px solid var(--cu-black);transition:left .6s}
-.cu-off{background:var(--cu-warm)}
-.cu-way{top:1px;border:6px solid transparent;transition:left .6s}
-.cu-corner{grid-column:3;justify-self:end;display:grid;justify-items:end;gap:6px}
-.cu-day,.cu-tired{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 13px;font-size:16px}
+/* At work in the city, it goes in the corner, so it isn't on top of how much of the shift is left */
+.cu-hud .cu-city{grid-column:1;justify-self:start;gap:7px;padding:0 8px}
+.cu-hud .cu-city .cu-track{width:104px}
+.cu-fill{top:2px;bottom:2px}
+.cu-tick{top:2px;bottom:2px;width:2px;background:#24443a}
+.cu-noon{top:-3px;bottom:-3px;background:var(--cu-soft)}
+.cu-here{top:-5px;bottom:-5px;width:9px;margin-left:-4px;background:var(--cu-ink);border:2px solid var(--cu-black);transition:left 2s linear}
+.cu-gain{min-width:22px;text-align:center;font-size:17px}
+.cu-corner{grid-column:3;justify-self:end;display:grid;grid-template-columns:auto auto;justify-content:end;justify-items:end;gap:6px}
+.cu-tired{grid-column:1/-1}
+.cu-day,.cu-wildness{white-space:nowrap}
+.cu-wildness{gap:5px}
+.cu-wildness b{font-size:18px}
+.cu-wildness.cu-off{color:var(--cu-warm)}
+.cu-day,.cu-wildness,.cu-tired{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 13px;font-size:16px}
 .cu-day b{font-size:18px}
 .cu-day img{height:20px;image-rendering:pixelated}
 .cu-root .cu-toasts{bottom:14px}
@@ -113,9 +123,15 @@ const FLATCSS = `
 .cu-root:not(.cu-flat) .cu-do{order:2;flex-direction:column;align-items:flex-end}
 .cu-root:not(.cu-flat) .cu-hud{inset:8px 8px auto;grid-template-columns:auto minmax(0,1fr)}
 .cu-root:not(.cu-flat) .cu-between{grid-column:1;grid-row:1}
-.cu-root:not(.cu-flat) .cu-corner{grid-column:2;grid-row:1}
-.cu-root:not(.cu-flat) .cu-next{grid-column:1/-1;max-width:300px}
-.cu-root:not(.cu-flat) .cu-track{width:128px}
+.cu-root:not(.cu-flat) .cu-between{gap:7px;padding:0 8px}
+.cu-root:not(.cu-flat) .cu-corner{display:contents}
+.cu-root:not(.cu-flat) .cu-day{grid-column:2;grid-row:1;justify-self:end}
+.cu-root:not(.cu-flat) .cu-wildness{grid-column:1/-1;grid-row:2;justify-self:end}
+.cu-root:not(.cu-flat) .cu-tired{grid-row:3;justify-self:end}
+.cu-root:not(.cu-flat) .cu-next{grid-column:1/-1;grid-row:2;max-width:300px}
+.cu-root:not(.cu-flat) .cu-hud:has(.cu-wildness) .cu-next{max-width:min(300px,calc(100% - 112px))}
+.cu-root:not(.cu-flat) .cu-track{width:min(112px,27vw)}
+.cu-root:not(.cu-flat) .cu-day{padding:0 10px;gap:7px}
 .cu-root:not(.cu-flat) .cu-toasts{bottom:132px;max-width:44%}
 .cu-root:not(.cu-flat) .cu-tabs{gap:4px}
 .cu-root:not(.cu-flat) .cu-menu-top{gap:6px}
@@ -126,7 +142,7 @@ const FLATCSS = `
 .cu-flat .cu-hud{inset:6px var(--r) auto var(--l)}
 .cu-flat .cu-next{max-width:250px;padding:4px 10px 5px;font-size:13px;line-height:1.3}
 .cu-flat .cu-next b{font-size:15px}
-.cu-flat :is(.cu-between,.cu-day,.cu-tired){min-height:32px;font-size:14px}
+.cu-flat :is(.cu-between,.cu-wildness,.cu-day,.cu-tired){min-height:32px;font-size:14px}
 .cu-flat .cu-between img,.cu-flat .cu-day img{height:18px}
 .cu-flat .cu-track{width:140px;height:12px}
 .cu-flat .cu-toasts{left:calc(var(--l) + 100px);bottom:calc(var(--b) + 50px);max-width:40%;font-size:13px}
@@ -200,6 +216,9 @@ const FLATCSS = `
 .cu-flat .cu-actions .cu-keys button{padding:0 8px;font-size:13px}
 .cu-flat .cu-keys{gap:4px}
 .cu-flat .cu-track{width:110px}
+.cu-flat .cu-corner{grid-template-columns:auto}
+.cu-flat .cu-day{order:-1}
+.cu-flat .cu-city .cu-track{width:56px}
 }
 @media (max-width:620px){
 .cu-flat .cu-pocket{left:43%}
@@ -273,49 +292,70 @@ function Next({ step: [title, text, rows], late }) {
   );
 }
 
-// How wild he is, between the forest and the village, like on the map. Inside the middle part, everybody understands him.
-// The arrow is which way today is moving him.
-function Between({ wild, off, net, onClick }) {
-  const at = 100 - Math.max(2, Math.min(98, wild));
-  const says = `You're ${wild} wild${net ? `, and today is ${signed(net)} so far` : ""}. Below 30, the wolves can't understand you. Above 70, the village can't.`;
+// Where he's spent his day. The forest is on the left, like on the map. It starts in the middle every morning, and the
+// white mark moves toward whichever side he's on. Every whole point gets filled in, and counts when he wakes up.
+function DayBar({ n, at, most, city, onClick }) {
+  const spot = (v) => `${50 - (v / most) * 50}%`,
+    says = `Where you've spent your day: ${signed(n)} wildness so far. Time in the forest adds up to ${most}, and time in the village takes away up to ${most}.`;
   return (
-    <button className="cu-between" title={says} aria-label={`${says} Open your goals`} onClick={onClick}>
+    <button
+      className={city ? "cu-between cu-city" : "cu-between"}
+      title={says}
+      aria-label={`${says} Open your goals`}
+      onClick={onClick}
+    >
       <img src={ICONS.woods} alt="" />
       <span className="cu-track">
-        <i className="cu-zone" />
-        <i className={off ? "cu-here cu-off" : "cu-here"} style={{ left: `${at}%` }} />
-        {net !== 0 && (
+        <i
+          className="cu-fill"
+          style={{
+            left: spot(Math.max(0, n)),
+            right: `calc(100% - ${spot(Math.min(0, n))})`,
+            background: TINT[Math.sign(n) || 1],
+          }}
+        />
+        {Array.from({ length: most * 2 - 1 }, (_, i) => (
           <i
-            className="cu-way"
-            style={
-              net > 0
-                ? { left: `calc(${at}% - 19px)`, borderRightColor: TINT[1] }
-                : { left: `calc(${at}% + 7px)`, borderLeftColor: TINT[-1] }
-            }
+            key={i}
+            className={i === most - 1 ? "cu-tick cu-noon" : "cu-tick"}
+            style={{ left: `calc(${((i + 1) / (most * 2)) * 100}% - 1px)` }}
           />
-        )}
+        ))}
+        <i className="cu-here" style={{ left: spot(at) }} />
       </span>
       <img src={ICONS.homes} alt="" />
+      <span className="cu-gain">
+        <Wild n={n} />
+      </span>
+    </button>
+  );
+}
+// How wild he is right now. It turns orange once somebody can't understand him.
+function HowWild({ wild, off, onClick }) {
+  const says = `You're ${wild} wild. Below 30, the wolves can't understand you. Above 70, the village can't.`;
+  return (
+    <button
+      className={off ? "cu-wildness cu-off" : "cu-wildness"}
+      title={says}
+      aria-label={`${says} Open your goals`}
+      onClick={onClick}
+    >
+      <b>{wild}</b> wild
     </button>
   );
 }
 
 const TIRED = 12; // how little energy he has before it shows up
 function Hud({ ui, onGoals }) {
-  const step = ui.goals?.main || ui.goals?.three?.find((g) => g.step)?.step,
-    city = ui.lean?.city;
+  const step = ui.goals?.main || ui.goals?.three?.find((g) => g.step)?.step;
   return (
     <div className={ui.behind === "top" ? "cu-hud cu-behind" : "cu-hud"}>
       {step && <Next key={step[0]} step={step} late={!!ui.goals.three} />}
-      {ui.comfort && !city && (
-        <Between
-          wild={ui.comfort.wild}
-          off={ui.comfort.low || ui.comfort.high}
-          net={ui.today?.soFar?.net || 0}
-          onClick={onGoals}
-        />
-      )}
+      {ui.lean && <DayBar {...ui.lean} onClick={onGoals} />}
       <div className="cu-corner">
+        {ui.comfort && !ui.lean?.city && (
+          <HowWild wild={ui.comfort.wild} off={ui.comfort.low || ui.comfort.high} onClick={onGoals} />
+        )}
         <div className="cu-day" title={MOON[ui.moon]}>
           <span>
             Day <b>{ui.day}</b>
@@ -400,7 +440,7 @@ function QuestList({ list }) {
   );
 }
 
-// A bar from wild to tame, like the one at the top of the screen, with the middle filled in and one mark for everybody.
+// A bar from wild to tame, with the middle filled in and one mark for everybody.
 // Point at a mark, or tap it, to see whose it is.
 function Middle({ all }) {
   const [at, setAt] = useState(null), // where on the bar he's pointing, from 0 to 100

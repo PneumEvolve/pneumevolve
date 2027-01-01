@@ -2448,9 +2448,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
     shelf: {}, // what he bought in the forest, to sell at his shop
     spree: 0, // the last day he went
     // The old man's quest: 1 follow him, 2 chop your own tree, 3 build his workbench, 4 bring him logs until you're
-    // at 1, 5 saw one yourself, 6 build the first hut together, 7 done
+    // at 1, 5 saw one yourself, 6 build the first hut together, 7 give it to somebody
     woodQ: 0,
     woodTree: null, // the one he's going to show you
+    hutSeen: false, // he asked who the first hut is for
     manUp: false, // and he's working again
     carrot: 0,
     seeds: 0,
@@ -3948,7 +3949,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                   () =>
                     talk(
                       "You still can",
-                      "It sounds a little different than it used to.\n\nYour own comfort counts from now on, and it changes you like it changes everybody else. What the wolves do adds wildness, and what the people do takes it away. The bar at the top shows which side you're closer to, and your goals are in the menu.",
+                      "It sounds a little different than it used to.\n\nYour own comfort counts from now on, and it changes you like it changes everybody else. What the wolves do adds wildness, and what the people do takes it away. Where you spend your day counts too, and the bar at the top shows which way it's going. Next to the day is how wild you are, and your goals are in the menu.",
                       [
                         [
                           "Look both ways",
@@ -6082,7 +6083,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
       fishAsk() ||
       (whose() === "man" && !S.fill) ||
       (S.traderMet && !S.axe && !S.woodQ) ||
-      (S.axe && !S.woodQ && !S.manUp),
+      (S.axe && !S.woodQ && !S.manUp) ||
+      (S.woodQ === 7 && !S.manUp && (!S.hutSeen || handed())),
   };
   // The first time he walks in with raw meat
   function meatTalk() {
@@ -6651,15 +6653,61 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ],
     );
   }
-  function endTalk() {
+  // Looking at it, then giving it to somebody, and then it's his own turn
+  function handTalk() {
+    const late = sky() !== "light", // he's in his chair by then
+      look = late
+        ? "He isn't rocking. He's looking at the house that wasn't there before, and you look at it too. It goes on for so long that it gets a little embarrassing."
+        : "There's a house where there wasn't one before. You both look at it for so long that it gets a little embarrassing.",
+      pick = [
+        "Decide who gets it",
+        () => {
+          S.hutSeen = true;
+          askHut = null;
+          save();
+          hutList(newHut());
+        },
+      ];
+    if (handed()) return endTalk(late);
+    if (S.hutSeen)
+      return talk("The old man", "He points at the new hut. Then he points at you, and he waits.", [
+        pick,
+        ["Not yet", null],
+      ]);
     talk(
       "The old man",
-      "There's a house where there wasn't one before. You both look at it for so long that it gets a little embarrassing.\n\nThen he goes back to his chair. He looks at it, and walks right past it, toward the trees.",
+      `${look}
+
+Then he points at the tents. He points at the door. Then he points at you.`,
+      [pick],
+    );
+  }
+  function endTalk(late) {
+    const hut = S.huts.filter((h) => inVillage(h) && (h.who || h.mine)).at(-1),
+      p = hut && person(hut.who);
+    askHut = null;
+    talk(
+      p ? p.name : "The old man",
+      `${
+        p
+          ? `${He(p)} carries everything ${p.she ? "she" : "he"} owns inside. It only takes one trip.`
+          : hut
+            ? "It's yours. You look at it a little longer, just to make sure."
+            : "There's a house where there wasn't one before. You both look at it for so long that it gets a little embarrassing."
+      }
+
+${p ? "The old man watches the door close" : hut ? "The old man looks at the tents, and then at you" : "The old man nods at it"}. Then he ${
+        late
+          ? "leans his saw against his chair, where he can reach it in the morning."
+          : "goes back to his chair. He looks at it, and walks right past it, toward the trees."
+      }`,
       [
         [
           "Isn't it somebody else's turn?",
           () =>
-            talk("The old man", '"It is," he says. He doesn\'t even turn around.', [["Let him go", getUp]]),
+            talk("The old man", `"It is," he says. He doesn't even ${late ? "look up" : "turn around"}.`, [
+              [late ? "Say good night" : "Let him go", getUp],
+            ]),
         ],
       ],
     );
@@ -6691,6 +6739,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
       [["Keep going", save]],
     );
   }
+  // The one they built together, and whether it's somebody's by now
+  const newHut = () => freeHuts()[0] || S.huts.filter(inVillage).at(-1),
+    handed = () =>
+      !freeHuts().length || !inTents().length || S.huts.some((h) => inVillage(h) && (h.who || h.mine));
   // What he does while he's teaching
   function runOldMan(dt) {
     const p = person("man");
@@ -6698,6 +6750,9 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const me = boy(),
       close = !down && !hutIn && !shop && dist(p, me) < 80;
     p.over = true;
+    // The hut is done. It doesn't matter where he is, or how late it is. Then he waits until somebody has it.
+    if (S.woodQ === 7 && close && !scene && !resting() && (!S.hutSeen || handed()))
+      return void (scene = handTalk);
     if (sky() !== "light") return void to(p, homeOf(p), CFG.speed.man * 0.7, dt, 12);
     const go = (at, stop) => to(p, at, CFG.speed.man * 0.7, dt, stop),
       face = (o) => (p.f = o.x < p.x ? -1 : 1);
@@ -6726,7 +6781,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     // It has to be there, even if he took it apart
     if (S.woodQ === 3) markBench();
     const bench = hisBench() || S.sites.find((q) => q.k === "bench" && inVillage(q)),
-      hut = S.woodQ === 6 && S.sites.find((q) => q.k === "hut" && inVillage(q)),
+      hut = S.woodQ === 6 ? S.sites.find((q) => q.k === "hut" && inVillage(q)) : S.woodQ === 7 && newHut(),
       at = hut ? { x: hut.x + 32, y: hut.y + 12 } : bench && { x: bench.x + 24, y: bench.y + 5 };
     if (!at || !go(at, 7)) return;
     face(hut || bench);
@@ -6743,7 +6798,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
       pop(bench.x, bench.y - 24, `+${CFG.sawn} boards`, "#e0b98a");
       if (close) improve("craft", CFG.woodLesson);
     }
-    if (S.woodQ === 7 && close) scene = endTalk;
   }
   // The old man in the rocking chair
   function manTalk() {
@@ -6797,6 +6851,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         ],
         { ...o(["fillIt"]), gate: true },
       );
+    if (S.woodQ === 7 && !S.manUp) return handTalk();
     if (S.woodQ > 0 && !S.manUp)
       return talk(
         "The old man",
@@ -6808,7 +6863,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
           `He holds his hand out for the next log. He's holding up ${CFG.woodLogs} fingers, and ${S.sawn ? `${S.sawn} of them ${S.sawn > 1 ? "are" : "is"} bent` : "none of them are bent yet"}.`,
           "He moves over, so there's room for you at the workbench.",
           "He's counting the tents on his fingers.",
-          "He's waiting for you to come and look at it with him.",
         ][S.woodQ],
         [bye(["hello", "grows"])],
         o(["hello", "grows"]),
@@ -8013,7 +8067,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     S.sites = S.sites.filter((q) => q !== site);
     sfxAt("done", site);
     if (S.woodQ === 3 && site.k === "bench") scene = benchTalk;
-    if (S.woodQ === 6 && site.k === "hut") S.woodQ = 7;
+    if (S.woodQ === 6 && site.k === "hut" && inVillage(site)) S.woodQ = 7;
     if (site.k === "den") digDen();
     else if (site.k === "floor") {
       S.den.floors.push({ fire: null, bunk: false });
@@ -8559,9 +8613,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
         )
         .sort((p, q) => level(q, job) - level(p, job))
         .slice(0, CFG.whistle.most);
-  const names = (list) =>
+  // mid: it isn't the start of a sentence
+  const names = (list, mid) =>
     list
-      .map((b, i) => (i ? (b.human ? low1(b) : low(b.name)) : b.name))
+      .map((b, i) => (i || mid ? (b.human ? low1(b) : low(b.name)) : b.name))
       .join(", ")
       .replace(/, ([^,]*)$/, " and $1");
   function blow(id, job) {
@@ -13533,7 +13588,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         {
           // He's always right next to a workbench, so that comes before talking to him
           d: seated(person("man"))
-            ? dist(me, MAN)
+            ? dist(me, MAN) - (wants.man() ? 14 : 0)
             : siteHere() || [...S.benches, ...S.spots, ...S.looms].some((q) => dist(q, me) < 27)
               ? 999
               : free(person("man")),
@@ -16793,36 +16848,56 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (S.traderMet && !(S.woodQ === 7 && !S.manUp) && freeHuts().length && inTents().length)
         add(
           "Pick who gets the hut",
-          `There's an empty hut in the village, and ${names(inTents())} ${inTents().length > 1 ? "are" : "is"} in a tent. Go to its door and decide.`,
+          `There's an empty hut in the village, and ${names(inTents(), true)} ${inTents().length > 1 ? "are" : "is"} in a tent. Go to its door and decide.`,
         );
       if (!S.traderMet) add("The man in purple", "He's waiting next to his tent in the village.");
       else if (S.woodQ > 0 && S.woodQ < 7) {
-        const [title, text] = [
-          null,
-          [
-            "Follow the old man",
-            "He got up. He's walking over to the trees by his house, and he wants you to see this.",
-          ],
-          ["Chop down a tree", "Stand next to one and press E. The old man is watching."],
-          [
-            "Build the old man's workbench",
-            `He marked a spot next to his house. Bring it your log, and put it together. You have ${needs("bench")}.`,
-          ],
-          [
-            "Bring the old man logs",
-            `Chop down trees, and take the logs to his workbench. He turns them into boards. He's done ${S.sawn} of ${CFG.woodLogs}.`,
-          ],
-          ["Your turn to saw", "Bring a log to the old man's workbench, and saw it yourself."],
-          [
-            "Build the first hut together",
-            building("hut")
-              ? "You picked a spot. Bring it what it needs, and he'll build it with you."
-              : `Press C to pick a spot in the village, and the old man will come and help. You have ${needs("hut")}.`,
-          ],
-        ][S.woodQ];
+        const dark = sky() !== "light",
+          [title, text] = [
+            null,
+            [
+              "Follow the old man",
+              dark
+                ? "He's back in his chair for the night. He'll get up again in the morning, and he wants you to see something."
+                : "He got up. He's walking over to the trees by his house, and he wants you to see this.",
+            ],
+            ["Chop down a tree", "Stand next to one and press E. The old man is watching."],
+            [
+              "Build the old man's workbench",
+              `He marked a spot next to his house. Bring it your log, and put it together. You have ${needs("bench")}.`,
+            ],
+            [
+              "Bring the old man logs",
+              `Chop down trees, and take the logs to his workbench. He turns them into boards. He's done ${S.sawn} of ${CFG.woodLogs}.${dark ? " He'll start again in the morning." : ""}`,
+            ],
+            ["Your turn to saw", "Bring a log to the old man's workbench, and saw it yourself."],
+            [
+              "Build the first hut together",
+              building("hut")
+                ? `You picked a spot. Bring it what it needs, and he'll build it with you${dark ? " in the morning" : ""}.`
+                : `Press C to pick a spot in the village, and the old man will come and help. You have ${needs("hut")}.`,
+            ],
+          ][S.woodQ];
         add(title, text);
       } else if (S.woodQ === 7 && !S.manUp)
-        add("Look at it together", "The old man is waiting for you by his workbench.");
+        add(
+          ...(handed()
+            ? [
+                S.hutSeen ? "Show the old man" : "Look at it together",
+                `${sky() !== "light" ? "He's back in his chair, and he's still up" : newHut() ? "He's waiting next to the new hut" : "He's waiting by his workbench"}. He wants to ${newHut() ? "see who got it" : "talk about it"}.`,
+              ]
+            : S.hutSeen
+              ? [
+                  "Pick who gets the hut",
+                  `The old man wants to know who it's for, and ${names(inTents(), true)} ${inTents().length > 1 ? "are" : "is"} in a tent. Go to its door and pick somebody. You could keep it, too.`,
+                ]
+              : [
+                  "Look at it together",
+                  sky() !== "light"
+                    ? "The old man is back in his chair. Go and see him, even if it's late."
+                    : "The old man is waiting for you next to the new hut.",
+                ]),
+        );
       else if (!S.axe)
         add(
           "They need huts",
