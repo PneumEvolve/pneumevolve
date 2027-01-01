@@ -89,13 +89,17 @@ const FLATCSS = `
 .cu-root .cu-toasts{bottom:14px}
 .cu-actions .cu-mid{grid-template-rows:auto;grid-auto-rows:minmax(0,auto)}
 .cu-actions .cu-pocket{min-height:44px}
-.cu-actions .cu-spare{visibility:hidden}
+.cu-actions .cu-pocket .cu-spare button{background:#12241fd0;pointer-events:none}
 .cu-goals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:14px;align-items:start}
 .cu-goals .cu-goal,.cu-goals .cu-also,.cu-menu .cu-list{background:#0f211c}
 .cu-goals .cu-also button{padding:6px 12px;font-size:15px}
 .cu-goals .cu-also p{font-size:15px}
 .cu-menu .cu-list{padding:9px 12px 11px;font-size:15px}
 .cu-menu .cu-list li{padding-top:5px}
+.cu-menu .cu-checks{padding:0 12px 10px 24px;font-size:14px}
+.cu-menu .cu-checks b{color:inherit}
+.cu-menu .cu-checks small{display:block;color:var(--cu-soft)}
+.cu-menu .cu-checks .cu-done small{display:inline;margin-left:4px}
 .cu-menu .cu-sub{margin:20px 0 8px;font-size:17px;color:var(--cu-leaf)}
 .cu-menu .cu-sub small{display:inline;margin-left:8px;font-weight:400}
 .cu-menu .cu-more-buttons{margin:20px 0 0}
@@ -197,6 +201,9 @@ const FLATCSS = `
 .cu-flat .cu-keys{gap:4px}
 .cu-flat .cu-track{width:110px}
 }
+@media (max-width:620px){
+.cu-flat .cu-pocket{left:43%}
+}
 
 .cu-root .cu-step{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;width:132px;min-height:40px;padding:0;flex:0 0 auto;background:#0f211c;border:2px solid var(--cu-line);color:var(--cu-soft);font-weight:700;font-size:15px;box-shadow:none;transform:none;overflow:hidden;cursor:pointer;touch-action:manipulation}
 .cu-root .cu-step:hover{border-color:var(--cu-leaf)}
@@ -227,7 +234,7 @@ const HutSum = ({ sum }) => (
 // The one thing to do next. While he's still learning the game, the explanation stays open. After that it folds itself
 // up, and clicking on it brings it back. On a phone, it starts out folded by then.
 let folded = ""; // the last one that got folded, so it stays that way after a menu closes
-function Next({ step: [title, text], late }) {
+function Next({ step: [title, text, rows], late }) {
   const [open, setOpen] = useState(folded !== title && !(late && (isTall() || isFlat())));
   const fold = (on) => {
     folded = on ? "" : title;
@@ -252,6 +259,16 @@ function Next({ step: [title, text], late }) {
     >
       <b>{title}</b>
       {open && <Tint>{text}</Tint>}
+      {/* The whole checklist is in the menu */}
+      {open && rows && (
+        <span style={{ display: "block", color: "var(--cu-soft)" }}>
+          Still to go:{" "}
+          {rows
+            .filter(([done]) => !done)
+            .map(([, name]) => name.toLowerCase())
+            .join(", ")}
+        </span>
+      )}
     </button>
   );
 }
@@ -340,12 +357,30 @@ function Slider({ label, value, min = 0, max, onChange }) {
 }
 
 // ---------- The first page of the menu ----------
+// What's done and what isn't: [done, name, who does it, or how to get there]
+const Checks = ({ rows }) => (
+  <div className="cu-list cu-checks">
+    <ul>
+      {rows.map(([done, name, more]) => (
+        <li key={name} className={done ? "cu-done" : undefined}>
+          <span className="cu-box" aria-hidden="true">
+            {done ? "✓" : ""}
+          </span>
+          <span>
+            <b>{name}</b>
+            <span className="cu-hide">{done ? ", done. " : ", not yet. "}</span> <small>{more}</small>
+          </span>
+        </li>
+      ))}
+    </ul>
+  </div>
+);
 // A list of quests. The first one starts out open, and clicking on another one reads it.
 function QuestList({ list }) {
   const [open, setOpen] = useState({}); // what he clicked on: true to show it, false to hide it
   return (
     <ul className="cu-also">
-      {list.map(([title, text], i) => {
+      {list.map(([title, text, rows], i) => {
         const on = open[title] ?? i === 0;
         return (
           <li key={title}>
@@ -357,6 +392,7 @@ function QuestList({ list }) {
                 <Tint>{text}</Tint>
               </p>
             )}
+            {on && rows && <Checks rows={rows} />}
           </li>
         );
       })}
@@ -520,6 +556,7 @@ function GoalsPage({ ui, slot, onLog, onSaves, onSound }) {
 // What he's carrying: one box for each slot, and a double one for a log.
 // Clicking on something opens a little menu right above it.
 // Who works at a station. Only somebody who's following him can be put to work there.
+// It's also the list of who could live in a hut. Anybody can, wherever they are.
 const HAND = {
   display: "flex",
   alignItems: "center",
@@ -555,31 +592,30 @@ function Crew({ crew, act, fold }) {
       </button>
     );
   return (
-    <section className="cu-spot" aria-label="Who works here">
+    <section className="cu-spot" aria-label={crew.hut ? "Who lives here" : "Who works here"}>
       {crew.jobs.map((j) => (
         <div key={j.job} role="group" aria-label={j.name} style={{ margin: "10px 0" }}>
           <h3>
-            {crew.jobs.length > 1 ? j.name : "Who works here"}
+            {crew.jobs.length > 1 || crew.hut ? j.name : "Who works here"}
             <b>
               {j.here.length} of {j.most}
             </b>
           </h3>
-          {j.here.map(([id, name, n, note, pelt]) => (
+          {j.here.map(([id, name, n, note, pelt, free = true]) => (
             <div key={id} style={HAND}>
               <img src={face(id, pelt)} alt="" style={FACE} />
               <span style={{ flex: 1 }}>
                 <strong>{name}</strong>{" "}
-                <small>
-                  {n} {j.name.toLowerCase()}
-                  {note && `. ${note}`}
-                </small>
+                <small>{crew.hut ? note : `${n} ${j.name.toLowerCase()}${note ? `. ${note}` : ""}`}</small>
               </span>
-              <button
-                style={{ ...PLACE, width: "auto", marginTop: 0, border: "2px solid var(--cu-line)" }}
-                onClick={() => act.letGo(id)}
-              >
-                Let go
-              </button>
+              {free && (
+                <button
+                  style={{ ...PLACE, width: "auto", marginTop: 0, border: "2px solid var(--cu-line)" }}
+                  onClick={() => act.letGo(id)}
+                >
+                  {crew.hut ? (id === "boy" ? "Give it up" : "Move out") : "Let go"}
+                </button>
+              )}
             </div>
           ))}
           {j.near.map(([id, name, n, why, price, pelt]) =>
@@ -594,10 +630,9 @@ function Crew({ crew, act, fold }) {
               <button key={id} style={PLACE} onClick={() => act.assign(crew.id, j.job, id)}>
                 <img src={face(id, pelt)} alt="" style={FACE} />
                 <span>
-                  Put {name.replace(/^The /, "the ")} to work{" "}
+                  {crew.hut ? name : `Put ${name.replace(/^The /, "the ")} to work`}{" "}
                   <small>
-                    {n} {j.name.toLowerCase()}
-                    {price && `, ${price}`}
+                    {crew.hut ? price : `${n} ${j.name.toLowerCase()}${price ? `, ${price}` : ""}`}
                   </small>
                 </span>
               </button>
@@ -619,16 +654,16 @@ function Crew({ crew, act, fold }) {
   );
 }
 const PLAIN = { margin: 0, padding: 0, border: 0 }; // the save button's styles have the same class name
-// Only what he's carrying shows up. On a phone, the empty slots keep their place, so the buttons above them never move.
+// Every slot he has, with the empty ones at the end, so he can see how much more he could carry
 function Pocket({ pocket, onSlot, onDo }) {
   const { open } = pocket,
     seen = {},
-    spare = isTall() ? Math.max(0, pocket.max - pocket.filled) : 0;
+    spare = Math.max(0, pocket.max - pocket.filled);
   return (
     <div
-      className={pocket.slots.length > 6 ? "cu-pocket cu-many" : "cu-pocket"}
+      className={pocket.max > 6 ? "cu-pocket cu-many" : "cu-pocket"}
       role="group"
-      aria-label="What you're carrying"
+      aria-label={`What you're carrying: ${pocket.filled} of ${pocket.max} slots full`}
     >
       {pocket.slots.map(([id, name, n, wide]) => {
         const i = (seen[id] = (seen[id] ?? -1) + 1),
