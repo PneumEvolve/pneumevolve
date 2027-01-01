@@ -1077,6 +1077,22 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
           <img src={face(who.id, who.pelt)} alt="" />
           <span>
             <strong>{who.name}</strong>
+            {who.wild && (
+              <span
+                style={{ display: "block", fontSize: 15, lineHeight: 1.25 }}
+                title={`${who.wild[0]} wild${who.wild[1] === null ? "" : `, ${signed(who.wild[1])} last night`}. Under 30 is tame, and over 70 is wild.`}
+              >
+                <b style={{ color: who.wild[0] > 70 ? TINT[1] : who.wild[0] < 30 ? TINT[-1] : undefined }}>
+                  {who.wild[0]}
+                </b>{" "}
+                wild{" "}
+                {who.wild[1] !== null && (
+                  <>
+                    (<Wild n={who.wild[1]} />)
+                  </>
+                )}
+              </span>
+            )}
             <small>{who.doing}</small>
             {who.hungry && <small className="cu-warn">Hungry</small>}
           </span>
