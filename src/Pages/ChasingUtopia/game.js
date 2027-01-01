@@ -3082,14 +3082,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
     loadOf = (b, k = "meat") => roomIn({}, slotsOf(b), k),
     packMeat = () => wolves().reduce((a, w) => a + w.meat, 0),
     packHauler = () =>
-      wolves().some((w) => w.job === "haul" && !novice(w) && !tooTame(w) && (isPaid(w) || wage(w, "haul"))) &&
-      room("forest", "meat") > 0,
+      wolves().some(
+        (w) =>
+          w.job === "haul" && !novice(w) && !tooTame(w) && !tooHungry(w) && (isPaid(w) || wage(w, "haul")),
+      ) && room("forest", "meat") > 0,
     // Nobody hunts on a full stomach, unless a hauler is saving it for later
     packFull = () => !packHauler() && inPack().every((w) => !spare(w)),
     // Somebody comes by for whatever doesn't fit, so the hunters can stay out there
     fetched = () =>
       [...haulers("forest"), ...haulers("village")].some(
-        (h) => (h.human ? mayRoam(h) : !tooTame(h)) && (isPaid(h) || !extra(h) || wage(h, "haul")),
+        (h) =>
+          (h.human ? mayRoam(h) : !tooTame(h)) &&
+          !tooHungry(h) &&
+          (isPaid(h) || !extra(h) || wage(h, "haul")),
       ),
     // Hunters keep all they can carry. With a wolf hauling, the others only keep enough for breakfast.
     wantsMeat = (w) => (packHauler() && w.job !== "hunt" ? (w.meat ? 0 : 1) : spare(w)),
@@ -4274,28 +4279,43 @@ export function createGame(canvas, onUi, saveNo = 1) {
   const extra = (b, job = b.job) =>
     S.payKnown && WORK.includes(job) && job !== ownJob(b) && !cutOff(b) && !(novice(b) && b.job === job);
   const isPaid = (b, job = b.job) => (job === "guard" && forHens(b) ? b.hen : b.paid) === S.day;
-  // Which meat would pay for it: raw if there's enough, or cooked. A cook also needs something left to cook.
-  // Whoever is hungry works for free that day, because pay is food, and somebody has to go and make some.
-  function wage(b, job) {
+  // Whoever is hungry only does their own job, which is always free, even if they already got paid. So when the food runs
+  // out, the boy has to hunt and cook for them himself until there's some again.
+  const tooHungry = (b, job = b.job) =>
+    !!b.hungry && S.payKnown && WORK.includes(job) && job !== ownJob(b) && !cutOff(b);
+  // What would pay for it. People only take it cooked, or in copper once he's shown them what that is. Wolves, dogs and
+  // wildlings only take it raw, and a cook also needs something left to cook.
+  function wage(b, job, side = mySide(b)) {
+    if (tooHungry(b, job)) return null;
     if (job === "guard" && forHens(b)) return S.farm?.hens > 0 ? "hen" : null;
-    const side = mySide(b),
-      [raw, done] = [key(side, "meat"), key(side, "cooked")],
-      left = job === "cook" && !S.stove[side].n ? 1 : 0,
-      free = b.hungry ? "free" : null;
-    // People want it cooked, or in copper once he's shown them what that is. A cook can take it raw, and cook it himself.
+    const [raw, done] = [key(side, "meat"), key(side, "cooked")];
     if (b.human && !isKin(b))
-      return S.payCoin && S.copper >= CFG.wage
-        ? "copper"
-        : S[done] >= CFG.pay
-          ? done
-          : job === "cook" && S[raw] >= CFG.pay + left
-            ? raw
-            : free;
-    return S[raw] >= CFG.pay + left ? raw : S[done] >= CFG.pay && S[raw] >= left ? done : free;
+      return S.payCoin && S.copper >= CFG.wage ? "copper" : S[done] >= CFG.pay ? done : null;
+    return S[raw] >= CFG.pay + (job === "cook" && !S.stove[side].n ? 1 : 0) ? raw : null;
   }
   const price = (b) =>
-    !b.human || isKin(b) ? `${CFG.pay} meat` : S.payCoin ? `${CFG.wage} copper` : `${CFG.pay} cooked meat`;
+      !b.human || isKin(b)
+        ? `${CFG.pay} raw meat`
+        : S.payCoin
+          ? `${CFG.wage} copper`
+          : `${CFG.pay} cooked meat`,
+    untilFed = (b) => `until ${b.human ? low(He(b)) : "it"} eats`,
+    // Why somebody turns down a job he's trying to give them
+    refusal = (b, w, job) => {
+      if (tooHungry(b, job))
+        return `Too hungry. Only does ${b.human ? his(b) : "its"} own job ${untilFed(b)}`;
+      if (!able(b, job) || !extra(b, job)) return "";
+      // The farmer pays a wolf in chickens, but only on his side
+      const guards = job === "guard" && !b.human,
+        hens = guards && w.side === "village";
+      if ((hens ? b.hen : b.paid) === S.day) return "";
+      if (hens) return S.farm?.hens > 0 ? "" : "No chickens left to pay it";
+      return (guards ? held(w.side, "meat") >= CFG.pay : wage(b, job, w.side))
+        ? ""
+        : `Wants ${price(b)} first, and there isn't enough`;
+    };
   function payFor(b, job) {
+    if (tooHungry(b, job)) return false;
     if (!extra(b, job) || isPaid(b, job)) return true;
     const from = wage(b, job);
     if (!from) return false;
@@ -4303,11 +4323,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
       S.farm.hens--;
       b.hen = S.day;
       pop(b.x, b.y - 18, "one chicken", "#ffd0b8");
-      return true;
-    }
-    if (from === "free") {
-      b.paid = b.unpaid = S.day;
-      pop(b.x, b.y - (b.human ? 28 : 18), "working for food", "#ffe0b8");
       return true;
     }
     if (from === "copper") {
@@ -4319,14 +4334,13 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return true;
     }
     S[from] -= CFG.pay;
-    const cooked = from === key(mySide(b), "cooked");
-    S.pay[b.human && !isKin(b) && cooked ? "town" : "pack"] += CFG.pay;
+    S.pay[b.human && !isKin(b) ? "town" : "pack"] += CFG.pay;
     if (!b.human) b.cash = Math.min(CFG.trade.saves, (b.cash || 0) + CFG.pay);
     b.paid = S.day;
     pop(
       b.x,
       b.y - (b.human ? 28 : 18),
-      `-${CFG.pay} ${b.human && !isKin(b) && cooked ? "cooked meat" : "meat"}`,
+      `-${CFG.pay} ${b.human && !isKin(b) ? "cooked meat" : "raw meat"}`,
       "#ffb08c",
     );
     return true;
@@ -4372,7 +4386,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       if (b.human) return mySide(b) === "village" && b.scav >= 1 && canStore("village") ? "scav" : "rest";
       return !towny(b) && canHunt(b) ? "hunt" : null;
     }
-    if (novice(b)) return sky() === "light" ? "learn" : b.human ? "rest" : null;
+    if (novice(b) && !tooHungry(b)) return sky() === "light" ? "learn" : b.human ? "rest" : null;
     const set =
         (job === "trade"
           ? !!shopOf(tradeSide(b)) && mayTrade(b)
@@ -4398,7 +4412,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                     : job === "guard"
                       ? !!postOf(b) && mayGuard(b) && !(tooTame(b) && inForest(postOf(b)))
                       : !b.human),
-      able = set && (!extra(b, job) || isPaid(b, job) || wage(b, job));
+      able = set && !tooHungry(b, job) && (!extra(b, job) || isPaid(b, job) || wage(b, job));
     if (!able) job = ownJob(b);
     if (b.human) return job;
     if (!job) return null;
@@ -9040,7 +9054,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const b = by(who) || person(who),
       w = findWork(id);
     if (!b || !w || hisCrew() !== id || cantHear(b)) return;
-    if (!followers().includes(b) || unfit(b, w, job)) return;
+    if (!followers().includes(b) || unfit(b, w, job) || refusal(b, w, job)) return;
     if (crewOf(id, job).filter((o) => o !== b).length >= w.jobs[job]) return;
     rally?.ids.delete(b.id);
     putTo(b, id, job);
@@ -9070,8 +9084,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
   function backToWork(b) {
     const w = workOf(b);
-    if (w) putTo(b, w.id, b.work.job);
-    else setJob(b.id, ownJob(b) || "rest");
+    if (w) {
+      const no = refusal(b, w, b.work.job);
+      if (no) toast(`${b.name}: ${low(no)}.`);
+      putTo(b, w.id, b.work.job);
+    } else setJob(b.id, ownJob(b) || "rest");
   }
   // ---------- The bone whistle ----------
   // The best few at some kind of work who don't have a station come running. The ones he doesn't pick go back to
@@ -9213,12 +9230,16 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           ]),
           near: near
             .filter((b) => !here1.includes(b))
-            .sort((p, q) => !!unfit(p, w, job) - !!unfit(q, w, job) || level(q, job) - level(p, job))
+            .sort(
+              (p, q) =>
+                !!(unfit(p, w, job) || refusal(p, w, job)) - !!(unfit(q, w, job) || refusal(q, w, job)) ||
+                level(q, job) - level(p, job),
+            )
             .map((b) => [
               b.id,
               b.name,
               fmt(level(b, job)),
-              full ? "There's no room for anybody else" : unfit(b, w, job),
+              full ? "There's no room for anybody else" : unfit(b, w, job) || refusal(b, w, job),
               !able(b, job)
                 ? `free until ${b.human ? low(He(b)) : "it"} learns how`
                 : extra(b, job)
@@ -9544,6 +9565,46 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (near) return void (near.n += n);
     S.logs.push({ id: `l${S.day}-${Math.random().toString(36).slice(2, 7)}`, x: at.x, y: at.y + 7, n });
   }
+  // Nothing stays where nobody can get to it. Whatever is lying where something got built slides out from under it, to the
+  // closest spot that somebody can stand on, and in front of a house instead of behind it if it can.
+  let slidAt = -9;
+  function slideOut() {
+    if (Math.abs(clock - slidAt) < 0.5) return;
+    slidAt = clock;
+    const loose = [...S.logs, ...S.piles, ...S.bodies, ...sticks].filter((q) => q.id !== carving?.id);
+    if (!loose.length) return;
+    const built = blocks(),
+      houses = [
+        ...homes,
+        ...S.huts,
+        ...S.stores.filter((q) => q.shed),
+        ...S.sites.filter((q) => ["hut", "shed"].includes(q.k) && !q.at),
+      ],
+      // How far this spot is from the closest one somebody could stand on
+      off = (p) => {
+        const q = { x: p.x, y: p.y + 0.01 };
+        push(q, built);
+        return dist(q, p);
+      },
+      over = (p, up) => houses.some((h) => Math.abs(h.x - p.x) < 25 && p.y > h.y - up && p.y < h.y + 3);
+    for (const q of loose) {
+      if (off(q) < 5 && !over(q, 26)) continue;
+      let best = null;
+      for (let r = 3; r < 75; r += 3)
+        for (let a = 0; a < 6.28; a += 0.26) {
+          const p = { x: q.x + Math.sin(a) * r, y: q.y + Math.cos(a) * r },
+            far = r + (over(p, 48) ? 30 : 0);
+          if (best && best.far <= far) continue;
+          if (sideOf(p) !== sideOf(q) || [-12, 12].some((n) => wet(p.x + n, p.y)) || inStream(p.x, p.y))
+            continue;
+          if (off(p) < 1 && !over(p, 26)) best = { ...p, far };
+        }
+      if (best) Object.assign(q, { x: best.x, y: best.y });
+    }
+  }
+  // Somebody who keeps bumping into things on the way can reach a little farther, so they never run in circles forever
+  const armsOut = (b, stop) =>
+    stop + (clock - (b.bumped ?? -9) < 1 ? 5 * Math.max(0, (b.tries || 0) - 1) : 0);
   function takeLogs(q, n) {
     q.n -= n;
     if (q.n < 1) S.logs = S.logs.filter((o) => o !== q);
@@ -12006,7 +12067,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                   () =>
                     talk(
                       "You taught the wolves about jobs",
-                      `Every station is a job now. Have a wolf follow you while you do something, and it learns how. Then open the place where you do that, like a fire or a stockpile, and leave it there.\n\nTracking and hunting are free. Anything else costs ${CFG.pay} meat a day${places("forest").length ? " from the stockpile" : ". Right now, nobody has that much saved"}.\n\nOnce the people hear about this, they'll want the same deal, but cooked.`,
+                      `Every station is a job now. Have a wolf follow you while you do something, and it learns how. Then open the place where you do that, like a fire or a stockpile, and leave it there.\n\nTracking and hunting are free. Anything else costs ${CFG.pay} raw meat a day${places("forest").length ? " from the stockpile" : ". Right now, nobody has that much saved"}.\n\nOnce the people hear about this, they'll want the same deal, but cooked.`,
                       [["Keep going", save]],
                     ),
                 ],
@@ -12701,7 +12762,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     // Something is lying in the forest, and it has room for it. A chase comes first.
     const left = !b.load && !b.carry && !(job === "hunt" && quarry().some(ok)) && bite(b);
     b.bite = !!left;
-    if (left) return void (to(b, left, sp * 0.9, dt, 9) && handle(b, left, dt));
+    if (left) return void (to(b, left, sp * 0.9, dt, armsOut(b, 9)) && handle(b, left, dt));
     b.cut = 0;
     // Hunters bring home everything but their breakfast: when they're done for the day, or when they're full and
     // nobody hauls the rest
@@ -12814,7 +12875,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             e.at,
             sp * (0.8 + CFG.quick * (lv(b, "haul") - 1)),
             dt,
-            ["body", "log"].includes(b.load.from) ? 9 : 14,
+            armsOut(b, ["body", "log"].includes(b.load.from) ? 9 : 14),
           )
         )
           e.then();
@@ -13821,7 +13882,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const dx = t.x - p.x,
       dy = t.y - p.y,
       d = Math.hypot(dx, dy);
-    p.mv = d > stop;
+    p.mv = d > (then ? armsOut(p, stop) : stop);
     if (!p.mv) {
       if (then) then();
       else if (!p.with && !p.out) p.f = -1;
@@ -14504,6 +14565,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         l: "Chop down the tree",
         f: () => start({ chop: { i, t: 0 } }),
       };
+    // Last, so it's never in the way of something he does have room for
+    if (logs)
+      return hold("Pick up a log", logs, () =>
+        fullHands(
+          `A log takes up ${CFG.huge.log} spots, and you have ${Math.max(0, slots() - filled()) || "none"} open. ${putSome()}`,
+        ),
+      );
     return null;
   }
   // What pressing Space at a fire does
@@ -16831,6 +16899,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       watchSky();
     }
     const fire = ownFires().includes(lessonAt) ? lessonAt : null;
+    slideOut();
     wolves().forEach((b, i) => brain(b, i + 1, dt));
     S.kin.forEach((k) => (k.human ? personBrain(k, dt) : brain(k, k, dt)));
     for (const a of wolves())
@@ -17588,7 +17657,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (jobs.some(([known]) => !known))
       side(
         "A wolf for every job",
-        `Have a wolf follow you while you do one of these, and it learns how. Then take it to the place where you do that, and put it to work. Most jobs cost ${CFG.pay} meat a day.`,
+        `Have a wolf follow you while you do one of these, and it learns how. Then take it to the place where you do that, and put it to work. Most jobs cost ${CFG.pay} raw meat a day.`,
         jobs,
       );
     if (S.taught && !helpers.some((o) => (o.id !== "cook" && o.cook >= 1) || o.scav >= 1))
@@ -18218,7 +18287,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           ? "Hunting until the water goes down"
           : "Waiting for the water to go down";
     if (b.shopping) return "Going shopping";
-    if (novice(b) && !b.flee) return learning(b);
+    if (novice(b) && !b.flee && !tooHungry(b)) return learning(b);
     if (b.job === "trade" && !merchant(b) && !b.with)
       return !shopOf(tradeSide(b))
         ? "No shop to work in"
@@ -18226,11 +18295,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           ? `Has to be between ${CFG.deaf} and ${CFG.feral} wild to run a shop`
           : !day()
             ? "The shop is closed until morning"
-            : extra(b) && !isPaid(b) && !wage(b, "trade")
-              ? `Wants ${price(b)} first`
-              : seller(tradeSide(b)) === b
-                ? `Running the ${tradeSide(b) === "village" ? "shop" : "trading hut"}. ${soldAt(tradeSide(b))} of ${mostAt(b)} customers today`
-                : "On the way to the shop";
+            : tooHungry(b)
+              ? "Too hungry to run the shop"
+              : extra(b) && !isPaid(b) && !wage(b, "trade")
+                ? `Wants ${price(b)} first`
+                : seller(tradeSide(b)) === b
+                  ? `Running the ${tradeSide(b) === "village" ? "shop" : "trading hut"}. ${soldAt(tradeSide(b))} of ${mostAt(b)} customers today`
+                  : "On the way to the shop";
     if (retired(b))
       return seated(b)
         ? "Rocking in his chair"
@@ -18264,7 +18335,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (b.wait) return "Waiting for you on the bridge";
       if (b.with) return "Following you";
       const job = task(b),
-        broke = extra(b) && !isPaid(b) && !wage(b, b.job) ? `Wants ${price(b)} first. ` : "",
+        broke = tooHungry(b)
+          ? "Too hungry for extra work. "
+          : extra(b) && !isPaid(b) && !wage(b, b.job)
+            ? `Wants ${price(b)} first. `
+            : "",
         away = {
           hunt: pal(b) ? `Hunting with ${low(pal(b).name)}` : "Hunting in the forest",
           scav: `Scavenging in the ${inForest(b) ? "forest" : "village"}`,
@@ -18279,7 +18354,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (b.out)
         return broke + (inForest(b) || (away && job === "scav") ? away : `On ${his(b)} way to the forest`);
       const none = day() && !(job === "hunt" ? room(mine, "meat") > 0 : canStore(mine));
-      if (away) return none ? "There's no room for anything" : broke + rest;
+      if (away) return broke + (none ? "There's no room for anything" : rest);
       if (b.id === "hauler" && S.haulOff === S.day) return "Taking the day off";
       if (job === "haul") return broke + (day() ? (b.load ? carrying(b) : idle(b)) : rest);
       if (job === "cook" && day() && cookFull(mine)) return broke + cookFull(mine);
@@ -18337,19 +18412,21 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (b.job === "follow") return waiting(b) ? "Waiting for you at the bridge" : "Following you";
     if (b.job === "guard" && S.farm && mayGuard(b)) {
       if (sky() === "light") return b.x > riverX(b.y) ? "On the way home" : "Asleep until dusk";
-      if (postOf(b) && (isPaid(b) || wage(b, "guard"))) return chases[b.id] ? "Chasing a deer" : guarding(b);
+      if (postOf(b) && !tooHungry(b) && (isPaid(b) || wage(b, "guard")))
+        return chases[b.id] ? "Chasing a deer" : guarding(b);
     }
     const job = task(b),
       light = sky() === "light",
       // Why it isn't doing the extra job you gave it
-      stuck =
-        b.job === "guard"
+      stuck = tooHungry(b)
+        ? "Too hungry for extra work"
+        : b.job === "guard"
           ? !postOf(b)
             ? "Nowhere to guard. Build a guard post"
             : mayGuard(b)
               ? forHens(b)
                 ? "No chickens left to pay it"
-                : `Wants ${CFG.pay} meat from storage first`
+                : `Wants ${price(b)} from storage first`
               : "The farmer won't let it in without a collar"
           : b.job === "scav" && !mySides(b).some(canStore)
             ? tooTame(b) || S.stores.some((q) => sideOf(q) === "forest")
@@ -18366,7 +18443,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                     : b.job === "cook" && !fireOf(mySide(b))
                       ? "No fire to cook on"
                       : light && extra(b) && !isPaid(b) && !wage(b, b.job)
-                        ? `Wants ${CFG.pay} meat from storage first`
+                        ? `Wants ${price(b)} from storage first`
                         : b.job === "cook" && light && job !== "cook"
                           ? held(mySide(b), "meat")
                             ? "Nobody brings it any raw meat"
@@ -18443,7 +18520,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (!WORK.includes(job)) return "";
       if (!extra(b, job)) return "free";
       if (job === "guard" && forHens(b)) return "1 chicken a night";
-      return `${price(b)} a day${isPaid(b, job) ? (b.unpaid === S.day ? ", free today" : ", paid today") : b.hungry ? ", or free while there's no food" : ""}`;
+      return `${price(b)} a day${tooHungry(b, job) ? `, but not ${untilFed(b)}` : isPaid(b, job) ? ", paid today" : ""}`;
     };
   // Every skill somebody has at least started on: [the skill, its number, learned or not, is it their job right now]
   const emblems = (b) =>
@@ -18531,7 +18608,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       ? [
           ["Food", b.hungry ? "Didn't get any breakfast" : "Had breakfast"],
           ...friendly(b),
-          ["Works", b.human ? "Only in the forest. Gets paid in meat, like a wolf" : "Only in the village"],
+          [
+            "Works",
+            b.human ? "Only in the forest. Gets paid in raw meat, like a wolf" : "Only in the village",
+          ],
           [
             "Forgot",
             `How to ${b.human ? "cook, farm and craft" : "track and hunt"}, until ${b.human ? low(He(b)) : "it"} starts coming home`,
@@ -18544,7 +18624,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             [
               "Food",
               b.hungry
-                ? `No breakfast, so ${low(He(b))}'s half as quick, and works for free while there's no food`
+                ? `No breakfast, so ${low(He(b))}'s half as quick, and only does ${his(b)} own job`
                 : { berries: "Had berries", carrot: "Had carrots" }[b.ate] || "Had cooked meat",
             ],
             [
@@ -18579,12 +18659,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           ]
         : [
             ...friendly(b),
-            [
-              "Food",
-              b.hungry
-                ? "No breakfast, so it's half as quick, and works for free while there's no food"
-                : "Had breakfast",
-            ],
+            ["Food", b.hungry ? "No breakfast, so it's half as quick, and only hunts" : "Had breakfast"],
             [
               "People",
               b.wild <= CFG.feral
