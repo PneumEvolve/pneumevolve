@@ -1016,7 +1016,7 @@ function MenuTop({ title, hotkey, onClose }) {
 
 // Where last night's numbers came from: [label, got, worth, adds wildness (1) or takes it away (-1)]
 // For wolves and people, comfort is in its own column. For him, there's only wildness.
-function Parts({ parts, comfort }) {
+function Parts({ parts, comfort, calm }) {
   return (
     <ul className="cu-parts">
       {comfort && (
@@ -1043,6 +1043,12 @@ function Parts({ parts, comfort }) {
           )}
         </li>
       ))}
+      {calm && (
+        <li>
+          <span>{calm[0]}</span>
+          <Wild n={calm[1]} />
+        </li>
+      )}
     </ul>
   );
 }
@@ -1180,9 +1186,17 @@ function Card({ who, open, onOpen, onJob, corner, children }) {
             <div>
               <h3>
                 Last night: {who.comfort.have} comfort,{" "}
-                <Wild n={who.comfort.parts.reduce((a, [, got, , way]) => a + got * way, 0)}> wildness</Wild>
+                <Wild
+                  n={who.comfort.parts.reduce(
+                    (a, [, got, , way]) => a + got * way,
+                    who.comfort.calm?.[1] || 0,
+                  )}
+                >
+                  {" "}
+                  wildness
+                </Wild>
               </h3>
-              <Parts parts={who.comfort.parts} comfort />
+              <Parts parts={who.comfort.parts} calm={who.comfort.calm} comfort />
             </div>
           )}
         </div>

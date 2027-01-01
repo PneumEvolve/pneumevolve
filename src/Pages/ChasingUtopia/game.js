@@ -309,6 +309,20 @@ const TOOTH = paint(12, 10, [
   ["#f1f7e8", 5, 5, 2, 4],
   ["#f1f7e8", 8, 5, 2, 2],
 ]);
+// For a wolf: a strap with bones hanging off it
+const FANG = paint(12, 11, [
+  ["#0a1613", 1, 0, 10, 5],
+  ["#0a1613", 0, 1, 12, 3],
+  ["#0a1613", 2, 4, 3, 5],
+  ["#0a1613", 4, 4, 4, 7],
+  ["#0a1613", 7, 4, 3, 5],
+  ["#a9794b", 2, 1, 8, 1],
+  ["#7c5229", 1, 2, 10, 2],
+  ["#f1f7e8", 3, 4, 1, 4],
+  ["#f1f7e8", 5, 4, 2, 6],
+  ["#f1f7e8", 8, 4, 1, 4],
+  ["#b9c4c4", 6, 5, 1, 4],
+]);
 // The village's version: wooden beads, painted
 const BEADS = paint(12, 10, [
   ["#0a1613", 0, 0, 3, 5],
@@ -446,6 +460,7 @@ Object.assign(ICONS, {
   axe: AXE.toDataURL(),
   pole: POLE.toDataURL(),
   necklace: TOOTH.toDataURL(),
+  fang: FANG.toDataURL(),
   beads: BEADS.toDataURL(),
   cotton: COTTON.toDataURL(),
   cloth: CLOTH.toDataURL(),
@@ -978,20 +993,26 @@ export const CFG = {
   townTime: 20, // seconds in the village before it counts
   roam: 360, // how far a wolf goes from home to follow tracks
 
+  // Everything that makes somebody wilder or tamer is worth exactly 2, so one thing always cancels out another.
+  // On top of that, everybody gets this much closer to the middle every night.
+  calm: 1,
+
   // Comfort is counted every morning, one wolf at a time. The forest's comfort is everyone's added up.
   wolfComfort: {
     meal: 3,
-    pile: 3,
+    pile: 2,
     howl: 2,
-    hunt: 2,
-    fire: 3,
-    pet: 1,
-    treat: 3,
+    forest: 2, // a day in the forest. Everybody gets this or the village one, and nobody gets both
+    fire: 2,
+    pet: 2,
+    growl: 2, // he growled at it instead of petting it
+    treat: 2,
     collar: 2,
-    vest: 3, // little clothes
-    bed: 1,
+    fang: 2, // a collar made of bones, the opposite of a sparkly one
+    vest: 2, // little clothes
+    bed: 2,
     den: 4,
-    town: 3, // a day or a night of working in the village, or following him around it. It's the opposite of a day in the forest
+    town: 2, // a day in the village: living there, working there, or following him around it
     dinner: 2, // somebody called everybody to eat after sunset
     bell: 2, // with the bell. Howling is worth the same
   },
@@ -1022,14 +1043,14 @@ export const CFG = {
   room: {
     furbed: { worth: 2, at: ["bed"], way: 1 },
     woodbed: { worth: 2, at: ["bed"], way: -1 },
-    fire: { worth: 1, at: ["fire"], way: -1 }, // the same fire he builds anywhere else
-    tree: { worth: 1, at: ["left", "right"], way: 1 },
-    table: { worth: 1, at: ["left", "right"], way: -1 },
+    fire: { worth: 2, at: ["fire"], way: -1 }, // the same fire he builds anywhere else
+    tree: { worth: 2, at: ["left", "right"], way: 1 },
+    table: { worth: 2, at: ["left", "right"], way: -1 },
     sculpture: { worth: 2, at: ["left", "right"], way: 1 },
   },
   heapRoom: 9, // people in one village pile
   // Every comfort also makes somebody wilder (1) or tamer (-1), by exactly as much as it's worth.
-  // Anything that isn't here is just home, and doesn't change anybody.
+  // Anything that isn't here is just home or food, and doesn't change anybody.
   ways: {
     boy: {
       meal: 1,
@@ -1060,7 +1081,9 @@ export const CFG = {
     wolf: {
       pile: 1,
       howl: 1,
-      hunt: 1,
+      forest: 1,
+      growl: 1,
+      fang: 1,
       fire: -1,
       bed: -1,
       pet: -1,
@@ -1076,7 +1099,7 @@ export const CFG = {
     person: {
       howl: 1,
       forest: 1,
-      guard: 1,
+      village: -1,
       pelt: 1,
       necklace: 1,
       beads: -1,
@@ -1087,8 +1110,6 @@ export const CFG = {
       wildwork: 1,
       tamework: -1,
       wildroom: 1,
-      store: -1,
-      carrot: -1,
       bell: -1,
       tameroom: -1,
     },
@@ -1148,6 +1169,7 @@ export const CFG = {
     whistle: 0.12,
     pole: 0.12,
     necklace: 0.12,
+    fang: 0.12,
     tool: 0.15,
     clothbag: 0.2,
     toolbag: 0.2,
@@ -1182,6 +1204,7 @@ export const CFG = {
     whistle: 4,
     pole: 4,
     necklace: 4,
+    fang: 4,
     beads: 4,
     bag: 3,
     pelt: 4,
@@ -1249,17 +1272,18 @@ export const CFG = {
     store: 2,
     howl: 2,
     carrot: 2,
-    forest: 3,
-    guard: 1,
+    forest: 2, // a day in the forest: living there, working there, or following him there
+    village: 2, // and a day at home. Everybody gets one or the other
+    guard: 2,
     dinner: 2,
     bell: 2,
-    pelt: 3,
-    shirt: 3, // human clothes, the opposite of fur clothes
+    pelt: 2,
+    shirt: 2, // human clothes, the opposite of fur clothes
     necklace: 2, // made of bones
     beads: 2, // the village's own
     heap: 2,
     talk: 2, // he understood them, and gave them an answer that fits
-  }, // each night, for each person. forest is a day in the forest, guard is a wolf looking after the carrots, pelt is fur clothes, and heap is sleeping in the village pile
+  }, // each night, for each person. guard is a wolf looking after the carrots, pelt is fur clothes, and heap is sleeping in the village pile
   chop: 2.5, // seconds to chop down a tree
   // The farm. The farmer moves in once somebody in the village is this wild.
   farmWild: 15,
@@ -1398,7 +1422,7 @@ export const CFG = {
     },
     each: 3, // customers a day for every level of whoever runs the shop
     keep: 5, // it never sells the last few of anything
-    move: 3, // how much closer to the middle somebody gets from the other side's things. It's comfort, too
+    move: 2, // how much closer to the middle somebody gets from the other side's things. It's comfort, too
     lesson: 0.3, // what the boy learns from each customer the first time
     saves: 20, // the most copper anybody holds on to
     // When the boy works there himself
@@ -1419,7 +1443,7 @@ export const CFG = {
   // Working at the same station
   pair: {
     learn: 2, // how much faster somebody learns next to somebody better
-    along: 1, // comfort for a wolf and a person who worked together that day. It moves them both toward the middle
+    along: 2, // comfort for a wolf and a person who worked together that day. It moves them both toward the middle
     mixed: 1.5, // how much better a person and a wolf are together
     near: 160, // how close they have to be
   },
@@ -1627,6 +1651,12 @@ RECIPES.necklace = {
   needs: { bones: 2 },
   gives: { necklace: 1 },
 };
+RECIPES.fang = {
+  name: "Bone collar",
+  about: `For a wolf. +${CFG.wolfComfort.fang} comfort and +${CFG.wolfComfort.fang} wildness every night. Nobody can wear two collars.`,
+  needs: { bones: 2, fur: 1 },
+  gives: { fang: 1 },
+};
 RECIPES.beads = {
   name: "Village necklace",
   about: `Wooden beads, for you or somebody in the village. +${CFG.wear.neck} comfort and −${CFG.wear.neck} wildness every night. Nobody can wear two necklaces.`,
@@ -1719,6 +1749,7 @@ const TOWN = {
   pelt: "townPelt",
   bones: "townBones",
   necklace: "townNecklace",
+  fang: "townFang",
   beads: "townBeads",
   cotton: "townCotton",
   cloth: "townCloth",
@@ -1888,6 +1919,7 @@ const KINDS = [
   "pelt",
   "bones",
   "necklace",
+  "fang",
   "beads",
   "cotton",
   "cloth",
@@ -1916,6 +1948,7 @@ const GROUPS = {
       "pelt",
       "bones",
       "necklace",
+      "fang",
       "beads",
       "cloth",
       "shirt",
@@ -1978,6 +2011,8 @@ const THINGS = {
   townBones: "Bones",
   necklace: "Bone necklaces",
   townNecklace: "Bone necklaces",
+  fang: "Bone collars",
+  townFang: "Bone collars",
   beads: "Village necklaces",
   townBeads: "Village necklaces",
   cotton: "Cotton",
@@ -2210,6 +2245,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     wild: 100,
     dog: false,
     collar: false,
+    fang: false, // wolves: wearing a bone collar instead
     pelt: false, // people: wearing fur clothes
     neck: null, // people: "necklace" or "beads", and only the boy can wear a "collar"
     shirt: false, // or human clothes
@@ -2217,6 +2253,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     treated: false, // had a treat today
     tent: null, // people: which tent they sleep in
     petted: false,
+    growled: false, // instead of petting it
     last: null, // last night's comfort
     x: DEN.x,
     y: DEN.y,
@@ -2279,6 +2316,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     bones: 0,
     townBones: 0,
     necklace: 0,
+    fang: 0,
+    townFang: 0,
     townNecklace: 0,
     beads: 0,
     townBeads: 0,
@@ -3409,16 +3448,16 @@ export function createGame(canvas, onUi, saveNo = 1) {
     villageTotal = () => (S.goalsTold ? humanHalf() : 0) + comfortOf("village"),
     stored = (side = "village") => S[key(side, "meat")] + S[key(side, "cooked")],
     livesBy = (p) => (woodsy(p) ? "forest" : "village"),
+    // Where somebody's day counts: whoever lives in the forest, and whoever worked there or followed him there
+    forestDay = (p) => woodsy(p) || !!p.wentOut,
     storeLabel = (side) => `${CFG.storeNight} meat in storage (${side})`;
 
-  // Wolves who hunt, or already did today. Nobody else gets anything for what the pack catches.
-  const hunting = () => inPack().filter((w) => w.hunted || w.job === "hunt");
   // The most each side could have, with everything they know so far
   const humanBest = () => sum(CFG.humanHalf) - (S.fireKnown ? 0 : CFG.humanHalf.fire),
     villageBest = () => {
       const { howl, carrot, ...always } = CFG.villageComfort;
       for (const k of [
-        "forest",
+        "forest", // the village one is worth the same, and everybody gets one of them
         "guard",
         "dinner",
         "bell",
@@ -3434,15 +3473,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
         (S.goalsTold ? humanBest() : 0) +
         townies().length * (sum(always) + (S.townHowl ? howl : 0) + (S.farming ? carrot : 0)) +
         // Nobody over here has a pile for them, so there's less a tame wolf could get
-        wolves().filter(towny).length * (CFG.wolfComfort.meal + CFG.wolfComfort.howl)
+        wolves().filter(towny).length * (CFG.wolfComfort.meal + CFG.wolfComfort.town + CFG.wolfComfort.howl)
       );
     },
     forestBest = () => {
-      const { meal, pile, howl, hunt, fire } = CFG.wolfComfort;
+      const { meal, pile, howl, forest, fire } = CFG.wolfComfort;
       return (
         (S.goalsTold ? sum(CFG.wolfHalf) : 0) +
-        inPack().length * (meal + pile + howl + (forestLit() ? fire : 0)) +
-        hunting().length * hunt +
+        inPack().length * (meal + pile + forest + howl + (forestLit() ? fire : 0)) +
         S.people.filter(woodsy).length *
           (CFG.villageComfort.meal + CFG.villageComfort.forest + (S.townHowl ? CFG.villageComfort.howl : 0))
       );
@@ -3649,9 +3687,18 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
   }
   // What last night did to somebody, and how much of it really changed them
+  // Everybody also gets a little closer to the middle every night, all on their own
+  const calming = (b) => {
+      const far = (CFG.deaf + CFG.feral) / 2 - b.wild;
+      return Math.sign(far) * Math.min(CFG.calm, Math.abs(far));
+    },
+    calmWord = (n) => (n > 0 ? "Loosening up" : "Calming down"),
+    // How much last night moved somebody, all together
+    allPull = (b) => pull(b.last, b.human ? "person" : "wolf") + (b.calm || 0);
   function overnight(b, kind) {
     const was = b.wild;
-    shift(b, pull(b.last, kind));
+    b.calm = calming(b);
+    shift(b, pull(b.last, kind) + b.calm);
     b.drift = b.wild - was;
   }
   // Too wild for the village, but not all the way gone yet
@@ -4041,8 +4088,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     );
   }
   // The morning after the first dinner: what comfort does to a wolf
-  const howWild = (list, kind) =>
-    list.map((o) => `${o.name}: ${turn(pull(o.last, kind))}, now ${Math.round(o.wild)} wild`).join("\n");
+  const howWild = (list) =>
+    list.map((o) => `${o.name}: ${turn(allPull(o))}, now ${Math.round(o.wild)} wild`).join("\n");
   function wolfMorning(b) {
     S.wildWolf = true;
     const w = CFG.wolfComfort;
@@ -4055,14 +4102,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "Wild and tame",
-              `Comfort changes whoever gets it. Everybody is somewhere between 0 (tame) and 100 (wild).\n\nThings from the village take wildness away: a bed is −${w.bed}, being petted is −${w.pet}, and a fire is −${w.fire}. Things wolves have always done add it: howling is +${w.howl}, and catching something is +${w.hunt}.`,
+              `Comfort changes whoever gets it. Everybody is somewhere between 0 (tame) and 100 (wild).\n\nThings from the village take wildness away: a bed, being petted, and sleeping next to a fire are −${w.pet} each. Things wolves have always done add it: the pile, howling, and a day in the forest are +${w.howl} each. If somebody is getting too tame, you can growl at them instead of petting them.\n\nEverybody also gets ${CFG.calm} closer to the middle every night, all on their own.`,
               [
                 [
                   "Look at the wolves",
                   () =>
                     talk(
                       "Last night",
-                      `${howWild(wolves(), "wolf")}\n\nBetween ${CFG.deaf} and ${CFG.feral}, they get along with both sides. The forest has its own bar now, with a mark for every wolf.`,
+                      `${howWild(wolves())}\n\nBetween ${CFG.deaf} and ${CFG.feral}, they get along with both sides. The forest has its own bar now, with a mark for every wolf.`,
                       [["Keep going", save]],
                     ),
                 ],
@@ -4123,7 +4170,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         () =>
           talk(
             "It changes people too",
-            `It works the same way over here. Things from the forest add wildness: a fur pile is +${CFG.room.furbed.worth}, a day in the forest is +${v.forest}, and howling back is +${v.howl}. Things from the village take it away: a fire is −${CFG.room.fire.worth}, and a storehouse that's half full is −${v.store}.\n\n${howWild(two, "person")}`,
+            `It works the same way over here. Things from the forest add wildness: a fur pile, howling back, and a day in the forest are +${v.forest} each. Things from the village take it away: a fire and a day in the village are −${v.village} each.\n\nFood and a place to live make them happy, but they don't change anybody.\n\n${howWild(two)}`,
             [
               [
                 "Look at everybody",
@@ -4987,7 +5034,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const all = denSpots(),
       has = roomies().find((b) => taleOf(b) && near(ROOM.spots[all[b.id].s], 20));
     if (has) return { l: talkTo(has), f: taleOf(has).f };
-    const w = roomies().find((b) => S.home && !b.human && !b.petted && near(ROOM.spots[all[b.id].s], 17));
+    const w = roomies().find((b) => !b.human && mayTouch(b) && near(ROOM.spots[all[b.id].s], 17));
     if (w) return { l: "Pet " + low(w.name), f: () => pet(w) };
     return boy().mv ? null : bed;
   }
@@ -5449,7 +5496,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
     return [
       ...(S.stage === "play" || taleOf(b) ? [["talk", "Talk", first(b, () => wolfTalk(b))]] : []),
-      ...(S.home && !b.petted ? [["pet", "Pet", () => pet(b)]] : []),
+      ...(mayTouch(b) ? [["pet", "Pet", () => pet(b)]] : []),
+      ...(mayTouch(b) && S.wildWolf ? [["growl", "Growl", () => growlAt(b)]] : []),
       ...(pocket("treat") && !b.treated
         ? [["treat", `Give a treat (${pocket("treat")})`, () => treat(b)]]
         : []),
@@ -5463,6 +5511,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     pelt: "Fur clothes",
     shirt: "Human clothes",
     vest: "Little wolf clothes",
+    fang: "Bone collar",
     bags: "Little bag",
     clothbag: "Cloth bag",
     toolbag: "Tool backpack",
@@ -5511,10 +5560,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
               ...slot(
                 "neck",
                 "Neck",
-                b.collar && "collar",
-                ["collar"],
-                () => collar(b, true),
-                () => collar(b, false),
+                b.collar ? "collar" : b.fang && "fang",
+                ["collar", "fang"],
+                (k) => collar(b, k),
+                () => collar(b, null),
                 S.collarSeen,
               ),
             ]),
@@ -5730,11 +5779,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
     b.treated = true;
     pop(b.x, b.y - 18, tonight(CFG.wolfComfort.treat), "#ffcf8a");
   }
-  function collar(b, on) {
-    if (on) unpocket("collar", 1);
-    else if (!pocketIn("collar", 1)) return void (fullHands(), closeMenu());
-    b.collar = on;
-    if (on) pop(b.x, b.y - 18, "so shiny", "#ffe27a");
+  // k is which collar to put on, or null to take it off. The old one comes off first.
+  function collar(b, k) {
+    const was = b.collar ? "collar" : b.fang ? "fang" : null;
+    if (k) unpocket(k, 1);
+    if (was && !pocketIn(was, 1)) {
+      if (k) pocketIn(k, 1);
+      return void (fullHands(), closeMenu());
+    }
+    b.collar = k === "collar";
+    b.fang = k === "fang";
+    pop(b.x, b.y - 18, { collar: "so shiny", fang: "GRRR" }[k] || "brr", "#ffe27a");
   }
   // k is which bag to put on, or null to take it off. A tool comes out of a backpack before the backpack does.
   function packUp(b, k) {
@@ -6006,6 +6061,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const at = seenAt(b);
     pop(at.x, at.y - 18, "♥", "#ff9db0");
     pop(at.x, at.y - 30, tonight(CFG.wolfComfort.pet), "#ff9db0");
+  }
+
+  // The opposite. It's one or the other, once a day, and it works on a wolf who doesn't understand him anymore
+  const mayTouch = (b) => S.home && !b.petted && !b.growled;
+  function growlAt(b) {
+    b.growled = true;
+    b.f = boy().x < b.x ? -1 : 1;
+    const at = seenAt(b),
+      n = CFG.wolfComfort.growl;
+    pop(boy().x, boy().y - 30, "grrr", "#ffe27a");
+    pop(at.x, at.y - 18, { tame: "?!", middle: "grr?" }[soundOf(b)] || "GRRR", "#8fd07a");
+    pop(at.x, at.y - 30, `+${n} comfort, +${n} wildness tonight`, "#8fd07a");
+    sfx(voiceOf(b), { wait: 0.35 });
   }
 
   // ---------- Eating ----------
@@ -7939,7 +8007,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           );
         };
   function wolfTalk(b) {
-    const pet1 = S.home && !b.petted && !S.kin.includes(b) ? [["Pet it", () => (pet(b), changed(b)())]] : [];
+    const pet1 =
+      mayTouch(b) && !S.kin.includes(b)
+        ? [
+            ["Pet it", () => (pet(b), changed(b)())],
+            ...(S.wildWolf ? [["Growl at it", () => (growlAt(b), changed(b)())]] : []),
+          ]
+        : [];
     if (cantHear(b))
       return talk(nameOf(b), "It's all noise. You used to know what that meant.", [["Leave", null]], {
         voice: readMixed(b.dog ? "Woof!" : "Hrrm. Wuf.", S),
@@ -8007,6 +8081,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           ...(S.boneKnown && !S.whistle ? ["whistle"] : []),
           ...(S.fishKnown && !S.pole ? ["pole"] : []),
           ...(S.whistle ? ["necklace"] : []),
+          ...(S.whistle && S.wildWolf ? ["fang"] : []),
           ...(S.tooth && knowsWood() ? ["beads"] : []),
           "bag",
         ]
@@ -9317,6 +9392,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     whistle: "spot",
     pole: "spot",
     necklace: "spot",
+    fang: "spot",
     ...Object.fromEntries(Object.keys(TOOLS).map((k) => [k, "spot"])),
     clothbag: "loom",
     toolbag: "loom",
@@ -11576,6 +11652,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       done = () => {
         b.load = null;
         b.worked = true;
+        if (b.human && inForest(b)) b.wentOut = true;
         Object.assign(b, plan(b));
       },
       gone = () => ((b.load = null), null);
@@ -12294,6 +12371,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     pelt: "fur outfit",
     bones: "bone",
     necklace: "bone necklace",
+    fang: "bone collar",
     beads: "village necklace",
     cotton: "cotton",
     cloth: "cloth",
@@ -12322,6 +12400,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     pelt: "fur outfits",
     bones: "bones",
     necklace: "bone necklaces",
+    fang: "bone collars",
     beads: "village necklaces",
     cseeds: "bags of cotton seeds",
     shirt: "human outfits",
@@ -12610,6 +12689,8 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   const townDay = (w) =>
     w.town >= CFG.townTime ||
     (task(w) === "guard" && inVillage(postOf(w)) && (isPaid(w, "guard") || !extra(w, "guard")));
+  // Whoever lives over there is there all day anyway
+  const villageDay = (w) => towny(w) || townDay(w);
   function brain(b, i, dt) {
     const me = boy(),
       sp = CFG.speed.wolf * (b.hungry ? 0.7 : 1),
@@ -13653,7 +13734,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         ].find((o) => o.n > 0 && o.ready < CFG.stack);
     const busy = queue && (S.townFire || side1 === "forest") && payFor(p, job);
     if (p.out && job !== "haul") payFor(p, job);
-    if ((p.out || p.with) && inForest(p)) p.worked = true;
+    if ((p.out || p.with) && inForest(p)) p.worked = p.wentOut = true;
     const chase = p.with
       ? !p.wait && !resting() && prey.find((o) => o.left !== null && dist(o, me) < 95)
       : p.out &&
@@ -14866,6 +14947,22 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     told = now;
   }
   const todayOn = () => goalsOn() || (here() === "forest" ? S.home : S.cozyTown);
+  // Everybody gets something for their day. Where they spent it decides which way it changes them.
+  const dayRows = (all, worth) => {
+    const out = all.filter((b) => (b.human ? forestDay(b) : !villageDay(b))).length;
+    return [
+      ["A day in the forest", out, "wilder"],
+      ["A day in the village", all.length - out, "tamer"],
+    ]
+      .filter(([, n]) => n)
+      .map(([label, n, way]) => ({
+        label,
+        more: `${n} of ${all.length}, ${way}`,
+        done: true,
+        worth: worth * n,
+        each: worth,
+      }));
+  };
   // Today's list: what will count in the morning, and what's done so far
   function today() {
     const pack = inPack(),
@@ -14878,6 +14975,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       v = CFG.villageComfort,
       used = pack.filter(likesFire).length,
       pets = pack.filter((w) => w.petted).length,
+      growls = pack.filter((w) => w.growled).length,
       chats = folk.filter((p) => p.human && !merchant(p)),
       out = wolves().filter((w, i) => !towny(w) && scared(w, i + 1)).length,
       berries = S.eaten.berries || 0,
@@ -14988,17 +15086,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                 done: fed === n,
                 worth: c.meal * n,
               },
-              ...(S.wildWolf && hunting().length
-                ? [
-                    {
-                      label: "The pack catches something",
-                      more: `wilder, for the ${hunting().length === 1 ? "one who hunts" : `${hunting().length} who hunt`}`,
-                      done: S.caught,
-                      worth: c.hunt * hunting().length,
-                      each: c.hunt,
-                    },
-                  ]
-                : []),
+              ...(S.wildWolf ? dayRows([...pack, ...wildFolk], c.forest) : []),
               ...(S.dinnerKnown
                 ? [
                     {
@@ -15052,13 +15140,20 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                     },
                   ]
                 : []),
-              { label: "Pet each wolf", more: `${pets} of ${n}, tamer`, done: pets === n, worth: c.pet * n },
+              S.wildWolf
+                ? {
+                    label: "Pet or growl at each wolf",
+                    more: `${pets + growls} of ${n}`,
+                    done: pets + growls === n,
+                    worth: c.pet * n,
+                  }
+                : { label: "Pet each wolf", more: `${pets} of ${n}`, done: pets === n, worth: c.pet * n },
               // The people who live over here like it just as much as they did at home
               ...(wildFolk.length
                 ? [
                     {
                       label: storeLabel("forest"),
-                      more: `${stored("forest")} right now, for ${wildFolk.length === 1 ? low1(wildFolk[0]) : `the ${wildFolk.length} people over here`}, tamer`,
+                      more: `${stored("forest")} right now, for ${wildFolk.length === 1 ? low1(wildFolk[0]) : `the ${wildFolk.length} people over here`}`,
                       done: stored("forest") >= CFG.storeNight,
                       worth: v.store * wildFolk.length,
                       each: v.store,
@@ -15085,6 +15180,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                 done: folk.every(housed),
                 worth: v.home * folks,
               },
+              ...(S.wildTown ? dayRows(folk, v.village) : []),
               {
                 label: "Understand everybody, and answer",
                 more: `${chats.filter((p) => p.talked).length} of ${chats.length}`,
@@ -15095,7 +15191,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                 ? [
                     {
                       label: storeLabel("village"),
-                      more: `${stored()} right now, tamer`,
+                      more: `${stored()} right now`,
                       done: stored() >= CFG.storeNight,
                       worth: v.store * folks,
                     },
@@ -15125,7 +15221,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                 ? [
                     {
                       label: "A carrot with dinner",
-                      more: `${Math.min(S.townCarrot, folks)} of ${folks}, tamer`,
+                      more: `${Math.min(S.townCarrot, folks)} of ${folks}`,
                       done: S.townCarrot >= folks && (!S.dinnerKnown || called()),
                       worth: v.carrot * folks,
                     },
@@ -16137,16 +16233,18 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         meal: yes(!w.hungry, c.meal),
         pile: yes(!out[i] && !towny(w), c.pile),
         howl: yes(S.howled, c.howl),
-        // Only for the ones who were out there, not for whoever hauled or cooked all day
-        hunt: yes(S.caught && w.hunted, c.hunt),
+        // Where it spent the day: one or the other
+        forest: yes(!villageDay(w), c.forest),
         fire: yes(!towny(w) && (lamp || warm(w)), c.fire),
         pet: yes(w.petted, c.pet),
+        growl: yes(w.growled, c.growl),
         treat: yes(w.treated, c.treat),
         collar: yes(w.collar, c.collar),
+        fang: yes(w.fang, c.fang),
         vest: yes(w.vest, c.vest),
         bed: yes(S.beds[i] && !out[i] && !towny(w), c.bed),
         den: yes(S.den && !out[i] && !wildHome(w), c.den),
-        town: yes(townDay(w), c.town),
+        town: yes(villageDay(w), c.town),
         dinner: yes(w.dined, c.dinner),
         bell: yes(S.rung, c.bell),
         ...fromShop(w),
@@ -16206,8 +16304,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         store: yes(stored(livesBy(p)) >= CFG.storeNight, vc.store),
         howl: yes(S.howled && S.townHowl, vc.howl),
         carrot: yes(dinner[i], vc.carrot),
-        forest: yes(p.worked, vc.forest),
-        guard: yes(guarded, vc.guard),
+        forest: yes(forestDay(p), vc.forest),
+        village: yes(!forestDay(p), vc.village),
+        guard: yes(guarded && !woodsy(p), vc.guard),
         dinner: yes(p.dined, vc.dinner),
         bell: yes(S.rung, vc.bell),
         pelt: yes(p.pelt, vc.pelt),
@@ -16428,7 +16527,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const lost = F?.eaten || 0;
     if (F) F.eaten = 0;
     for (const x of [...S.beings, ...S.people, ...S.kin]) {
-      x.worked = x.hunted = x.petted = x.talked = x.treated = x.dined = false;
+      x.worked = x.wentOut = x.hunted = x.growled = x.petted = x.talked = x.treated = x.dined = false;
       x.town = 0;
       x.goal = null;
     }
@@ -16495,7 +16594,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             return {
               name: b.name,
               have: personTotal(b),
-              why: `${why(b.last, b.human ? { ...TOWN_WHY, store: storeLabel(b.lastSide || livesBy(b)) } : WOLF_WHY, kind)}${upDown(b.last, kind).some(Boolean) ? " = " : ". "}${turn(pull(b.last, kind))}, now ${Math.round(b.wild)} wild${woodsy(b) ? ". Lives in the forest" : towny(b) ? ". Lives in the village" : ""}`,
+              why: `${why(b.last, b.human ? { ...TOWN_WHY, store: storeLabel(b.lastSide || livesBy(b)) } : WOLF_WHY, kind, b.calm)}${b.calm || upDown(b.last, kind).some(Boolean) ? " = " : ". "}${turn(allPull(b))}, now ${Math.round(b.wild)} wild${woodsy(b) ? ". Lives in the forest" : towny(b) ? ". Lives in the village" : ""}`,
             };
           }),
       row = (k) => {
@@ -16558,7 +16657,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                     {
                       name: "You (wolf half)",
                       have: wolfHalf(),
-                      why: why({ ...S.mine, fire: 0, collar: 0 }, WOLF_WHY, "boy"),
+                      why: why({ ...S.mine, fire: 0, collar: 0, town: 0, bell: 0 }, WOLF_WHY, "boy"),
                     },
                   ]
                 : []),
@@ -16631,16 +16730,19 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     heap: "village pile",
     den: "den",
     howl: "howled",
-    hunt: "hunt",
+    hunt: "hunt", // his own
+    forest: "a day in the forest",
     fire: "fire",
     pet: "petted",
+    growl: "growled at",
     treat: "treat",
     collar: "collar",
+    fang: "bone collar",
     vest: "little clothes",
     pelt: "fur clothes",
     necklace: "bone necklace",
     bed: "its own bed",
-    town: "time in the village",
+    town: "a day in the village",
     dinner: "dinner",
     bell: "bell",
     tamegoods: "bought something from the village",
@@ -16669,6 +16771,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     howl: "howled",
     carrot: "carrot",
     forest: "a day in the forest",
+    village: "a day in the village",
     guard: "a wolf on guard",
     dinner: "dinner",
     bell: "bell",
@@ -16686,7 +16789,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     tameroom: "village things at home",
   };
   // {w:+3} adds wildness and {t:−3} takes it away. The page turns them into colors. What's only comfort comes first.
-  const why = (parts, names, kind) => {
+  const why = (parts, names, kind, calm) => {
     const got = Object.keys(names).filter((k) => parts[k]),
       way = (k) => CFG.ways[kind][k] || 0,
       list = (keys, say) => keys.map((k) => `${names[k]} ${say(k)}`).join(", ");
@@ -16696,7 +16799,12 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           got.filter((k) => !way(k)),
           (k) => `+${parts[k]} comfort`,
         ),
-        list(got.filter(way), (k) => `{${way(k) > 0 ? "w" : "t"}:${signed(way(k) * parts[k])}}`),
+        [
+          list(got.filter(way), (k) => `{${way(k) > 0 ? "w" : "t"}:${signed(way(k) * parts[k])}}`),
+          calm ? `${low(calmWord(calm))} {${calm > 0 ? "w" : "t"}:${signed(calm)}}` : "",
+        ]
+          .filter(Boolean)
+          .join(", "),
       ]
         .filter(Boolean)
         .join(". ") || "nothing"
@@ -17779,7 +17887,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (calmer && favorite(calmer))
       side(
         `${calmer.name} is turning into a dog`,
-        `It's ${Math.round(calmer.wild)} wild. At 0, it moves in with its favorite person, ${low1(favorite(calmer))}, and forgets how to hunt and track, but gets a lot better at hauling and guarding. ${calmer.collar && calmer.vest ? "Take off its collar and its clothes" : calmer.vest ? "Take off its clothes" : calmer.collar ? "Take off its collar" : "No more treats"} if you want it to stay a wolf.`,
+        `It's ${Math.round(calmer.wild)} wild. At 0, it moves in with its favorite person, ${low1(favorite(calmer))}, and forgets how to hunt and track, but gets a lot better at hauling and guarding. ${calmer.collar && calmer.vest ? "Take off its collar and its clothes" : calmer.vest ? "Take off its clothes" : calmer.collar ? "Take off its collar" : calmer.fang ? "Keep growling at it" : S.whistle ? "Make it a bone collar, or growl at it instead of petting it" : "Growl at it instead of petting it"} if you want it to stay a wolf.`,
       );
     if (waits && favorite(waits) && !housed(favorite(waits)))
       side(
@@ -18030,7 +18138,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       Growing: ["patch", "post"],
       Work: ["spot", "loom", "ground", "dock", "stand", "bench", "stock", "shed", "stall", "mailbox", "bell"],
       Tools: ["whistle", "pole", ...Object.keys(TOOLS)],
-      "Clothes and bags": "bag necklace beads pelt cloth shirt vest clothbag toolbag".split(" "),
+      "Clothes and bags": "bag necklace fang beads pelt cloth shirt vest clothbag toolbag".split(" "),
     }).flatMap(([name, ids]) => ids.map((id) => [id, name])),
   );
   const materials = () =>
@@ -18540,10 +18648,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     does: retired(b) ? "rest" : b.job, // for putting everybody in order
     // How wild they are, and how much of that came from last night
     wild: (b.human ? S.wildTown : S.wildWolf)
-      ? [
-          Math.round(b.wild),
-          isKin(b) || !b.last ? null : Math.round(b.drift ?? pull(b.last, b.human ? "person" : "wolf")),
-        ]
+      ? [Math.round(b.wild), isKin(b) || !b.last ? null : Math.round(b.drift ?? allPull(b))]
       : null,
     job: b.job === "hunt" && !b.pair ? "solo" : WORK.includes(b.job) ? "work" : b.job,
     doing: doing(b),
@@ -18683,6 +18788,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       : !b.human && S.wildWolf && b.last
         ? {
             have: sum(b.last),
+            calm: b.calm ? [calmWord(b.calm), b.calm] : null,
             parts: parts(
               b.last,
               CFG.wolfComfort,
@@ -18691,14 +18797,15 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                 pile: S.den ? "Slept with the pack" : "Slept in the pile",
                 ...(b.last.den ? { den: "Slept in the den" } : {}),
                 howl: "Howled",
-                ...(b.last.hunt || b.job === "hunt" ? { hunt: "Hunted with the pack" } : {}),
-                pet: "You petted it",
+                ...(b.last.forest ? { forest: "Spent the day in the forest" } : {}),
+                ...(b.last.growl ? { growl: "You growled at it" } : { pet: "You petted it" }),
                 ...(forestLit() ? { fire: "Fire" } : {}),
                 ...(b.last.treat ? { treat: "Had a treat" } : {}),
                 ...(b.last.collar ? { collar: "Wore a sparkly collar" } : {}),
+                ...(b.last.fang ? { fang: "Wore a bone collar" } : {}),
                 ...(b.last.vest ? { vest: "Wore little clothes" } : {}),
                 ...(b.last.bed ? { bed: "Slept in its own bed" } : {}),
-                ...(b.last.town ? { town: "Worked in the village" } : {}),
+                ...(b.last.town ? { town: "Spent the day in the village" } : {}),
                 ...(S.dinnerKnown ? { dinner: "Had dinner" } : {}),
                 ...(b.last.bell ? { bell: "Heard the bell" } : {}),
                 ...(b.last.tamegoods ? { tamegoods: "Bought something from the village" } : {}),
@@ -18711,6 +18818,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         : b.human && S.wildTown && b.last
           ? {
               have: personTotal(b),
+              calm: b.calm ? [calmWord(b.calm), b.calm] : null,
               parts: parts(
                 b.last,
                 CFG.villageComfort,
@@ -18720,7 +18828,8 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                   store: storeLabel(b.lastSide || livesBy(b)),
                   ...(S.townHowl ? { howl: "Howled" } : {}),
                   ...(S.farming ? { carrot: "Had a carrot" } : {}),
-                  ...(S.taught ? { forest: "Spent the day in the forest" } : {}),
+                  ...(b.last.forest ? { forest: "Spent the day in the forest" } : {}),
+                  ...(b.last.village ? { village: "Spent the day in the village" } : {}),
                   ...(b.last.guard ? { guard: "A wolf guarded the carrots" } : {}),
                   ...(S.dinnerKnown ? { dinner: "Had dinner" } : {}),
                   ...(S.chatted && !merchant(b) ? { talk: "Talked with you" } : {}),
@@ -19054,7 +19163,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         "Forest",
         listQuest(
           "forest",
-          `Wolves between ${CFG.deaf} and ${CFG.feral} wild take extra food to the village when it has less. A day or a night of work in the village is −${CFG.wolfComfort.town} wildness. At 0, a wolf turns into a dog.`,
+          `Wolves between ${CFG.deaf} and ${CFG.feral} wild take extra food to the village when it has less. A day in the forest is +${CFG.wolfComfort.forest} wildness, and a day in the village is −${CFG.wolfComfort.town}. Every night, everybody gets ${CFG.calm} closer to the middle on their own. At 0, a wolf turns into a dog.`,
         ),
       ),
       side(
@@ -19062,7 +19171,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         "Village",
         listQuest(
           "village",
-          `People between ${CFG.deaf} and ${CFG.feral} wild take extra food to the forest when it has less. A day in the forest is +${v.forest} wildness. At 100, they want to live there.`,
+          `People between ${CFG.deaf} and ${CFG.feral} wild take extra food to the forest when it has less. A day in the forest is +${v.forest} wildness, and a day in the village is −${v.village}. Every night, everybody gets ${CFG.calm} closer to the middle on their own. At 100, they want to live in the forest.`,
         ),
       ),
     ];
@@ -19838,6 +19947,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     pelt: PELT,
     bones: LITTLE_BONE,
     necklace: TOOTH,
+    fang: FANG,
     beads: BEADS,
     cotton: COTTON,
     cloth: CLOTH,
@@ -19917,10 +20027,19 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   function drawCollar(b, small, hop = 0) {
     const x = Math.round(b.x - cam.x + b.f * (small ? 1 : b.lie ? 3 : 4)),
       y = Math.round(b.y - cam.y - (small ? 7 : b.lie ? 6 : 10) - hop);
-    g.fillStyle = b.collar ? "#e24d8f" : "#c2542f";
+    g.fillStyle = b.collar ? "#e24d8f" : b.fang ? "#5d3a20" : "#c2542f";
     g.fillRect(x - 1, y, 3, small ? 4 : 5);
-    g.fillStyle = b.collar ? "#ff86b9" : "#e07a4f";
+    g.fillStyle = b.collar ? "#ff86b9" : b.fang ? "#a9794b" : "#e07a4f";
     g.fillRect(x - 1, y, 3, 1);
+    if (b.fang) {
+      // Three little bones, and the one in front hangs down
+      const front = b.f > 0 ? x + 1 : x - 1;
+      g.fillStyle = "#f7f4e6";
+      g.fillRect(x, y + 1, 1, 2);
+      g.fillRect(front, y + 2, 1, small ? 3 : 4);
+      g.fillStyle = "#c9c4b0";
+      g.fillRect(x, y + 3, 1, 1);
+    }
     if (!b.collar) return;
     g.fillStyle = "#fff6c9";
     if (((clock * 5) | 0) % 3) g.fillRect(x, y + (((clock * 5) | 0) % 4), 1, 1);
@@ -20625,7 +20744,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       y = (b.y - cam.y - a.a.height - 4) | 0;
     drawCarry(b, b.f * (small ? 8 : 12), (small ? -5 : -7) - hop);
     if (b.vest) drawVest(b, small, up + hop);
-    if (b.collar || b.dog) drawCollar(b, small, hop);
+    if (b.collar || b.fang || b.dog) drawCollar(b, small, hop);
     if (b.bag) {
       const bx = Math.round(b.x - cam.x - b.f * 2),
         by2 = Math.round(b.y - cam.y - (small ? 9 : 12) - hop + (b.lie ? 3 : 0));
@@ -20676,11 +20795,20 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       g.fillStyle = "#d8455f";
       for (let i = -4; i < 5; i += 4) g.fillRect(mid + i, neck + 1, 1, 6);
     }
-    if (b.collar || b.dog) {
-      g.fillStyle = b.collar ? "#e24d8f" : "#c2542f";
+    if (b.collar || b.fang || b.dog) {
+      g.fillStyle = b.collar ? "#e24d8f" : b.fang ? "#5d3a20" : "#c2542f";
       g.fillRect(mid - 4, neck, 8, 2);
-      g.fillStyle = b.collar ? "#ff86b9" : "#e07a4f";
+      g.fillStyle = b.collar ? "#ff86b9" : b.fang ? "#a9794b" : "#e07a4f";
       g.fillRect(mid - 4, neck, 8, 1);
+      if (b.fang) {
+        g.fillStyle = "#f7f4e6";
+        for (const [dx, h] of [
+          [-3, 2],
+          [-1, 3],
+          [1, 2],
+        ])
+          g.fillRect(mid + dx, neck + 1, 1, h);
+      }
       if (b.collar && ((clock * 5) | 0) % 3) {
         g.fillStyle = "#fff6c9";
         g.fillRect(mid - 4 + (((clock * 5) | 0) % 8), neck, 1, 1);
