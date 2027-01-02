@@ -986,8 +986,9 @@ export const CFG = {
 
   // Tracking
   marks: 3, // sets of prints in each trail
-  trails: 4, // trails in the forest at once
-  trailRegrow: 12, // seconds before a used trail is replaced
+  trails: 4, // trails in the forest at once, and one more for every new piece of forest
+  noTracks: 25, // seconds a day that a pair goes without any before it says so
+  trailRegrow: 18, // seconds before a used trail is replaced. Each one comes back by itself
   sniff: 13, // seconds a wolf spends on each set of prints, divided by its tracking skill
   manSniff: 5, // the same, for people. They only have the day
   townTime: 20, // seconds in the village before it counts
@@ -1217,7 +1218,7 @@ export const CFG = {
   logSpare: 4, // and storage always keeps this many slots free of logs
   sawn: 4, // boards from one log
   queue: 20, // meat you can put on a fire at once
-  stove: 10, // raw meat somebody else's cook wants next to the fire, if there's anybody to bring it
+  stove: 10, // raw meat haulers keep on a fire somebody cooks at. Other stations get what one stack takes
   branches: 20, // branches lying under the trees each morning
   townBranches: 5, // and in the village
 
@@ -1684,6 +1685,19 @@ RECIPES.vest = {
   needs: { cloth: 2 },
   gives: { vest: 1 },
 };
+// What a workbench and a fire are for
+RECIPES.board = {
+  name: "Boards",
+  about: "",
+  needs: { log: 1 },
+  gives: { board: CFG.sawn }, // more, for somebody who's better at it
+};
+RECIPES.cooked = {
+  name: "Cooked meat",
+  about: "One at a time, and only while you stand next to it.",
+  needs: { meat: 1 },
+  gives: { cooked: 1 },
+};
 RECIPES.bell = {
   name: "Dinner bell",
   about:
@@ -1695,10 +1709,11 @@ RECIPES.bell = {
 };
 RECIPES.mailbox = {
   name: "Mailbox",
-  about: "For writing to the city. They buy a lot at once, and they don't care who you are.",
+  about:
+    "For writing to the city. They buy a lot at once, and they don't care who you are. There's room for one on each side of the river, and then each one only takes care of its own side.",
   needs: { board: 3, branch: 2 },
   work: 5,
-  where: "village",
+  where: "any",
   big: -2,
 };
 const inRoom = (k) =>
@@ -2347,13 +2362,19 @@ export function createGame(canvas, onUi, saveNo = 1) {
     sent: {}, // what went to the city today
     hauled: {}, // and how much of that the haulers brought
     owedLot: {}, // furs and bones that didn't add up to a whole copper yet
-    // What haulers bring to the mailbox by themselves, and how much of it stays in each side's storage
-    standing: {
-      cooked: { on: false, keep: 25 },
-      fur: { on: false, keep: 10 },
-      bones: { on: false, keep: 10 },
-      board: { on: false, keep: 25 },
-    },
+    // What haulers bring to each mailbox by themselves, and how much of it stays in storage. While there's only one
+    // mailbox, what it says counts for both sides.
+    standing: Object.fromEntries(
+      ["forest", "village"].map((side) => [
+        side,
+        {
+          cooked: { on: false, keep: 25 },
+          fur: { on: false, keep: 10 },
+          bones: { on: false, keep: 10 },
+          board: { on: false, keep: 25 },
+        },
+      ]),
+    ),
     shift: null, // { day }: when they're expecting him at the weaving shop
     shifts: 0, // how many he's worked
     cityDay: 0, // the last day he worked there
@@ -2384,11 +2405,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     nap: null, // the pup is asleep somewhere else: { x, y, up, day }
     piles: [], // what he dropped: { id, x, y, has }. It stays there until he comes back for it
     took: { forest: {}, village: {} }, // what he's carrying from each side's storage. Putting it back there teaches nobody
-    front: null, // the wolf who leads the chase
-    // workbenches: { x, y, n: logs on it, left: seconds for this one, of, ready: boards }
-    // want: how many logs crafters should saw there. -1 is as many as they can
+    noTracks: 0, // the last day there weren't enough tracks for everybody
+    // Every crafting spot, loom, workbench and fire has has: { fur: 6 }, what's waiting there to be used, and
+    // out: { bags: 2 }, what's done.
+    // Workbenches also have want: how many logs crafters should saw there. -1 is as many as they can
     benches: [],
-    // Crafting spots and looms also have has: { fur: 6 }, what's waiting to be used, and out: { bags: 2 }, what's done
     ...Object.fromEntries(
       Object.keys(TOOLPICS).flatMap((k) => [
         [k, 0],
@@ -2438,8 +2459,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     noRoom: 0, // the last day a hauler said there was no room for meat
     // what's been caught and is still lying there: { id, k, x, y, whole, n: meat, f: furs, b: bones, man: people caught it, day }
     bodies: [],
-    // what's next to each fire for the cook: raw meat, and what's done
-    stove: { forest: { n: 0, ready: 0, left: 0, of: 1 }, village: { n: 0, ready: 0, left: 0, of: 1 } },
     heaped: false, // the pack has seen a stockpile
     caught: false, // the pack caught something today
     energy: 25,
@@ -2459,7 +2478,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     home: false, // he brought the idea back to the wolves
     cooked: 0,
     given: 0, // how much he has cooked on the town fire
-    hearth: { n: 0, want: 0, left: 0, of: 1, ready: 0 }, // what the boy has on the town fire
+    // the town fire. left: seconds until the cook is done with this piece, out of how many
+    hearth: { x: FIRE.x, y: FIRE.y, has: {}, out: {}, left: 0, of: 1 },
     fireKnown: false,
     phrases: [], // phrases the boy has learned
     words: [], // words he picked up from them
@@ -2616,11 +2636,8 @@ export function createGame(canvas, onUi, saveNo = 1) {
     rocking = null, // the chair he's in
     vend = null, // working at a shop: { side, t, of: when the next one gets there, next: who, line: [{ id, k, n, left }] }
     sewing = null, // what he's making: { k, t, of: seconds for each one, n: how many, made }
-    sawing = null, // the workbench he's standing at
     slotAt = null, // which slot's little menu is open: { k, i }
-    cooking = null, // the fire he's standing at
     moved = { by: {}, far: {}, raw: 0 }, // what he put away since he opened the storage
-    swapNote = "", // why something wouldn't move between him and a wolf
     storeId = null, // which stockpile he's looking into
     bodyId = 0,
     carving = null, // what he's harvesting: { id, t, of }
@@ -3493,7 +3510,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const stream = (t) => inVillage(t) && (t.y < 40 || (Math.abs(t.x - CFG.city.bridge) < 22 && t.y < 230));
     // Nothing grows right in front of a door
     const door = (t) => homes.some((h) => Math.abs(t.x - h.x) < 18 && t.y > h.y && t.y < h.y + 34);
-    trees.forEach((t, i) => (t.gone = !!t.thin || S.gone.includes(i) || stream(t) || door(t)));
+    // or right in front of a stone, where nobody would ever find it
+    const hidesStone = (t) => rocks.some((q) => Math.abs(t.x - q.x) < 18 && t.y > q.y + 3 && t.y < q.y + 47);
+    trees.forEach(
+      (t, i) => (t.gone = !!t.thin || S.gone.includes(i) || stream(t) || door(t) || hidesStone(t)),
+    );
     // The ones he planted remember it themselves
     bushes.forEach((q, i) => q.day === undefined && (q.gone = S.goneBush.includes(i)));
   };
@@ -3542,7 +3563,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     note(
       side === "e"
         ? `The village got bigger. There's room for ${CFG.landPeople} more people.`
-        : `The forest got bigger. There's room for ${CFG.landWolves} more wolves.`,
+        : `The forest got bigger. There's room for ${CFG.landWolves} more wolves, and one more set of tracks.`,
     );
     pop(boy().x, boy().y - 40, "new land!", "#ffe27a", true);
     save();
@@ -4329,7 +4350,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const [raw, done] = [key(side, "meat"), key(side, "cooked")];
     if (b.human && !isKin(b))
       return S.payCoin && S.copper >= CFG.wage ? "copper" : S[done] >= CFG.pay ? done : null;
-    return S[raw] >= CFG.pay + (job === "cook" && !S.stove[side].n ? 1 : 0) ? raw : null;
+    return S[raw] >= CFG.pay + (job === "cook" && !inIt(fireOf(side), "meat") ? 1 : 0) ? raw : null;
   }
   const price = (b) =>
       !b.human || isKin(b)
@@ -4455,13 +4476,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? !!shopOf(tradeSide(b)) && mayTrade(b)
           : b.human && (job !== "guard" || !!postOf(b))) ||
         (job === "cook"
-          ? mySides(b).some(
-              (side) =>
-                fireOf(side) &&
-                fireOf(side).n +
-                  (S.order[side] ? S.stove[side].n + (haulers(side).length ? held(side, "meat") : 0) : 0) >
-                  0,
-            )
+          ? mySides(b).some((side) => toCook(side, b))
           : job === "scav"
             ? mySides(b).some(canStore)
             : job === "haul"
@@ -4542,14 +4557,11 @@ export function createGame(canvas, onUi, saveNo = 1) {
     }
     let fed = 0;
     if (S.townHowl || S.rung) {
-      const st = S.stove.village,
-        mouths = S.people.length + S.kin.filter((k) => !k.human).length;
-      let left = st.ready + S.townCooked + plainMeals("village") - mouths;
+      const mouths = S.people.length + S.kin.filter((k) => !k.human).length;
+      let left = atFire("village") + S.townCooked + plainMeals("village") - mouths;
       for (const p of S.people) {
         if (left-- < 1) break;
-        if (st.ready > 0) st.ready--;
-        else if (S.townCooked >= 1) S.townCooked--;
-        else plainMeal("village");
+        if (!eatCooked("village")) plainMeal("village");
         p.dined = true;
         fed++;
         const at = whereIs(p);
@@ -4998,7 +5010,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       return { l: "Climb down", f: () => climb(1) };
     if (down.f && near(ROOM.up, 22)) return { l: "Climb up", f: () => climb(-1) };
     if (!down.f && near(ROOM.door, 16)) return { l: "Go outside", f: leaveDen };
-    if (fire && near(ROOM.fire, 24)) return fireButton(fire, "Use the fire");
+    if (fire && near(ROOM.fire, 24)) return { l: "Use the fire", f: () => useFire(fire) };
     const bed = { l: floor().bunk ? "Sleep in your bed" : "Sleep", f: () => sleepTalk(DOOR) };
     if (near(ROOM.bunk, 22) && floor().bunk) return bed;
     const all = denSpots(),
@@ -5214,10 +5226,10 @@ export function createGame(canvas, onUi, saveNo = 1) {
         );
       for (const [is, k, sec] of [
         [chop, "chop", 0.42],
-        [sawing, "saw", 0.5],
-        [cooking, "sizzle", 0.55],
+        [usingA("bench"), "saw", 0.5],
+        [usingA("fire"), "sizzle", 0.55],
         [working || wreck, "knock", 0.36],
-        [sewing, "sew", 0.3],
+        [sewing && !usingA("bench") && !usingA("fire"), "sew", 0.3],
         [grab, "rustle", 0.26],
         [fishing?.phase === "reel" && holding, "reel", 0.09],
         [carving, "cut", 0.3],
@@ -5630,7 +5642,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
   function openWho(b) {
     if (!b) return;
     whoId = b.id;
-    swapNote = "";
     hover = null;
     cv.style.cursor = "";
     openMenu("who");
@@ -5659,42 +5670,146 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // Wolves share what's in their mouths. People only let him into their pockets while they still understand him.
   const hasPockets = (b) => !b.mate && !(b.human && (retired(b) || merchant(b) || !S.tamed)),
     canSwap = (b) => hasPockets(b) && (!b.human || (!cantHear(b) && (boy().wild < CFG.feral || wildEnd(b))));
-  // Move one slot of something between him and somebody else
-  function swap(k, n, take) {
-    const w = who();
-    if (
-      menu !== "who" ||
-      !w ||
-      !canSwap(w) ||
-      !beside(w) ||
-      !(take ? onThem(w)[k] > 0 && k !== "log" : PART[k])
-    )
-      return;
-    swapNote = "";
-    if (take) {
-      n = pocketIn(k, Math.min(n, onThem(w)[k]));
-      // What it's hauling comes last
-      const own = Math.min(n, w[k] || 0),
-        load = n - own;
-      if (own) w[k] -= own;
-      if (load) {
+  // ---------- Slots next to each other ----------
+  // Wherever his slots are next to something else's, things go back and forth the same way: storage, every station, and the
+  // wolves and people who let him. This is what's on the other side:
+  // has: what's in there. goes(k): does that belong there? no(k): what it says if it doesn't. most(k): how many more fit.
+  // full(has): would that be too much? move(k, n): put n in, or take them out if it's less than 0.
+  function across() {
+    const side = here();
+    if (menu === "store") {
+      const q = openPlace(side);
+      return (
+        q && {
+          id: q.id,
+          has: q.has,
+          boxes: boxes(q.has, q.size),
+          goes: (k) => !!q.keep[groupOf(k)],
+          no: (k) => `${q.name} isn't for ${low(THINGS[k])}. You can change that below.`,
+          most: (k) => spaceFor(q, k),
+          full: (o) => usedBy(o) > Math.max(q.size, usedBy(q.has)),
+          move: (k, n) => nowHas(q, side, k, pocket(k) - n),
+        }
+      );
+    }
+    if (menu === "station" && station) {
+      const q = station,
+        makes = known().filter((k) => MADE_AT[k] === stationKind(q)),
+        needs = (m) => Math.max(0, ...makes.map((k) => (RECIPES[k].needs[m] || 0) * unitsOf(k)));
+      return {
+        id: "station",
+        has: stocked(q),
+        boxes: boxes(stocked(q), 3),
+        goes: (k) => needs(k) > 0,
+        no: (k) => `Nothing here takes ${low(THINGS[k])}.`,
+        most: (k) => Math.max(CFG.stove, needs(k)) - inIt(q, k),
+        full: () => false,
+        move: (k, n) => {
+          if (n > 0) return (unpocket(k, n), addTo(q, "has", k, n));
+          n = pocketIn(k, -n);
+          const done = Math.min(n, doneIn(q, k));
+          if (done) lessOf(q.out, k, done);
+          if (n > done) lessOf(q.has, k, n - done);
+        },
+      };
+    }
+    const w = menu === "who" && who();
+    if (!w || !canSwap(w) || !beside(w)) return null;
+    const mouth = !w.human && !w.bag;
+    return {
+      id: w.id,
+      has: onlySome(onThem(w)),
+      boxes: boxes(onThem(w), slotsOf(w)),
+      goes: (k) => !!PART[k] && (k === "meat" || !mouth),
+      no: (k) =>
+        mouth && PART[k]
+          ? "It only carries raw meat, unless it has a bag."
+          : `${w.human ? He(w) : "It"} only carries raw meat, furs and bones.`,
+      most: (k) => (k === "meat" ? spare(w) : bagRoom(w, k)),
+      // Logs are for whoever is dragging them
+      keeps: (k) => k === "log",
+      full: (o) => usedBy(o) > Math.max(slotsOf(w), usedBy(onThem(w))),
+      move: (k, n) => {
+        if (n > 0) {
+          unpocket(k, n);
+          w[k] = (w[k] || 0) + n;
+          return;
+        }
+        n = pocketIn(k, -n);
+        // What it's hauling comes last
+        const own = Math.min(n, w[k] || 0),
+          load = n - own;
+        if (own) w[k] -= own;
+        if (!load) return;
         w.carry[k] -= load;
         if (!w.carry[k]) delete w.carry[k];
         if (!Object.keys(w.carry).length) w.carry = null;
         if (w.fresh?.[k]) w.fresh[k] = Math.min(w.fresh[k], w.carry?.[k] || 0);
-      }
-      if (!n) swapNote = "You can't carry any more.";
-    } else {
-      n = Math.min(n, pocket(k), k === "meat" ? spare(w) : bagRoom(w, k));
-      if (n > 0) unpocket(k, n);
-      w[k] += Math.max(0, n);
-      if (n < 1)
-        swapNote =
-          k !== "meat" && !w.bag && !w.human
-            ? "It only carries raw meat, unless it has a bag."
-            : `${w.human ? He(w) : "It"} can't carry any more.`;
-    }
-    emit();
+      },
+    };
+  }
+  // What the page needs to draw both sides, and to know what a click would do
+  const tradeMenu = () => {
+    const o = across();
+    if (!o) return null;
+    const kinds = [...new Set([...Object.keys(S.pocket), ...Object.keys(o.has)])].filter((k) =>
+      KINDS.includes(k),
+    );
+    return {
+      id: o.id,
+      theirs: o.boxes,
+      mine: boxes(S.pocket, slots()),
+      // { how many he could give, how many he could take, what it says if it can't go there, and if it has to stay there }
+      can: Object.fromEntries(
+        kinds.map((k) => [
+          k,
+          {
+            give: o.goes(k) ? Math.max(0, Math.min(pocket(k), o.most(k))) : 0,
+            take: o.keeps?.(k) ? 0 : Math.min(o.has[k] || 0, fits(k)),
+            no: o.goes(k) ? "" : o.no(k),
+            stays: !!o.keeps?.(k),
+          },
+        ]),
+      ),
+      tip: makeRoom(),
+    };
+  };
+  // One slot at a time: put is from his side to the other one
+  function moveSlot(k, n, put) {
+    const o = across();
+    if (!o || !KINDS.includes(k)) return;
+    n = put
+      ? Math.min(n, pocket(k), o.goes(k) ? o.most(k) : 0)
+      : Math.min(n, o.keeps?.(k) ? 0 : o.has[k] || 0, fits(k));
+    if (!(n > 0)) return;
+    o.move(k, put ? n : -n);
+    if (!firstTaste()) emit();
+  }
+  // Trade stacks when there's no room to move them: what he gives, and what he gets, as [what, how many].
+  // Nothing moves unless all of it fits. Returns what's wrong: "no" if what he's giving doesn't go there, and "give" or
+  // "get" if he has to give or get another stack first, like for a log that takes two slots.
+  function swapStacks(give, get) {
+    const o = across();
+    if (!o) return "gone";
+    const mine = { ...S.pocket },
+      theirs = { ...o.has },
+      pass = (from, to, all) =>
+        all.every(([k, n]) => {
+          if (!KINDS.includes(k) || !(n > 0) || !(from[k] >= n)) return false;
+          if (!(from[k] -= n)) delete from[k];
+          to[k] = (to[k] || 0) + n;
+          return true;
+        });
+    if (!pass(mine, theirs, give) || !pass(theirs, mine, get)) return "gone";
+    if (get.some(([k]) => o.keeps?.(k))) return "gone";
+    if (give.some(([k]) => !o.goes(k))) return "no";
+    if (usedBy(mine) > Math.max(slots(), filled())) return "give";
+    if (o.full(theirs)) return "get";
+    // What he gives goes first, so there's room for the rest
+    const change = KINDS.map((k) => [k, pocket(k) - (mine[k] || 0)]).filter(([, n]) => n);
+    for (const [k, n] of change.sort((a, b) => b[1] - a[1])) o.move(k, n);
+    if (!firstTaste()) emit();
+    return "";
   }
   function whoMenu() {
     const b = who(),
@@ -5719,14 +5834,14 @@ export function createGame(canvas, onUi, saveNo = 1) {
         : {
             near: near && canSwap(b),
             who: b.human ? He(b) : "It",
+            trade: tradeMenu(),
             note:
               near && !canSwap(b)
                 ? deaf()
                   ? `${He(b)} doesn't understand what you want.`
                   : `You're too wild for ${him(b)} to let you do that. It has to be less than ${CFG.feral}.`
-                : swapNote,
+                : "",
             theirs: boxes(onThem(b), slotsOf(b)),
-            mine: boxes({ meat: pocket("meat"), fur: pocket("fur"), bones: pocket("bones") }, 0),
           },
       hint: near
         ? ""
@@ -6259,7 +6374,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       (S.four === 2
         ? S.day > S.fourDay
         : S.four === 1
-          ? pocket("cooked") + S.hearth.ready > 0
+          ? pocket("cooked") + doneIn(S.hearth, "cooked") > 0
           : !S.townFire || S.tasted),
     man: () =>
       (S.flood?.told === 1 && !S.flood.up) ||
@@ -6510,7 +6625,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
     const o = (line, more) => ({ line, who: "cook", again: cookTalk, ...more }),
       raw = pocket("meat"),
       // He can take it right off the fire, too
-      done = pocket("cooked") + S.hearth.ready;
+      done = pocket("cooked") + doneIn(S.hearth, "cooked");
     S.village = true;
     if (!S.seenMeat)
       return talk(
@@ -6570,12 +6685,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     if (!S.tasted)
       return talk(
         "The cook",
-        S.hearth.ready && !fits("cooked")
+        doneIn(S.hearth, "cooked") && !fits("cooked")
           ? pocket("berries")
             ? "He points at your meat on the fire. Then he points at your berries, and pretends to chew."
             : "He points at your meat on the fire. Then he points at your hands, and opens his own."
           : "He points at the fire. Then he points at you.",
-        [[S.hearth.ready && !fits("cooked") ? "Look at your hands" : "Point at yourself", null]],
+        [[doneIn(S.hearth, "cooked") && !fits("cooked") ? "Look at your hands" : "Point at yourself", null]],
         o(["learn"]),
       );
     if (S.four < 1) return fourTalk();
@@ -6592,7 +6707,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
                     n = Math.min(n, done, CFG.four - S.fourN);
                     const mine = Math.min(n, pocket("cooked"));
                     if (mine) unpocket("cooked", mine);
-                    S.hearth.ready -= n - mine;
+                    if (n > mine) lessOf(S.hearth.out, "cooked", n - mine);
                     S.fourN += n;
                     pop(person("cook").x, person("cook").y - 30, `${S.fourN} of ${CFG.four}`, "#ffcf8a");
                     if (S.fourN >= CFG.four) feast();
@@ -6652,7 +6767,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         // The game never tells you to do this
         ...(S.taught && c.job !== "follow" ? [[`Say "${PHRASES.letsGo.la}"`, () => askCook(c)]] : []),
         ...(c.job === "follow" ? [["Go back to your fire", () => setJob("cook", "cook")]] : []),
-        ...(S.taught && c.job === "cook" ? [["Orders for the cook", () => openOrders("village")]] : []),
+        ...(S.taught && c.job === "cook" ? [["Orders for the cook", () => openStation(S.hearth)]] : []),
       ];
     if (sayingOf(c)) return smallTalk(c, jobs);
     talk(
@@ -7161,7 +7276,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     p.craft = Math.max(p.craft || 0, CFG.lumberjack);
     talk(
       "The old man went back to work",
-      `Crafting is his own job, so he does it for free. He makes boards at his workbench. If you want something built, put him to work at a crafting spot instead: whoever works there builds what you pick a spot for, once a hauler brought everything it needs.\n\nHe can learn everything else too, and he can go wild like anybody else. He still sits in his chair at night.`,
+      `Crafting is his own job, so he does it for free. He makes boards at his workbench. Anybody who crafts also stops to build what you pick a spot for, once a hauler brought everything it needs.\n\nHe can learn everything else too, and he can go wild like anybody else. He still sits in his chair at night.`,
       [["Keep going", save]],
     );
   }
@@ -7265,13 +7380,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (!at || !go(at, 7)) return;
     face(hut || bench);
     if (S.woodQ === 4) {
-      if (S.sawn >= CFG.woodLogs || !bench.n) return;
+      if (S.sawn >= CFG.woodLogs || !inIt(bench, "log")) return;
       p.sn = (p.sn || 0) + dt;
       if (p.sn < CFG.sawTime) return;
       p.sn = 0;
-      bench.n--;
+      lessOf(bench.has, "log", 1);
       S.sawn++;
-      bench.ready += CFG.sawn - stash("village", "board", CFG.sawn);
+      addTo(bench, "out", "board", CFG.sawn - stash("village", "board", CFG.sawn));
       S.got.townBoard = (S.got.townBoard || 0) + CFG.sawn;
       pop(bench.x, bench.y - 24, `+${CFG.sawn} boards`, "#e0b98a");
       if (close) improve("craft", CFG.woodLesson);
@@ -7443,36 +7558,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       else S.got[k] = (S.got[k] || 0) + now - was;
     }
   }
-  // Trade stacks when there's no room to move them: what he gives, and what he gets, as [what, how many].
-  // Nothing moves unless all of it fits. Returns what's wrong: "no" if this place isn't for what he's giving, and "give"
-  // or "get" if he has to give or get another stack first, like for a log that takes two slots.
-  function swapStacks(give, get) {
-    const side = here(),
-      q = menu === "store" && openPlace(side);
-    if (!q) return "gone";
-    const mine = { ...S.pocket },
-      theirs = { ...q.has },
-      pass = (from, to, all) =>
-        all.every(([k, n]) => {
-          if (!KINDS.includes(k) || !(n > 0) || !(from[k] >= n)) return false;
-          if (!(from[k] -= n)) delete from[k];
-          to[k] = (to[k] || 0) + n;
-          return true;
-        });
-    if (!pass(mine, theirs, give) || !pass(theirs, mine, get)) return "gone";
-    if (give.some(([k]) => !q.keep[groupOf(k)])) return "no";
-    if (usedBy(mine) > Math.max(slots(), filled())) return "give";
-    if (usedBy(theirs) > Math.max(q.size, usedBy(q.has))) return "get";
-    const changed = KINDS.filter((k) => (mine[k] || 0) !== pocket(k));
-    for (const k of changed.sort((a, b) => (mine[a] || 0) - pocket(a) - (mine[b] || 0) + pocket(b)))
-      nowHas(q, side, k, mine[k] || 0);
-    emit();
-    return "";
-  }
-  // One slot at a time: into storage, or into his pockets
-  function moveSlot(k, n, put) {
-    moveThing(k, pocket(k) + (put ? -n : n));
-  }
   // Everything at once: into storage, or into his slots until they're full
   function moveAll(put) {
     for (const k of KINDS) moveThing(k, put ? 0 : 1e9);
@@ -7643,12 +7728,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           theirs,
           min: mine - Math.min(mine, space),
           max: mine + Math.min(theirs, fits(k)),
-          goes: !!q?.keep[groupOf(k)],
         };
       }),
       slots: `${filled()} of ${slots()}`,
-      boxes: q ? boxes(q.has, q.size) : [],
-      pocket: boxes(S.pocket, slots()),
+      trade: tradeMenu(),
     };
   };
 
@@ -8074,6 +8157,8 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     return Object.keys(TOOLS).filter((k) => ok[TOOLS[k].kind] && (TOOLS[k].tier < 2 || S.boneKnown));
   };
   const known = () => [
+    ...(S.fireWarm ? ["cooked"] : []),
+    ...(S.benches.length ? ["board"] : []),
     ...(S.denKnown && !S.den ? ["den"] : []),
     ...(S.floorKnown ? ["floor"] : []),
     ...(S.furKnown
@@ -8140,27 +8225,29 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         : "You need more materials."
       : ["den", "floor", "stall", "stand"].includes(k) && building(k)
         ? "You already started one."
-        : CFG.room[k] && k !== "fire" && !hutIn
-          ? "Go into a hut first."
-          : hutIn && !CFG.room[k]
-            ? "Go outside first."
-            : hutIn && CFG.room[k] && !spotFor(k)
-              ? abode(hutIn.h).has.bed === "oldbed" && CFG.room[k].at.includes("bed")
-                ? "This is the old man's bed. He's old, and he needs it."
-                : "There's already one in here."
-              : S.den && ["bed", "bunk", "floor"].includes(k) && !down
-                ? "Go into the den first."
-                : down && S.sites.some((q) => q.at?.f === down.f && q.at.s === k)
-                  ? "You already started one on this floor."
-                  : down && !["bed", "bunk", "floor", "fire"].includes(k)
-                    ? "There's no room for that in here."
-                    : down && k === "fire" && floor().fire
-                      ? "This floor already has a fire."
-                      : down && k === "bunk" && floor().bunk
-                        ? "You already have a bed on this floor."
-                        : down && k === "bed" && !openSpots().length
-                          ? "There's a bed in every spot on this floor."
-                          : null;
+        : k === "mailbox" && bothMails(building(k))
+          ? "There's one on each side already."
+          : CFG.room[k] && k !== "fire" && !hutIn
+            ? "Go into a hut first."
+            : hutIn && !CFG.room[k]
+              ? "Go outside first."
+              : hutIn && CFG.room[k] && !spotFor(k)
+                ? abode(hutIn.h).has.bed === "oldbed" && CFG.room[k].at.includes("bed")
+                  ? "This is the old man's bed. He's old, and he needs it."
+                  : "There's already one in here."
+                : S.den && ["bed", "bunk", "floor"].includes(k) && !down
+                  ? "Go into the den first."
+                  : down && S.sites.some((q) => q.at?.f === down.f && q.at.s === k)
+                    ? "You already started one on this floor."
+                    : down && !["bed", "bunk", "floor", "fire"].includes(k)
+                      ? "There's no room for that in here."
+                      : down && k === "fire" && floor().fire
+                        ? "This floor already has a fire."
+                        : down && k === "bunk" && floor().bunk
+                          ? "You already have a bed on this floor."
+                          : down && k === "bed" && !openSpots().length
+                            ? "There's a bed in every spot on this floor."
+                            : null;
   // Where a little bed could go on this floor
   const openSpots = () =>
     ROOM.spots
@@ -8209,6 +8296,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (where === "in")
       return !pile(46, 28) ? "It goes in the pile" : onBed(p, 27, 12) ? "There's already a bed there" : null;
     if (!across && where === "village") return "That belongs in the village";
+    if (
+      p.k === "mailbox" &&
+      [...S.mails, ...S.sites.filter((q) => q.k === p.k)].some((q) => inVillage(q) === across)
+    )
+      return "There's already a mailbox on this side";
     if (across && where === "forest") return "That belongs in the forest";
     if (p.k === "stand" && dist(p, { x: riverX(BR), y: BR }) > CFG.trade.near)
       return "Too far from the bridge";
@@ -8259,16 +8351,15 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   // How many he can make right now: what he has for it, and room for what comes out
   // Without a hauler he only gets one stack's worth out of storage, so the rest has to be on him.
   const canMake = (k) => {
-    const { needs, gives } = RECIPES[k],
-      [[m, each]] = Object.entries(gives),
+    const { needs } = RECIPES[k],
       most = (of) => Math.min(...Object.entries(needs).map(([q, n]) => Math.floor(of(q) / n))),
       all = most((q) => have(q) + atIt(q));
-    return helpers(here())
+    return helpAt(station)
       ? all
       : Math.min(
           all,
           Math.max(
-            Math.floor(stackOf(m) / each),
+            unitsOf(k),
             most((q) => pocket(q) + atIt(q)),
           ),
         );
@@ -8283,9 +8374,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       sewing = {
         k,
         t: 0,
-        of: CFG.makeTime[k] ?? CFG.makeTime.tool,
+        of: timeFor(k),
         n: Math.max(1, Math.min(canMake(k), n | 0 || 1)),
         made: 0,
+        got: 0, // how many came out of that, because a log is a few boards
         mine: 0, // how many of what's lying at the station are the ones he just made
         wait: "", // what he's waiting for a hauler to do: "take" the stack, or "bring" what the next one needs
         from: 0, // how many were done when he last did that himself
@@ -8400,7 +8492,12 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     }
   }
   const onlySome = (o) => Object.fromEntries(Object.entries(o).filter(([, n]) => n > 0)),
-    onFire = (f, stove) => onlySome({ meat: f.n + (stove?.n || 0), cooked: f.ready + (stove?.ready || 0) }),
+    // Everything at a station, what's done first
+    stocked = (q) => {
+      const o = { ...(q.out || {}) };
+      for (const [k, n] of Object.entries(q.has || {})) o[k] = (o[k] || 0) + n;
+      return onlySome(o);
+    },
     has = (o) => (Object.keys(o).length ? `${list(o)} in it` : "");
   function builtHere() {
     const out = [],
@@ -8424,7 +8521,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (down) {
       const f = down.f,
         o = floor();
-      if (o.fire) add("fire", "den", boy(), () => (o.fire = null), { near: true, inside: onFire(o.fire) });
+      if (o.fire) add("fire", "den", boy(), () => (o.fire = null), { near: true, inside: stocked(o.fire) });
       if (o.bunk) add("bunk", "den", boy(), () => (o.bunk = false), { near: true });
       S.beds.forEach((q, i) => {
         if (q.f !== f) return;
@@ -8494,15 +8591,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         flat(f),
         f,
         () => {
-          if (cooking === f) endCook();
           S.fires = S.fires.filter((o) => o !== f);
           if (!main) return;
-          S.stove.forest = { ...S.stove.forest, n: 0, ready: 0, left: 0 };
           // The cook moves on to the next one
           S.fire = S.fires.find(inForest) || null;
           S.fires = S.fires.filter((o) => o !== S.fire);
         },
-        { inside: onFire(f, main && S.stove.forest) },
+        { inside: stocked(f) },
       );
     }
     if (!S.den)
@@ -8525,14 +8620,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           S[name] = S[name].filter((o) => o !== q);
         },
       }));
-    const stocked = (q) => {
-      const o = { ...(q.has || {}) };
-      for (const [k, n] of Object.entries(q.out || {})) o[k] = (o[k] || 0) + n;
-      return o;
-    };
     crewed("spots", "spot", stocked);
     crewed("looms", "loom", stocked);
-    crewed("benches", "bench", (q) => ({ log: q.n, board: q.ready }));
+    crewed("benches", "bench", stocked);
     crewed("patches", "patch", (q) => {
       // Whatever is ready to pick comes along
       const ripe = {};
@@ -8688,7 +8778,15 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (S.cozyTown && !S.wildTown) cozyBuilt(abode(site.at.h).who, site.k);
     } else if (site.k === "mailbox") {
       S.mails.push({ x: site.x, y: site.y });
-      told("You built a mailbox.");
+      const side = sideOf(site);
+      // The new one starts out with the same orders as the other one
+      if (bothMails() && mailAt(side).length < 2)
+        S.standing[side] = structuredClone(S.standing[otherSide(side)]);
+      told(
+        bothMails()
+          ? `You built a mailbox in the ${side}. Each one has its own standing orders now, for its own side.`
+          : "You built a mailbox.",
+      );
     } else if (site.k === "bell") {
       S.bells.push({ x: site.x, y: site.y });
       told("You built a dinner bell. Ring it after sunset.");
@@ -8713,7 +8811,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       S.stall = { x: site.x, y: site.y };
       told("You built the trader a shop.");
     } else if (site.k === "bench") {
-      S.benches.push({ x: site.x, y: site.y, n: 0, left: 0, of: 1, ready: 0 });
+      S.benches.push({ x: site.x, y: site.y });
       told(S.woodQ === 3 ? "You built a workbench." : "You built a workbench. Bring it some logs.");
     } else if (site.k === "spot") {
       S.spots.push({ x: site.x, y: site.y });
@@ -8780,7 +8878,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         leaveWord("stock");
       }
     } else {
-      const f = { x: site.x, y: site.y, n: 0, want: 0, left: 0, of: 1, ready: 0 };
+      const f = { x: site.x, y: site.y, has: {}, out: {}, left: 0, of: 1 };
       if (site.at) {
         S.den.floors[site.at.f].fire = f;
         told("You built a fire in the den.");
@@ -8844,7 +8942,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   // and what they do there. They keep it while they follow him or rest. Anybody without one does what they're best at.
   const flat = (q) => `${Math.round(q.x)},${Math.round(q.y)}`,
     WORKS = {
-      fire: (k) => (k === "village" ? FIRE : S.fire),
+      fire: fireOf,
       spot: (k) => S.spots.find((q) => flat(q) === k),
       bench: (k) => S.benches.find((q) => flat(q) === k),
       loom: (k) => S.looms.find((q) => flat(q) === k),
@@ -9282,7 +9380,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
   function openWork(w) {
     ({
-      fire: () => fireTalk(fireOf(w.side)),
+      fire: () => openStation(w.q),
       spot: () => openStation(w.q),
       loom: () => openStation(w.q),
       bench: () => useBench(w.q),
@@ -9296,8 +9394,8 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     })[w.kind]();
   }
   const crewId = () =>
-    menu === "station" && station
-      ? `${stationKind(station)}|${flat(station)}`
+    menu === "station" && station && !(stationKind(station) === "bench" && wasTeaching())
+      ? stationId(station)
       : menu === "store"
         ? `store|${here()}`
         : null;
@@ -9433,8 +9531,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
 
   // ---------- Crafting stations ----------
-  // Everything he can carry gets made at one. His own idea was the crafting spot, and the weavers showed him the loom.
+  // Everything he can carry gets made at one. His own idea was the crafting spot, the weavers showed him the loom, the old
+  // man showed him the workbench, and a fire makes cooked meat. They all work the same way: has is what's waiting there
+  // to be used, and out is what's done. Whoever works there makes what he asks for, a stack at a time, and haulers take
+  // that away and bring what the next stack takes.
   const MADE_AT = {
+    board: "bench",
+    cooked: "fire",
     whistle: "spot",
     pole: "spot",
     necklace: "spot",
@@ -9450,7 +9553,48 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     vest: "loom",
   };
   let station = null; // the one he's using
-  const stationKind = (q) => (S.looms.includes(q) ? "loom" : "spot"),
+  const inIt = (q, k) => q?.has?.[k] || 0,
+    doneIn = (q, k) => q?.out?.[k] || 0,
+    addTo = (q, at, k, n) => {
+      if (n > 0) (q[at] ||= {})[k] = (q[at][k] || 0) + n;
+    },
+    stationKind = (q) =>
+      S.looms.includes(q)
+        ? "loom"
+        : S.benches.includes(q)
+          ? "bench"
+          : q === S.hearth || ownFires().includes(q) || denFires().includes(q)
+            ? "fire"
+            : "spot",
+    // Is he making something at one of these right now?
+    usingA = (kind) => (sewing && stationKind(sewing.at) === kind ? sewing.at : null),
+    // What comes out of one try. The better somebody is with wood, the more boards they get out of a log
+    givesOf = (k, b = boy()) => (k === "board" ? { board: boards(b) } : RECIPES[k].gives),
+    // How many tries it takes to make a whole stack
+    unitsOf = (k) => {
+      const [[m, each]] = Object.entries(givesOf(k));
+      return Math.ceil(stackOf(m) / each);
+    },
+    // How many seconds one takes him
+    timeFor = (k) =>
+      k === "cooked"
+        ? CFG.cookTime / cookSpeed(boy())
+        : k === "board"
+          ? CFG.sawTime / handy(boy())
+          : (CFG.makeTime[k] ?? CFG.makeTime.tool),
+    // How many more of something crafters should make there. -1 is forever, which is what fires and workbenches start
+    // out with. Only one fire on each side has a cook.
+    orderOf = (q, k) =>
+      k === "board"
+        ? wantOf(q)
+        : k === "cooked"
+          ? mainFire(q)
+            ? S.order[sideOf(q)]
+            : 0
+          : toMake(sideOf(q), k),
+    mainFire = (q) => q === S.hearth || q === S.fire,
+    // Is there somebody else to carry things to this one and away from it?
+    helpAt = (q, b) => (stationKind(q) === "fire" ? fireHelp(q, b) : helpers(sideOf(q), b)),
     // The one they work at, if that's where it gets made
     stationFor = (b, k) => {
       const w = b.job === "craft" && workOf(b);
@@ -9469,22 +9613,34 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     openMenu("station");
   }
   function sitAt(q) {
-    Object.assign(boy(), seatAt(q), { mv: false });
-    faceY = stationKind(q) === "loom" ? "u" : "d";
+    const me = boy(),
+      kind = stationKind(q);
+    me.mv = false;
+    // He stands next to a fire or a workbench, wherever he already is
+    if (kind === "fire" || kind === "bench") {
+      me.f = q.x < me.x ? -1 : 1;
+      faceY = Math.abs(q.x - me.x) > 9 ? "s" : q.y < me.y ? "u" : "d";
+      return;
+    }
+    Object.assign(me, seatAt(q));
+    faceY = kind === "loom" ? "u" : "d";
   }
   // How many of something crafters should make on one side
   const toMake = (side, k) => S.toMake[side][k] ?? 0;
   function takeMade(k) {
-    if (menu !== "station" || !station.out?.[k]) return;
+    if (menu !== "station" || !doneIn(station, k)) return;
     const n = pocketIn(k, station.out[k]);
-    if (!n) return fullHands();
+    if (!n) return fullHands(makeRoom());
     lessOf(station.out, k, n);
-    pop(boy().x, boy().y - 24, `+${list({ [k]: n })}`, "#e0b98a");
-    emit();
+    pop(boy().x, boy().y - 24, `+${list({ [k]: n })}`, k === "cooked" ? "#ffcf8a" : "#e0b98a");
+    if (!firstTaste()) emit();
   }
   function askFor(k, n) {
     if (menu !== "station") return;
-    S.toMake[here()][k] = n < 0 ? -1 : Math.max(0, Math.min(99, Math.round(n) || 0));
+    n = n < 0 ? -1 : Math.max(0, Math.min(999, Math.round(n) || 0));
+    if (k === "board") station.want = n;
+    else if (k === "cooked") S.order[here()] = n;
+    else S.toMake[here()][k] = n;
     emit();
   }
   // What a crafter can build without him. The den and anything inside it is his, and so are gardens and whatever the
@@ -9539,13 +9695,36 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     });
   }
   const workplace = (b) => b.work?.job === "craft" && !!workOf(b);
-  // Whoever works at a crafting spot builds what he picked a spot for, once everything it needs is there. Then they
-  // make what he asked for. At a loom they only weave, and at a workbench they only make boards.
+  // Whoever crafts, at a crafting spot, a loom or a workbench, stops what they're doing to build what he picked a spot for,
+  // as soon as everything it needs is there. What they were making waits for them until that's done.
+  const builders = (side) => hands().filter((b) => b.job === "craft" && mySide(b) === side && workplace(b));
   function craftStep(b, dt) {
     const side = mySide(b),
       speed = dt * handy(b) * (b.hungry ? 0.5 : 1) * CFG.crafter,
       w = workOf(b);
     if (!w) return null;
+    const plan = readyPlan(side, b);
+    // Can't get to this one, so they leave it for somebody else
+    if (plan && (b.late = (b.late || 0) + dt) > 30) {
+      b.cant = [...(b.cant || []), plan.id].slice(-8);
+      b.late = 0;
+      return null;
+    }
+    if (plan) {
+      const at = Math.max(0, builders(side).indexOf(b));
+      return {
+        at: { x: plan.x + ((at % 3) - 1) * 13, y: plan.y + 15 + ((at / 3) | 0) * 5 },
+        stop: 8,
+        then: () => {
+          b.f = plan.x < b.x ? -1 : 1;
+          b.late = 0;
+          plan.work += speed;
+          if (plan.work < RECIPES[plan.k].work || !S.sites.includes(plan)) return;
+          practice(b, "craft", CFG.buildGain / 2);
+          built(plan, b);
+        },
+      };
+    }
     if (w.kind === "bench") return woodStep(b, dt);
     const n = crewOf(w.id).indexOf(b);
     if (b.mat) {
@@ -9563,7 +9742,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           b.sn = 0;
           b.mat = null;
           // It stays at the station until somebody takes it to storage
-          (q.out ||= {})[m] = (q.out[m] || 0) + each;
+          addTo(q, "out", m, each);
           const mine = (S.brought[b.id] ||= {});
           mine[m] = (mine[m] || 0) + each;
           pop(b.x, b.y - (b.human ? 28 : 18), `+${list({ [m]: each })}`, "#e0b98a");
@@ -9573,26 +9752,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         },
       };
     }
-    const plan = w.kind === "spot" && readyPlan(side, b);
-    // Can't get to this one, so they leave it for somebody else
-    if (plan && (b.late = (b.late || 0) + dt) > 30) {
-      b.cant = [...(b.cant || []), plan.id].slice(-8);
-      b.late = 0;
-      return null;
-    }
-    if (plan)
-      return {
-        at: { x: plan.x + ((n % 3) - 1) * 13, y: plan.y + 15 },
-        stop: 8,
-        then: () => {
-          b.f = plan.x < b.x ? -1 : 1;
-          b.late = 0;
-          plan.work += speed;
-          if (plan.work < RECIPES[plan.k].work || !S.sites.includes(plan)) return;
-          practice(b, "craft", CFG.buildGain / 2);
-          built(plan, b);
-        },
-      };
     const k = nextCraft(b),
       q = w.q;
     if (k && atHand(q, k))
@@ -9656,10 +9815,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       q = workOf(b)?.q,
       help = helpers(side, b);
     if (!kind) return "Needs a station to work at";
+    const plan = readyPlan(side, b);
+    if (plan) return `Building the ${low(RECIPES[plan.k].name)}`;
     if (kind === "bench") return woodNote(b);
     if (b.mat) return `Making ${a(b.mat)}`;
-    const plan = kind === "spot" && readyPlan(side, b);
-    if (plan) return `Building the ${low(RECIPES[plan.k].name)}`;
     const k = nextCraft(b);
     if (k) return atHand(q, k) ? `Making ${a(k)}` : `Getting ${list(RECIPES[k].needs)} to make ${a(k)}`;
     // It's full, so somebody has to come and get it
@@ -9672,7 +9831,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       help && ordersOn(side).find((o) => MADE_AT[o] === kind && !Object.keys(missing(side, o)).length);
     if (wait) return `Waiting for a hauler to bring ${list(RECIPES[wait].needs)}`;
     // What everybody is waiting for
-    const late = kind === "spot" && plansOn(side)[0];
+    const late = plansOn(side)[0];
     if (late)
       return `Waiting for ${list(lacking(late))} for the ${low(RECIPES[late.k].name)}${haulers(side).length ? "" : ". Nobody is hauling over here"}`;
     const short = ordersOn(side).find((o) => MADE_AT[o] === kind && Object.keys(missing(side, o)).length);
@@ -9736,7 +9895,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       S.logs
         .filter((q) => sideOf(q) === mySide(b) && (b.human || safe(b, q) === q))
         .sort((p, q) => dist(p, b) - dist(q, b)),
-    benchId = (q) => `bench|${flat(q)}`,
     wantOf = (q) => q.want ?? -1,
     // Whoever is carrying logs over there, while there's somebody to do it
     logHaulers = (side) => haulers(side).filter((o) => !o.with && !novice(o)),
@@ -9744,7 +9902,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     logsFor = (q) => {
       const side = sideOf(q);
       return (
-        q.n +
+        inIt(q, "log") +
         held(side, "log") +
         S.logs.reduce((a, o) => a + (sideOf(o) === side ? o.n : 0), 0) +
         hands().reduce((a, o) => a + (o.log && benchFor(o) === q ? 1 : 0) + (o.carry?.log || 0), 0)
@@ -9786,14 +9944,15 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (!bench) return null;
     const speed = dt * handy(b) * (b.hungry ? 0.5 : 1) * 0.6;
     // A whole stack is waiting there, so nobody saws any more until it's gone
-    const full = bench.ready >= CFG.stack,
+    const done = doneIn(bench, "board"),
+      full = done >= CFG.stack,
       help = helpers(side, b),
       clear = () =>
-        !help && bench.ready > 0 && room(side, "board") > 0
+        !help && done > 0 && room(side, "board") > 0
           ? {
               at: errandSpot({ ...b, carry: { board: 1 } }, "store", "board", side),
               stop: 14,
-              then: () => (bench.ready -= stash(side, "board", bench.ready)),
+              then: () => lessOf(bench.out, "board", stash(side, "board", doneIn(bench, "board"))),
             }
           : null;
     if (full && (b.log || !help)) return clear();
@@ -9809,7 +9968,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           b.log = false;
           const n = boards(b),
             mine = (S.brought[b.id] ||= {});
-          bench.ready += n;
+          addTo(bench, "out", "board", n);
           mine.board = (mine.board || 0) + n;
           pop(bench.x, bench.y - 24, `+${n} boards`, "#e0b98a");
           practice(b, "craft", CFG.works.craft);
@@ -9819,12 +9978,12 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       };
     if (!wantOf(bench)) return ((b.tree = null), clear());
     // There's one waiting on the workbench
-    if (bench.n > 0 && !full)
+    if (inIt(bench, "log") > 0 && !full)
       return {
         at: bench,
         stop: 22,
         then: () => {
-          bench.n--;
+          lessOf(bench.has, "log", 1);
           b.log = true;
           b.sn = 0;
           b.tree = null;
@@ -9887,11 +10046,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const side = mySide(b);
     if (!benchFor(b)) return b.human ? "No workbench in the village" : "No workbench over here";
     const bench = benchFor(b);
-    if (bench.ready >= CFG.stack && (b.log || b.tree == null))
-      return stuck(side, "board", bench.ready, helpers(side, b));
+    if (doneIn(bench, "board") >= CFG.stack && (b.log || b.tree == null))
+      return stuck(side, "board", doneIn(bench, "board"), helpers(side, b));
     if (b.log) return "Making boards";
     if (!wantOf(bench)) return "Not making boards, because you said so";
-    if (bench.n) return "Making boards";
+    if (inIt(bench, "log")) return "Making boards";
     if (b.tree != null)
       return `${b.human ? "Chopping down" : "Chewing on"} a tree. ${hasCut(b)} of ${canCut(b)} logs today`;
     if (looseLogs(b).length || held(side, "log") > 0) return "Getting a log";
@@ -9899,9 +10058,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       return `Done for today. Level ${fmt(lv(b, "craft"))} cuts ${canCut(b)} logs a day`;
     return "No trees left to cut today";
   }
-  // Switching jobs with a log in hand: it goes in storage
+  // Switching jobs with a log or some raw meat in hand: it goes in storage
   function dropLog(b) {
     const kind = b.job === "craft" && workOf(b)?.kind;
+    if (b.raw && task(b) !== "cook") b.raw -= shelve(mySide(b), "meat", b.raw);
     if (b.mat && MADE_AT[b.mat] !== kind) dropMat(b);
     if (b.log && kind !== "bench" && stash(mySide(b), "log", 1)) b.log = false;
   }
@@ -10384,7 +10544,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           () =>
             talk(
               "You learned to make a mailbox",
-              "The city buys a lot more than he does, and it pays a little better. They write down what they want, and you put it in the box.\n\nPress C, and pick a spot in the village.",
+              "The city buys a lot more than he does, and it pays a little better. They write down what they want, and you put it in the box.\n\nPress C, and pick a spot on either side of the river. You can have one on each.",
               [["Keep going", () => (save(), openMenu("shop"))]],
             ),
         ],
@@ -10439,29 +10599,46 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     S.owed += Math.floor(all / lot) * pay;
     S.owedLot[k] = all % lot;
   }
+  // There's room for one mailbox on each side. With only one, it takes care of both sides, and haulers cross the river for it
+  // if they can. With two, each of them has its own orders, and only for its own side.
+  const otherSide = (side) => (side === "village" ? "forest" : "village"),
+    mailAt = (side) => S.mails.filter((q) => sideOf(q) === side),
+    // extra: counting what isn't finished yet
+    bothMails = (extra) =>
+      SIDES.every(
+        (side) =>
+          mailAt(side).length || (extra && S.sites.some((q) => q.k === "mailbox" && sideOf(q) === side)),
+      ),
+    // Which one somebody on this side would use
+    boxSide = (side) => (bothMails() ? side : mailAt("forest").length ? "forest" : "village");
   // Turn a standing order on or off, or change how much stays home
   function standing(k, keep) {
-    const o = S.standing[k];
+    const o = S.standing[boxSide(here())][k];
     if (menu !== "mail" || !o) return;
     if (keep === undefined) o.on = !o.on;
     else o.keep = Math.max(0, Math.min(CFG.mail.keep, keep | 0));
     if (o.on) S.ordered = true;
     emit();
   }
-  // Whose storage somebody can fill an order from. Everybody can use their own side's. Going into the other one takes
-  // somebody who gets along over there, and a wolf has to be welcome in the village to get to the mailbox at all.
-  const mayPost = (b) => (b.human ? !tooWild(b) : !!b.collar || b.wild <= CFG.feral),
-    sources = (b) =>
-      !S.mails.length || !mayPost(b) || flooded()
-        ? []
+  // Can somebody go over there? People have to get along with that side, and a wolf has to be welcome in the village.
+  const mayReach = (b, side) =>
+      side === "forest"
+        ? b.human
+          ? b.wild >= CFG.deaf
+          : !tooTame(b)
         : b.human
-          ? ["village", ...(b.wild >= CFG.deaf ? ["forest"] : [])]
-          : tooTame(b)
-            ? ["village"]
-            : ["forest", "village"];
+          ? !tooWild(b)
+          : !!b.collar || b.wild <= CFG.feral,
+    // Whose storage somebody can fill an order from, and which mailbox it goes in
+    routes = (b) =>
+      !S.mails.length || flooded()
+        ? []
+        : (b.human ? ["village", "forest"] : ["forest", "village"])
+            .map((src) => ({ src, box: boxSide(src) }))
+            .filter((r) => mayReach(b, r.src) && mayReach(b, r.box));
   function orderFor(b) {
-    for (const side of sources(b))
-      for (const [k, o] of Object.entries(S.standing)) {
+    for (const { src: side, box } of routes(b))
+      for (const [k, o] of Object.entries(S.standing[box])) {
         if (!o.on) continue;
         const taken = [...haulers("village"), ...haulers("forest")].reduce(
             (a, h) =>
@@ -10473,7 +10650,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           ),
           most = loadOf(b, k),
           n = Math.min(most, held(side, k) - o.keep - taken);
-        if (n >= Math.min(most, CFG.mail.batch) && n > 0) return { k, n, src: side };
+        if (n >= Math.min(most, CFG.mail.batch) && n > 0) return { k, n, src: side, box };
       }
     return null;
   }
@@ -10500,6 +10677,21 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     }
     emit();
   }
+  // Who can't bring anything to this mailbox, and why
+  const whoPosts = () => {
+    const box = boxSide(here());
+    return (bothMails() ? [box] : ["village", "forest"])
+      .map((side) => {
+        const all = haulers(side);
+        if (!all.length) return `Nobody is hauling in the ${side}.`;
+        if (all.some((b) => routes(b).some((r) => r.src === side))) return "";
+        return box === "village"
+          ? `Whoever hauls in the forest can't come over here. People and wolves have to be ${CFG.feral} wild or less, and a wolf can also wear a sparkly collar. Or build a mailbox in the forest, too.`
+          : `Whoever hauls in the village can't come over here. They have to be ${CFG.deaf} wild or more. Or build a mailbox in the village, too.`;
+      })
+      .filter(Boolean)
+      .join(" ");
+  };
   const mailMenu = () => ({
     kind: "mail",
     copper: S.copper,
@@ -10519,7 +10711,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           : "",
     },
     owed: S.owed,
-    haulers: [haulers("village").length > 0, haulers("forest").some(mayPost), haulers("forest").length > 0],
+    side: here(),
+    both: bothMails(),
+    haulers: whoPosts(),
     open: Object.entries(CFG.mail.open)
       .filter(([k]) => ({ bones: S.boneKnown, board: knowsWood() })[k] ?? true)
       .map(([k, [pay, lot]]) => ({
@@ -10530,7 +10724,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         mine: pocket(k),
         most: have(k),
         sent: S.sent[k] || 0,
-        ...S.standing[k],
+        ...S.standing[boxSide(here())][k],
         top: CFG.mail.keep,
         there: [held("village", k), held("forest", k)],
       })),
@@ -10892,150 +11086,35 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
 
   // ---------- The workbench ----------
-  // It works like a fire: put some logs on it, stand there, and they turn into boards one at a time
   function useBench(q) {
-    if (q.ready && (wasTeaching() || !crewOf(benchId(q)).length)) return takeBoards(q);
-    const logs = have("log"),
-      mine = pocket("log");
     // His hands know how to do it. Yours don't yet
-    if (S.woodQ === 4)
-      return talk(
-        "The old man's workbench",
-        `${q.n ? `He's still working on ${list({ log: q.n })}. ` : ""}${logs ? `You have ${list({ log: logs })}.` : "You don't have any logs. Chop down a tree and bring it here."}`,
-        [
-          ...(logs
-            ? [
-                [
-                  "Give him {n}",
-                  (n) => {
-                    n = Math.min(n, have("log"));
-                    use("log", n);
-                    q.n += n;
-                    save();
-                  },
-                ],
-              ]
-            : []),
-          ["Leave", null],
-        ],
-        logs ? { slider: { max: logs, start: mine || logs } } : {},
-      );
+    if (S.woodQ !== 4) return openStation(q);
+    const logs = have("log"),
+      there = inIt(q, "log");
     talk(
-      "The workbench",
+      "The old man's workbench",
+      `${there ? `He's still working on ${list({ log: there })}. ` : ""}${logs ? `You have ${list({ log: logs })}.` : "You don't have any logs. Chop down a tree and bring it here."}`,
       [
-        q.n ? `${list({ log: q.n })} on it.` : "",
-        logs
-          ? `You have ${list({ log: logs })}${logs > mine ? `, and ${logs - mine} of them ${logs - mine > 1 ? "are" : "is"} in storage` : ""}.`
-          : "You don't have any logs. Chop down a tree and bring it here.",
-        logs ? `One log makes ${boards(boy())} boards.` : "",
-        S.payKnown ? `\n\n${queueNote(q)}` : "",
-      ]
-        .filter(Boolean)
-        .join(" "),
-      [
-        ...(q.ready ? [[`Take ${list({ board: q.ready })}`, () => takeBoards(q)]] : []),
-        ...(q.n ? [[`Keep sawing (${q.n} left)`, () => startSawing(q)]] : []),
         ...(logs
           ? [
               [
-                "Saw {n}",
+                "Give him {n}",
                 (n) => {
                   n = Math.min(n, have("log"));
                   use("log", n);
-                  q.n += n;
-                  startSawing(q);
-                },
-              ],
-            ]
-          : []),
-        ...(logs && S.payKnown
-          ? [
-              [
-                "Leave {n} here for a crafter",
-                (n) => {
-                  n = Math.min(n, have("log"));
-                  use("log", n);
-                  q.n += n;
+                  addTo(q, "has", "log", n);
                   save();
                 },
               ],
             ]
           : []),
-        ...(S.payKnown ? [["Pick how much gets sawn", () => queueTalk(q)]] : []),
         ["Leave", null],
       ],
-      {
-        ...(logs ? { slider: { max: logs, start: mine || logs } } : {}),
-        ...(S.woodQ > 0 && S.woodQ < 7 ? {} : { crew: `bench|${flat(q)}`, redo: () => useBench(q) }),
-      },
+      logs ? { slider: { max: logs, start: pocket("log") || logs } } : {},
     );
-  }
-  // What the crafters at one workbench should do. Haulers bring it logs until that's done.
-  const queueNote = (q) => {
-    const n = wantOf(q),
-      crew = crewOf(benchId(q)).length;
-    return n < 0
-      ? crew
-        ? "Whoever works here keeps making boards for as long as there are logs."
-        : "Nobody works here yet."
-      : n
-        ? `${list({ log: n })} left to saw here.${crew ? "" : " Nobody works here yet, so that's you."}`
-        : "Nobody makes boards here, because you said so.";
-  };
-  function queueTalk(q) {
-    const back = () => useBench(q);
-    talk(
-      "The workbench",
-      `${queueNote(q)}\n\nHaulers bring it logs from the ground and from storage.`,
-      [
-        ["Saw {n} logs", (n) => ((q.want = n), save(), back())],
-        ...(wantOf(q) < 0 ? [] : [["Don't stop", () => ((q.want = -1), save(), back())]]),
-        ...(wantOf(q) ? [["Don't make boards here", () => ((q.want = 0), save(), back())]] : []),
-        ["Go back", back],
-      ],
-      { slider: { max: 50, start: Math.max(1, wantOf(q) > 0 ? wantOf(q) : 10) } },
-    );
-  }
-  function startSawing(q) {
-    if (!q.n) return;
-    sawing = q;
-    sitting = working = false;
-    boy().f = q.x < boy().x ? -1 : 1;
-    faceY = Math.abs(q.x - boy().x) > 9 ? "s" : q.y < boy().y ? "u" : "d";
-  }
-  function saw(dt) {
-    const q = sawing;
-    if (q.left <= 0) q.left = q.of = CFG.sawTime;
-    q.left -= dt * strength() * handy(boy());
-    if (q.left > 0) return;
-    q.left = 0;
-    q.n--;
-    if (q.want > 0) q.want--;
-    const n = boards(boy());
-    q.ready += n;
-    if (wasTeaching()) q.ready -= pocketIn("board", n);
-    spend(CFG.cost.pick);
-    pop(q.x, q.y - 24, `+${n} boards`, "#e0b98a");
-    woodwork(CFG.woodGain);
-    if (S.woodQ === 5) {
-      sawing = null;
-      S.sawedOne = true;
-    }
-    if (!q.n && sawing) endSaw();
   }
   // The old man is still showing him, so he keeps everything on him
   const wasTeaching = () => S.woodQ > 0 && S.woodQ < 7;
-  function endSaw() {
-    const q = sawing;
-    sawing = null;
-    if (q?.ready && fits("board")) takeBoards(q);
-  }
-  function takeBoards(q) {
-    const n = pocketIn("board", q.ready);
-    if (!n) return fullHands();
-    q.ready -= n;
-    pop(boy().x, boy().y - 24, `+${list({ board: n })}`, "#e0b98a");
-  }
 
   // The pack got the idea from the storehouse, and used it for everything. Now the village gets that back.
   function stockScene(p) {
@@ -11062,155 +11141,163 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
 
   // ---------- Using a fire ----------
-  // f is S.fire (your own) or S.hearth (the town's)
-  const fireOf = (side) => (side === "village" ? S.hearth : S.fire);
-  const spotOf = (f) => (f === S.hearth ? FIRE : f);
+  // The one that belongs to a side: S.hearth is the town's, and S.fire is the first one he built
+  function fireOf(side) {
+    return side === "village" ? S.hearth : S.fire;
+  }
   function useFire(f) {
-    if (S.fireWarm) return f.ready ? takeCooked(f) : fireTalk(f);
+    if (S.fireWarm) return openStation(f);
     S.fireWarm = true;
     talk(
       "You learned to trust fire",
       "You hold out your hands, and nothing bites you.\n\nYou never noticed you were cold before.",
-      [["Lean in closer", () => fireTalk(f)]],
+      [["Lean in closer", () => openStation(f)]],
     );
   }
-  function fireTalk(f) {
-    const own = f !== S.hearth,
-      den = denFires().includes(f),
-      main = f === S.fire,
-      mine = pocket("meat"),
-      more = held(here(), "meat"),
-      help = fireHelp(f),
-      st = main ? S.stove.forest : own ? null : S.stove.village,
-      raw = help ? mine + more : Math.min(mine + more, Math.max(mine, CFG.stack)),
-      cookHere = own ? main && wolves().some((w) => w.cook >= 1) : S.taught;
-    talk(
-      own ? "Your fire" : "The town fire",
-      [
-        f.n ? `${f.n} meat on the fire.` : "",
-        mine ? `You're carrying ${mine} raw meat.` : more ? "" : "You're not carrying any raw meat.",
-        more
-          ? `There's ${more}${mine ? " more" : " raw meat"} in storage.${help || more <= CFG.stack ? "" : ` Without a hauler, you can only get ${CFG.stack} at a time.`}`
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" "),
-      [
-        ...(st?.ready ? [[`Take ${list({ cooked: st.ready })} from the cook`, () => takeCooked(st)]] : []),
-        ...(f.n ? [[`Keep cooking (${f.n} left)`, () => startCooking(f)]] : []),
-        ...(raw
-          ? [
-              [
-                "Cook {n}",
-                (n) => {
-                  // What he's carrying goes on, and up to a stack out of storage. Haulers bring the rest.
-                  n = Math.min(n, have("meat"));
-                  const now = Math.min(n, Math.max(pocket("meat"), CFG.stack));
-                  use("meat", now);
-                  f.n += now;
-                  f.want = help ? n - now : 0;
-                  startCooking(f);
-                },
-              ],
-            ]
-          : []),
-        ...(cookHere && crewOf(own ? "fire|forest" : "fire|village").length
-          ? [["Orders for the cook", () => openOrders(own ? "forest" : "village")]]
-          : []),
-        ...(own && !den
-          ? [
-              [
-                students().length && inForest(f) ? "Teach the wolves about fire" : "Rest here",
-                () => {
-                  lesson = inForest(f) ? students().map((w) => w.id) : null;
-                  lessonAt = f;
-                  sitting = true;
-                  boy().f = f.x < boy().x ? -1 : 1;
-                  faceY = "s";
-                },
-              ],
-            ]
-          : []),
-        ...(f.n || !own ? [] : [["Put it out", () => startWreck(`fire|${down ? "den" : flat(f)}`)]]),
-        ["Leave", null],
-      ],
-      {
-        ...(raw ? { slider: { max: raw, start: mine || raw } } : {}),
-        ...(main || (!own && S.townFire)
-          ? { crew: own ? "fire|forest" : "fire|village", redo: () => fireTalk(f) }
-          : {}),
-      },
-    );
-  }
-  // What the cook does with the raw meat in storage: any number, forever, or nothing
-  let orderSide = "village";
-  function openOrders(side) {
-    orderSide = side;
-    openMenu("orders");
-  }
-  function order(n) {
-    if (menu !== "orders") return;
-    S.order[orderSide] = n < 0 ? -1 : Math.max(0, Math.min(9999, Math.round(n) || 0));
+  // What else he can do at one that's his: [id, what the button says]
+  const stationActs = (q) =>
+    stationKind(q) !== "fire" || q === S.hearth
+      ? []
+      : [
+          ...(denFires().includes(q)
+            ? []
+            : [["sit", students().length && inForest(q) ? "Teach the wolves about fire" : "Rest here"]]),
+          ...(inIt(q, "meat") ? [] : [["out", "Put it out"]]),
+        ];
+  function stationDo(id) {
+    const f = station;
+    if (menu !== "station" || !stationActs(f).some((a) => a[0] === id)) return;
+    closeMenu();
+    if (id === "out") return startWreck(`fire|${down ? "den" : flat(f)}`);
+    lesson = inForest(f) ? students().map((w) => w.id) : null;
+    lessonAt = f;
+    sitting = true;
+    boy().f = f.x < boy().x ? -1 : 1;
+    faceY = "s";
     emit();
-  }
-  const ordersMenu = () => {
-    const side = orderSide,
-      n = S.order[side],
-      raw = held(side, "meat") + S.stove[side].n,
-      where = "storage";
-    return {
-      kind: "orders",
-      n,
-      raw,
-      text: !n
-        ? "Nothing right now. The raw meat stays raw."
-        : raw < 1
-          ? `There's no raw meat in ${where}, so there's nothing to cook until somebody brings some.`
-          : !haulers(side).length
-            ? `There's ${raw} raw meat, but nobody is hauling it to the fire.`
-            : n < 0
-              ? `There's ${raw} raw meat to cook, and whatever comes in after that.`
-              : `There's ${raw} raw meat to cook from.`,
-    };
-  };
-  function startCooking(f) {
-    if (!f.n) return;
-    cooking = f;
-    sitting = working = false;
-    const at = spotOf(f);
-    boy().f = at.x < boy().x ? -1 : 1;
-    faceY = Math.abs(at.x - boy().x) > 9 ? "s" : at.y < boy().y ? "u" : "d";
   }
   // Half as fast before you've learned it, and twice as fast at 3. The boy is quicker than anybody who does it all day.
   const cookSpeed = (b) => (1 + lv(b, "cook")) / 2;
   // One meat at a time, and only while somebody's standing there. A speed of 1 is somebody who just learned.
   function cookOn(f, speed, dt) {
-    if (f.n < 1) return false;
-    if (f.left <= 0) f.left = f.of = CFG.cookTime;
+    if (inIt(f, "meat") < 1) return false;
+    if (!(f.left > 0)) f.left = f.of = CFG.cookTime;
     f.left -= dt * speed;
     if (f.left > 0) return false;
     f.left = 0;
-    f.n--;
+    lessOf(f.has, "meat", 1);
     return true;
   }
-  // The boy finished one
-  function cookedOne(f) {
-    const me = boy(),
-      at = spotOf(f);
-    f.ready++;
-    pop(at.x, at.y - 28, "+1 cooked", "#ffcf8a");
-    if (me.cook) improve("cook", 0.08);
-    teach("cook");
-    if (f === S.hearth) S.given++;
-    if (S.tasted) return;
-    cooking = null;
-    f.want = 0;
-    if (fits("cooked")) return takeCooked(f);
+  // Nobody else hauls, so whoever cooks gets the raw meat and puts the rest away by themselves, like a crafter. Nobody
+  // does that before the hauler has shown everybody how.
+  const fetches = (side, b) => S.haulKnown && !hisFire(fireOf(side)) && !fireHelp(fireOf(side), b),
+    // Is there anything for a cook to do over there?
+    toCook = (side, b) => {
+      const f = fireOf(side);
+      if (!f) return false;
+      return (
+        b.raw > 0 ||
+        (!!S.order[side] &&
+          inIt(f, "meat") +
+            (fetches(side, b) || haulers(side).some((h) => h !== b) ? held(side, "meat") : 0) >
+            0) ||
+        (fetches(side, b) && atFire(side) > 0 && room(side, "cooked") > 0)
+      );
+    };
+  // n: which side of the fire to stand on
+  function cookStep(b, dt, n) {
+    const side = mySide(b),
+      f = fireOf(side);
+    if (!f) return null;
+    const done = doneIn(f, "cooked"),
+      full = done >= CFG.stack,
+      order = S.order[side],
+      here1 = {
+        at: b.human
+          ? { x: f.x + [17, -17, 12, -12][n % 4], y: f.y + (n % 4 < 2 ? 3 : 14) }
+          : { x: f.x + [21, -21, 15, -15][n % 4], y: f.y + (n % 4 < 2 ? 3 : 15) },
+        stop: b.human ? 2 : 5,
+      };
+    if (b.raw > 0)
+      return {
+        ...here1,
+        then: () => {
+          addTo(f, "has", "meat", b.raw);
+          b.raw = 0;
+        },
+      };
+    if (order && !full && inIt(f, "meat") > 0)
+      return {
+        ...here1,
+        then: () => {
+          b.f = f.x < b.x ? -1 : 1;
+          if (!cookOn(f, 0.46 * cookSpeed(b), dt)) return;
+          addTo(f, "out", "cooked", 1);
+          if (f === S.hearth) S.given++;
+          cookedOrder(side);
+          pop(b.x, b.y - (b.human ? 28 : 18), "+1 cooked", "#ffcf8a");
+          practice(b, "cook", CFG.works.cook);
+        },
+      };
+    if (!fetches(side, b)) return null;
+    const raw = order && !full ? Math.min(held(side, "meat"), CFG.stack, order < 0 ? CFG.stack : order) : 0;
+    if (raw > 0)
+      return {
+        at: errandSpot({ ...b, carry: null }, "store", "meat", side),
+        stop: 14,
+        far: true,
+        then: () => {
+          b.raw = Math.min(raw, held(side, "meat"));
+          S[key(side, "meat")] -= b.raw;
+        },
+      };
+    if (done > 0 && room(side, "cooked") > 0)
+      return {
+        at: errandSpot({ ...b, carry: { cooked: 1 } }, "store", "cooked", side),
+        stop: 14,
+        far: true,
+        then: () => lessOf(f.out, "cooked", stash(side, "cooked", doneIn(f, "cooked"))),
+      };
+    return null;
+  }
+  function cookNote(b) {
+    const side = mySide(b),
+      f = fireOf(side),
+      help = f && fireHelp(f, b),
+      done = doneIn(f, "cooked"),
+      raw = held(side, "meat");
+    if (!f) return "No fire to cook on";
+    if (side === "village" && !S.townFire) return "Boiling berries";
+    if (b.raw > 0) return "Bringing raw meat to the fire";
+    if (done >= CFG.stack)
+      return help || fetches(side, b)
+        ? stuck(side, "cooked", done, help)
+        : `There's ${list({ cooked: done })} on the fire, and somebody has to take it`;
+    if (!S.order[side]) return "Not cooking, because you said so";
+    if (inIt(f, "meat")) return side === "village" ? "Cooking for the village" : "Cooking on your fire";
+    if (raw && fetches(side, b)) return "Getting raw meat from storage";
+    if (raw) return `Waiting for somebody to bring ${b.human ? him(b) : "it"} raw meat`;
+    return S.stockKnown ? "There's no raw meat to cook" : "Looking after the fire";
+  }
+  // His very first one. It goes straight in his mouth, if he has a hand free
+  function firstBite(f) {
+    sewing = null;
+    if (fits("cooked")) {
+      lessOf(f.out, "cooked", pocketIn("cooked", 1));
+      return tasteTalk();
+    }
     talk(
       "It's done",
       `You reach for it, but your hands are full.\n\nIt can wait on the fire. ${makeRoom()}`,
       [[pocket("berries") ? "Look at your berries" : "Look at your hands", save]],
     );
+  }
+  // He just took it off the fire
+  function firstTaste() {
+    if (S.tasted || !pocket("cooked")) return false;
+    menu = null;
+    tasteTalk();
+    return true;
   }
   // His first bite. He's holding it, so eating it is what frees up the slot.
   function tasteTalk() {
@@ -11236,35 +11323,14 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   // Haulers only look after the main fire on each side
   // Until he's allowed to use the village's storage, what he cooks over there stays on the fire until he takes it himself
   const hisFire = (f) => f === S.hearth && !S.stockKnown;
-  const fireHelp = (f) => {
-    if (hisFire(f)) return false;
-    const side = f === S.hearth ? "village" : "forest";
-    return (f === S.hearth || f === S.fire) && logHaulers(side).some((o) => o.human || likesFire(o));
-  };
-  function endCook() {
-    const f = cooking;
-    cooking = null;
-    f.want = 0;
-    if (f.ready && fits("cooked")) takeCooked(f);
-    // Like at a crafting spot: what he can't carry is still there
-    if (f.ready && !fireHelp(f))
-      toast(
-        `You can't carry any more, so ${f.ready === 1 ? "1 cooked meat is" : `${f.ready} cooked meat are`} still on the fire. ${makeRoom()}`,
-      );
-  }
-  function takeCooked(f) {
-    const n = Math.min(f.ready, fits("cooked"));
-    if (!n) return fullHands(makeRoom());
-    f.ready -= n;
-    pocketIn("cooked", n);
-    pop(boy().x, boy().y - 24, "+" + n + " cooked", "#ffcf8a");
-    if (!S.tasted) tasteTalk();
-  }
+  const fireHelp = (f, b) =>
+    !!f &&
+    mainFire(f) &&
+    !hisFire(f) &&
+    logHaulers(f === S.hearth ? "village" : "forest").some((o) => o !== b && (o.human || likesFire(o)));
 
   // ---------- Hauling ----------
   // Somebody with this job carries whatever is needed on their side of the river
-  // How much more the boy wants cooked by whoever cooks there
-  const ordered = (side) => (S.order[side] < 0 ? Infinity : S.order[side]);
   const cookedOrder = (side) => {
     if (S.order[side] <= 0 || --S.order[side]) return;
     note(
@@ -11277,7 +11343,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     hasCook = (side) =>
       (side === "village" || !!S.fire) &&
       onSide(side).some((b) => b.job === "cook" && !b.with && !novice(b) && (b.human || b.cook >= 1));
-  const benchOf = (l) => S.benches.find((q) => flat(q) === l.bench);
   // Storage doesn't fill up with logs, so there's always room for food
   const logRoom = (side) => {
     const free = layout(side).reduce((a, q) => a + Math.max(0, q.size - q.used), 0);
@@ -11287,19 +11352,38 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   // Whoever cooks or crafts makes one stack of something, and then it's up to the haulers: they take it to storage, and
   // bring what the next stack takes. That comes before everything else they do.
   const helpers = (side, b) => logHaulers(side).some((o) => o !== b),
-    stationsOn = (side) => [...S.spots, ...S.looms].filter((q) => sideOf(q) === side),
-    stationId = (q) => `${stationKind(q)}|${flat(q)}`,
-    stationOf = (l) => [...S.spots, ...S.looms].find((q) => stationId(q) === l.st),
+    allStations = () => [...S.spots, ...S.looms, ...S.benches, S.hearth, ...(S.fire ? [S.fire] : [])],
+    stationsOn = (side) => allStations().filter((q) => sideOf(q) === side && !hisFire(q)),
+    // The ones somebody would go to. Not everybody likes fire
+    stationsFor = (b) =>
+      stationsOn(mySide(b)).filter((q) => stationKind(q) !== "fire" || b.human || likesFire(b)),
+    // Nobody works at his other fires
+    stationId = (q) => {
+      const kind = stationKind(q);
+      return kind !== "fire" ? `${kind}|${flat(q)}` : mainFire(q) ? `fire|${sideOf(q)}` : null;
+    },
+    stationOf = (l) => allStations().find((q) => stationId(q) === l.st),
     // What a station should have ready: [recipe, how many of it]
     wantsAt = (q) => {
       const side = sideOf(q),
-        units = (k) =>
-          Math.floor(stackOf(Object.keys(RECIPES[k].gives)[0]) / Object.values(RECIPES[k].gives)[0]);
+        kind = stationKind(q),
+        units = unitsOf;
       if (sewing?.at === q) {
         // He got what the first stack takes by himself
         const { k, n, made } = sewing,
           later = n - Math.max(made, units(k));
         if (later > 0) return [[k, Math.min(units(k), later)]];
+      }
+      // Cooks and sawyers only have one thing to make, and they go through a lot of it
+      if (kind === "fire" || kind === "bench") {
+        const k = kind === "fire" ? "cooked" : "board",
+          n = orderOf(q, k),
+          most = kind === "fire" ? CFG.stove : CFG.benchHold,
+          here1 =
+            kind === "fire"
+              ? hasCook(side)
+              : crewOf(stationId(q), "craft").some((b) => !b.with && !novice(b));
+        return n && here1 ? [[k, n < 0 ? most : Math.min(most, n)]] : [];
       }
       const crew = crewOf(stationId(q), "craft").filter((b) => !b.with && !novice(b)).length;
       return !crew
@@ -11316,19 +11400,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   // Take away what's done. full: only whole stacks, because the next one can't start until they're gone.
   function madeErrand(b, full) {
     const side = mySide(b),
-      f = (b.human || likesFire(b)) && (side === "forest" ? S.fire : S.hearth),
       others = haulers(side).filter((o) => o !== b && o.load?.act === "take"),
-      all = [
-        ...(f
-          ? [
-              { from: "stove", k: "cooked", n: S.stove[side].ready },
-              { from: "fire", k: "cooked", n: hisFire(f) ? 0 : f.ready, his: cooking === f },
-            ]
-          : []),
-        ...S.benches
-          .filter((q) => sideOf(q) === side)
-          .map((q) => ({ from: "bench", bench: flat(q), k: "board", n: q.ready, his: sawing === q })),
-        ...stationsOn(side).flatMap((q) =>
+      all = stationsFor(b)
+        .flatMap((q) =>
           Object.entries(q.out || {}).map(([k, n]) => ({
             from: "station",
             st: stationId(q),
@@ -11336,15 +11410,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             n,
             his: sewing?.at === q,
           })),
-        ),
-      ]
+        )
         .map((o) => ({
           ...o,
           left:
             o.n -
             others.reduce(
-              (a, { load: l }) =>
-                a + (l.from === o.from && l.k === o.k && l.st === o.st && l.bench === o.bench ? l.n : 0),
+              (a, { load: l }) => a + (l.from === o.from && l.k === o.k && l.st === o.st ? l.n : 0),
               0,
             ),
         }))
@@ -11352,13 +11424,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         .sort((p, q) => q.left - p.left),
       [o] = all;
     if (!o) return null;
-    const { from, k, st, bench } = o;
-    return { act: "take", k, n: Math.min(o.left, takeable(b, k)), from, st, bench };
+    const { from, k, st } = o;
+    return { act: "take", k, n: Math.min(o.left, takeable(b, k)), from, st };
   }
   // Nobody is going to use this anymore, so it goes back
   function backErrand(b) {
     const side = mySide(b);
-    for (const q of stationsOn(side)) {
+    for (const q of stationsFor(b)) {
       if (sewing?.at === q) continue;
       const uses = wantsAt(q).flatMap(([k]) => Object.keys(RECIPES[k].needs));
       for (const [k, n] of Object.entries(q.has || {}))
@@ -11416,7 +11488,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         .map(([k, n]) => [k, places(side).length ? Math.min(n, room(side, k)) : n])
         .filter(([, n]) => n > 0);
     },
-    madeAt = (l) => l.st || (l.bench ? `bench|${l.bench}` : l.from);
+    madeAt = (l) => l.st || l.from;
   // What everybody on this side is waiting for, the most important first: { to, id, k, n, now }.
   // now: a station that somebody works at, so it comes before building.
   function needsOn(b) {
@@ -11432,38 +11504,19 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             ),
           0,
         ),
-      f = (b.human || likesFire(b)) && (side === "forest" ? S.fire : S.hearth),
       out = [],
       add = (to, id, k, n, now) => {
         n -= coming(id, k);
         if (n > 0) out.push({ to, id, k, n, now });
       };
     if (night()) return out;
-    if (f) {
-      add("fire", "fire", "meat", f.want || 0, true);
-      const on = S.stove[side].n + coming("stove", "meat");
-      if (hasCook(side) && on < CFG.stack)
-        out.push({
-          to: "stove",
-          id: "stove",
-          k: "meat",
-          n: Math.min(CFG.stove, ordered(side)) - on,
-          now: true,
-        });
-    }
-    for (const q of stationsOn(side).sort((p, o) => sum(p.has || {}) - sum(o.has || {})))
+    for (const q of stationsFor(b).sort((p, o) => sum(p.has || {}) - sum(o.has || {})))
       for (const [k, units] of wantsAt(q))
-        for (const [m, need] of Object.entries(RECIPES[k].needs))
-          add("station", stationId(q), m, need * units - (q.has?.[m] || 0), true);
-    for (const q of S.benches)
-      if (sideOf(q) === side && (q.want > 0 || (wantOf(q) && crewOf(benchId(q)).length)))
-        add(
-          "bench",
-          benchId(q),
-          "log",
-          Math.min(CFG.benchHold, q.want > 0 ? q.want : CFG.benchHold) - q.n,
-          true,
-        );
+        for (const [m, need] of Object.entries(RECIPES[k].needs)) {
+          // Nobody walks over there for every single piece of meat
+          if (m === "meat" && sewing?.at !== q && inIt(q, m) + coming(stationId(q), m) >= CFG.stack) continue;
+          add("station", stationId(q), m, need * units - inIt(q, m), true);
+        }
     for (const site of S.sites)
       if (sideOf(site) === side)
         for (const [k, n] of Object.entries(lacking(site)))
@@ -11472,26 +11525,31 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
   // Where one of those places is, or nothing if it's gone
   function dropAtSpot(b, d) {
-    const side = mySide(b),
-      id = d.id.split("|").slice(1).join("|");
+    const id = d.id.split("|").slice(1).join("|");
     if (d.to === "station") {
       const q = stationOf({ st: d.id });
-      return q && { q, x: q.x - 14, y: q.y + 9 };
-    }
-    if (d.to === "bench") {
-      const q = benchOf({ bench: id });
-      return q && { q, x: q.x, y: q.y + 14 };
+      return q && { q, ...byStation(q, -1) };
     }
     if (d.to === "site") {
       const q = S.sites.find((o) => o.id === id);
       return q && { q, x: q.x, y: q.y + 14 };
     }
     if (d.to === "mail") {
-      const q = mayPost(b) && !flooded() && [...S.mails].sort((p, o) => dist(p, b) - dist(o, b))[0];
+      const q =
+        !flooded() &&
+        S.mails
+          .filter((o) => mayReach(b, sideOf(o)) && (!id || sideOf(o) === id))
+          .sort((p, o) => dist(p, b) - dist(o, b))[0];
       return q && { q, x: q.x + 4, y: q.y + 10 };
     }
-    const f = side === "forest" ? S.fire : FIRE;
-    return f && { q: f, x: f.x - 17, y: f.y + 9 };
+    return null;
+  }
+  // Where a hauler stands at a station. way: -1 is where things go in, and 1 is where they come out
+  function byStation(q, way) {
+    const kind = stationKind(q);
+    return kind === "bench"
+      ? { x: q.x, y: q.y + 14 }
+      : { x: q.x + (kind === "fire" ? -17 : 14 * way), y: q.y + 9 };
   }
   // Fill the bag for as many places as it can. first: which one matters most
   function packFor(b, needs, first) {
@@ -11568,11 +11626,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       now = needs.filter((d) => d.now),
       made = madeErrand(me, true),
       // Something else on the way, before it goes back to storage
-      close = (l, far = 220) => l && goods && dist(l.at || takeSpot(me, l), b) < far,
+      close = (l, far = 220) => l && goods && dist(l.at || takeSpot(l), b) < far,
       log = looseLogs(me).find((o) => !haulers(side).some((h) => h !== b && h.load?.id === o.id)),
       wood = log &&
         slotsFree(me, "log") > 0 &&
-        (needs.some((d) => d.to === "bench") || logRoom(side) - (bag.log || 0) > 0) && {
+        (needs.some((d) => d.to === "station" && d.k === "log") || logRoom(side) - (bag.log || 0) > 0) && {
           act: "take",
           from: "log",
           k: "log",
@@ -11597,17 +11655,17 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (wood) return go(wood);
     if (some) return go(some);
     // It doesn't fit in storage, but maybe the city wants it
-    if (goods && !stowable(me).length && sources(me).includes(side)) {
-      const [k, n] =
-        Object.entries(spareIn(me)).find(([m]) => S.standing[m]?.on && held(side, m) >= S.standing[m].keep) ||
-        [];
-      if (k)
-        return go({ act: "drop", to: "mail", id: "mail|" }, [{ to: "mail", id: "mail|", k, n, got: true }]);
+    const way = goods && !stowable(me).length && routes(me).find((r) => r.src === side);
+    if (way) {
+      const all = S.standing[way.box],
+        [k, n] = Object.entries(spareIn(me)).find(([m]) => all[m]?.on && held(side, m) >= all[m].keep) || [],
+        id = `mail|${way.box}`;
+      if (k) return go({ act: "drop", to: "mail", id }, [{ to: "mail", id, k, n, got: true }]);
     }
     const post = !b.carry && ready && orderFor(b);
     if (post)
       return go({ act: "stock", to: "mail", src: post.src }, [
-        { to: "mail", id: "mail|", k: post.k, n: post.n, got: false },
+        { to: "mail", id: `mail|${post.box}`, k: post.k, n: post.n, got: false },
       ]);
     const back = backErrand(me);
     if (back) return go(back);
@@ -11631,18 +11689,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
   // Everybody else still says it like this: carry is empty when they're getting something
   const errandSpot = (b, where, k, side = mySide(b)) => storeSpot(b, k, !b.carry, side);
-  function takeSpot(b, l) {
-    if (l.from === "station") {
-      const q = stationOf(l);
-      return { x: q.x + 14, y: q.y + 9 };
-    }
-    if (l.from === "bench") {
-      const q = benchOf(l);
-      return { x: q.x, y: q.y + 14 };
-    }
-    const f = mySide(b) === "forest" ? S.fire : FIRE;
-    return { x: f.x - 17, y: f.y + 9 };
-  }
+  const takeSpot = (l) => byStation(stationOf(l), 1);
   // Into the bag. isNew: it wasn't in storage before, so it counts when it gets there.
   function bagIn(b, k, n, isNew) {
     if (n < 1) return;
@@ -11710,7 +11757,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           at: q,
           then: () => {
             if (l.from === "log") {
-              const bench = needsOn(b).some((d) => d.to === "bench"),
+              const bench = needsOn(b).some((d) => d.to === "station" && d.k === "log"),
                 n = Math.min(
                   q.n,
                   slotsFree(b, "log"),
@@ -11727,20 +11774,12 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           },
         };
       }
-      const from =
-          l.from === "station"
-            ? stationOf(l)?.[l.back ? "has" : "out"]
-            : l.from === "bench"
-              ? benchOf(l)
-              : l.from === "stove"
-                ? S.stove[side]
-                : fireOf(side),
-        at = l.from === "station" ? l.k : "ready";
-      if (!(from?.[at] > 0)) return gone();
+      const from = l.from === "station" && stationOf(l)?.[l.back ? "has" : "out"];
+      if (!(from?.[l.k] > 0)) return gone();
       return {
-        at: takeSpot(b, l),
+        at: takeSpot(l),
         then: () => {
-          grabFrom(b, l, from, at);
+          grabFrom(b, l, from);
           done();
         },
       };
@@ -11756,19 +11795,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             const n = bagOut(b, d.k, d.n);
             if (!n) continue;
             told[d.k] = (told[d.k] || 0) + n;
-            if (d.to === "stove") S.stove[side].n += n;
-            else if (d.to === "fire") {
-              const f = fireOf(side);
-              f.n += n;
-              f.want = Math.max(0, f.want - n);
-            } else if (d.to === "bench") at.q.n += n;
-            else if (d.to === "mail") {
+            if (d.to === "mail") {
               posted(d.k, n);
               S.hauled[d.k] = (S.hauled[d.k] || 0) + n;
-            } else {
-              const has = (at.q.has ||= {});
-              has[d.k] = (has[d.k] || 0) + n;
-            }
+            } else addTo(at.q, "has", d.k, n);
           }
           b.drops = b.drops.filter((o) => o.id !== l.id);
           if (Object.keys(told).length)
@@ -11779,9 +11809,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
               "#e0b98a",
             );
           // While it's here anyway
-          if (b.haul >= CFG.smartHaul && ["stove", "fire", "bench", "station"].includes(l.to)) {
-            takeHere(b, l.id);
-          }
+          if (b.haul >= CFG.smartHaul && l.to === "station") takeHere(b, l.id);
           done();
           practice(b, "haul", CFG.works.haul);
         },
@@ -11825,27 +11853,16 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       },
     };
   }
-  function grabFrom(b, l, from, at) {
-    const n = Math.max(0, Math.min(from[at], l.back ? slotsFree(b, l.k) : takeable(b, l.k)));
+  function grabFrom(b, l, from) {
+    const n = Math.max(0, Math.min(from[l.k], l.back ? slotsFree(b, l.k) : takeable(b, l.k)));
     if (!n) return;
-    if (l.from === "station") lessOf(from, l.k, n);
-    else from.ready -= n;
+    lessOf(from, l.k, n);
     bagIn(b, l.k, n, !l.back);
   }
-  // Take what's done at the place it's standing at
+  // Take what's done at the station it's standing at
   function takeHere(b, id) {
-    const side = mySide(b);
-    if (id === "stove") grabFrom(b, { from: "stove", k: "cooked" }, S.stove[side], "ready");
-    else if (id === "fire") {
-      if (cooking !== fireOf(side)) grabFrom(b, { from: "fire", k: "cooked" }, fireOf(side), "ready");
-    } else if (id.startsWith("bench|")) {
-      const q = benchOf({ bench: id.slice(6) });
-      if (sawing !== q) grabFrom(b, { from: "bench", k: "board" }, q, "ready");
-    } else {
-      const q = stationOf({ st: id });
-      if (sewing?.at !== q)
-        for (const k of Object.keys(q.out || {})) grabFrom(b, { from: "station", k }, q.out, k);
-    }
+    const q = stationOf({ st: id });
+    if (sewing?.at !== q) for (const k of Object.keys(q.out || {})) grabFrom(b, { k }, q.out);
   }
   // Told to do something else halfway there: it all goes back
   function setDown(b) {
@@ -11898,7 +11915,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         for (let x = 580; x < X1 - 40; x += 12)
           if (
             townLand({ x, y }) &&
-            !trees.some((t) => dist(t, { x, y }) < 24) &&
+            !trees.some(
+              (t) => dist(t, { x, y }) < 24 || (Math.abs(t.x - x) < 24 && t.y > y && t.y < y + 52),
+            ) &&
             !blocks().some((b) => dist(b, { x, y }) < 40)
           )
             free.push({ x, y });
@@ -12694,15 +12713,58 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   // Everybody who's out hunting for the pack right now, and isn't busy with something else
   const pack = () =>
     wolves().filter((w) => task(w) === "hunt" && !w.flee && !w.full && !w.load && !napping(w) && !pal(w));
-  // While they look for something, the best tracker is in front
-  const tracker = () => pack().sort((a, b) => lv(b, "track") - lv(a, "track"))[0];
-  // Once they've found it, the best hunter is. If two of them are just as good, nothing changes.
-  function chasers() {
-    const line = pack().sort(
-      (a, b) => lv(b, "kill") - lv(a, "kill") || (b.id === S.front) - (a.id === S.front),
+  // The pack splits up into pairs, and each pair has its own tracks. One of them follows those, and the other one stays
+  // close, and is in front once there's something to chase. With an odd number, one of them goes along with a pair.
+  const teamed = { at: -9, list: [] },
+    by2 = (of) => (a, b) => of(b) - of(a) || (a.id < b.id ? -1 : 1);
+  function huntTeams() {
+    if (teamed.at === clock) return teamed.list;
+    teamed.at = clock;
+    // Somebody who's only bringing something home is still part of it
+    const all = wolves()
+        .filter((w) => task(w) === "hunt" && !napping(w) && !pal(w))
+        .sort(by2((w) => lv(w, "track") - lv(w, "kill") / 2)),
+      n = Math.max(1, all.length >> 1),
+      noses = all.slice(0, n).sort(by2((w) => lv(w, "track"))),
+      teeth = all.slice(n).sort(by2((w) => -lv(w, "kill")));
+    // The best tracker gets the weakest hunter, so every pair catches something
+    teamed.list = noses.map((w, i) => [w, ...(i === n - 1 ? teeth.slice(i) : teeth.slice(i, i + 1))]);
+    return teamed.list;
+  }
+  const teamOf = (b) => huntTeams().find((q) => q.includes(b)) || [b],
+    // Whoever is out there right now. If one of them is busy, the other one does both.
+    teamNow = (b) => {
+      const out = pack(),
+        now = teamOf(b).filter((w) => out.includes(w));
+      return now.length ? now : [b];
+    },
+    tracker = (b) => teamNow(b)[0],
+    // Once they've found something, the best hunter is in front
+    chasers = (b) => [...teamNow(b)].sort(by2((w) => lv(w, "kill"))),
+    // What they'd go after: anything that gets up close to them. Nobody runs across the whole forest for somebody else's
+    prizes = (b, buddy = pal(b)) => {
+      const near = buddy ? [leads(b, buddy) ? b : buddy] : [b, tracker(b)];
+      return quarry().filter(
+        (o) =>
+          safe(b, o) === o &&
+          ((buddy && o.man === buddy.id) || near.some((w) => dist(o, w) < (o.spot && !buddy ? 420 : 200))),
+      );
+    },
+    // The tracks that other hunters are on already
+    tracksFor = (b) => {
+      const ours = b.human ? [b] : teamOf(b),
+        taken = new Set([...wolves(), ...crew()].filter((o) => !ours.includes(o) && o.tr).map((o) => o.tr));
+      return trails.filter((q) => q !== boy().tr && !taken.has(q));
+    };
+  // More pairs than tracks. It says so once a day, when it keeps happening
+  let wanting = { day: 0, t: 0 };
+  function noTracks(dt) {
+    if (wanting.day !== S.day) wanting = { day: S.day, t: 0 };
+    if (S.noTracks === S.day || huntTeams().length < 2 || (wanting.t += dt) < CFG.noTracks) return;
+    S.noTracks = S.day;
+    toast(
+      `There aren't enough tracks for all your hunters.${owned("w") < CFG.landMax ? ` A bigger forest has more.${S.signs.w ? " Read the sign at the edge of it." : ""}` : ""}`,
     );
-    if (line[0]) S.front = line[0].id;
-    return line;
   }
   // Tracks can end up under a tree or something somebody built. After a couple of seconds right next to them, that's
   // close enough, or they'd walk around it all day.
@@ -12714,15 +12776,14 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     };
   function sniffOut(b, sp, dt, roam) {
     if (!b.tr || !trails.includes(b.tr) || !roam(b.tr.marks[b.tr.i])) {
-      const me = boy(),
-        from = groundOf(b) || b;
+      const from = groundOf(b) || b;
       b.tr =
-        trails
-          .filter((t) => t !== me.tr && roam(t.marks[t.i]))
+        tracksFor(b)
+          .filter((t) => roam(t.marks[t.i]))
           .sort((a, c) => dist(a.marks[a.i], from) - dist(c.marks[c.i], from))[0] || null;
       b.sn = 0;
     }
-    if (!b.tr) return false;
+    if (!b.tr) return (noTracks(dt), false);
     const mark = b.tr.marks[b.tr.i];
     if (!to(b, mark, sp * 0.9, dt, closeTo(b, mark, dt))) return true;
     // Everybody who came along sniffs around too
@@ -12874,7 +12935,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         job === "hunt" &&
         (buddy
           ? leads(b, buddy)
-          : tracker() === b || (!!b.pair && others(b).some((o) => task(o) === "learn")));
+          : tracker(b) === b || (!!b.pair && others(b).some((o) => task(o) === "learn")));
     if (!first) b.tr = null;
     b.over =
       job === "guard" ||
@@ -12893,14 +12954,14 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       return;
     }
     // Something is lying in the forest, and it has room for it. A chase comes first.
-    const left = !b.load && !b.carry && !(job === "hunt" && quarry().some(ok)) && bite(b);
+    const left = !b.load && !b.carry && !(job === "hunt" && prizes(b).length) && bite(b);
     b.bite = !!left;
     if (left) return void (to(b, left, sp * 0.9, dt, armsOut(b, 9)) && handle(b, left, dt));
     b.cut = 0;
     // Hunters bring home everything but their breakfast: when they're done for the day, or when they're full and
     // nobody hauls the rest
     if (b.job === "hunt" && S.payKnown && S.haulKnown && b.meat + b.fur + b.bones > 1) {
-      const full = job === "hunt" && !spare(b) && !quarry().some(ok) && !fetched();
+      const full = job === "hunt" && !spare(b) && !prizes(b).length && !fetched();
       if (full || job !== "hunt") {
         pickSide(b, "hunt");
         const side = mySide(b);
@@ -12918,12 +12979,12 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     }
     if (job === "hunt") {
       // A chase that has already started comes first
-      const p = quarry()
-        .filter((o) => ok(o) && (!buddy || o.man === buddy.id || dist(o, first ? b : buddy) < 200))
-        .sort((a, c) => (a.left === null) - (c.left === null) || dist(a, b) - dist(c, b))[0];
+      const p = prizes(b, buddy).sort(
+        (a, c) => (a.left === null) - (c.left === null) || dist(a, b) - dist(c, b),
+      )[0];
       if (p) {
         // The best hunter is in front, and the rest run behind it in order
-        const line = chasers(),
+        const line = chasers(b),
           at = Math.max(0, line.indexOf(b)),
           front = line[0] || b,
           a = Math.atan2(front.y - p.y, front.x - p.x),
@@ -12942,6 +13003,16 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (first && sniffOut(b, sp, dt, roam)) return;
       if (buddy && !first)
         return to(b, safe(b, { x: buddy.x - buddy.f * 24, y: buddy.y + 10 }), sp * 0.95, dt, 9);
+      // Right behind whoever they're out with. Without any tracks left, they help somebody else
+      const mate = !first && tracker(b);
+      if (mate && mate !== b && mate.tr)
+        return to(
+          b,
+          safe(b, { x: mate.x - mate.f * 24, y: mate.y + (teamOf(b).indexOf(b) % 2 ? 12 : -10) }),
+          sp * 0.95,
+          dt,
+          9,
+        );
       const lead = [me, ...wolves()]
         .filter((o) => (o === me ? !resting() && inForest(me) && dist(me, DEN) > 90 : o.tr))
         .sort((a, c) => dist(a, b) - dist(c, b))[0];
@@ -12955,24 +13026,19 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       const n = wolves()
         .filter((w) => task(w) === "cook")
         .indexOf(b);
-      const side = mySide(b),
-        own = fireOf(side),
-        pot = side === "village" ? FIRE : S.fire;
-      if (!own) return;
+      const f = fireOf(mySide(b));
+      if (!f) return;
       payFor(b, job);
-      if (!to(b, { x: pot.x + [21, -21, 15, -15][n % 4], y: pot.y + (n % 4 < 2 ? 3 : 15) }, 70, dt, 5))
+      const q = cookStep(b, dt, n);
+      if (q?.far) {
+        if (to(b, safe(b, q.at), sp * 0.8, dt, q.stop)) q.then();
         return;
-      b.f = pot.x < b.x ? -1 : 1;
-      // Whatever he left on the fire comes first, then what a hauler brought
-      const f = own.n && cooking !== own ? own : S.stove[side];
-      if ((f !== own && !S.order[side]) || f.ready >= CFG.stack) return;
-      if (cookOn(f, 0.46 * cookSpeed(b), dt)) {
-        f.ready++;
-        if (f === S.hearth) S.given++;
-        if (f !== own) cookedOrder(side);
-        pop(b.x, b.y - 18, "+1 cooked", "#ffcf8a");
-        practice(b, "cook", CFG.works.cook);
       }
+      // With nothing to cook, it still waits next to the fire
+      const by = { x: f.x + [21, -21, 15, -15][n % 4], y: f.y + (n % 4 < 2 ? 3 : 15) };
+      if (!to(b, by, 70, dt, 5)) return;
+      b.f = f.x < b.x ? -1 : 1;
+      q?.then();
       return;
     }
     b.crop = null;
@@ -13655,7 +13721,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     return ok(other) && (!ok(now) || daysOf(other) < daysOf(now)) ? other : now;
   };
   function pickSide(p, job) {
-    if (!both(p) || novice(p) || p.with || p.load || p.carry || p.log || p.mat || p.cut > 0) return;
+    if (!both(p) || novice(p) || p.with || p.load || p.carry || p.log || p.mat || p.raw || p.cut > 0) return;
     if (p.human && p.meat + p.fur + p.bones > 0) return;
     if (clock - (thought.get(p) ?? -9) < 1.5) return;
     thought.set(p, clock);
@@ -13663,16 +13729,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       other = now === "village" ? "forest" : "village",
       busy = (side) => {
         p.base = side;
-        if (job === "cook") {
-          const f = side === "village" ? S.hearth : S.fire;
-          // A hauler only brings meat to a fire that has a cook, so meat that could be brought counts too
-          return (
-            !!f &&
-            ((f.n > 0 && cooking !== f) ||
-              (!!S.order[side] &&
-                (S.stove[side].n > 0 || (held(side, "meat") > 0 && haulers(side).some((h) => h !== p)))))
-          );
-        }
+        if (job === "cook") return toCook(side, p);
         if (job === "farm") return !!nextCrop(p);
         if (job === "haul") return !!plan(p);
         if (job === "scav") return canStore(side);
@@ -13771,20 +13828,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (lesson) p.out = inForest(lesson) && side1 !== "forest";
     const buddy = p.out && job === "hunt" ? pal(p) : null,
       boss = buddy && !leads(p, buddy) ? buddy : p;
-    // The boy's meat on the fire comes first, then what a hauler brought
-    const fire = side1 === "village" ? S.hearth : S.fire,
-      pot = side1 === "village" ? FIRE : S.fire,
-      queue =
-        job === "cook" &&
-        day &&
-        !p.with &&
-        fire &&
-        [
-          ...(cooking !== fire ? [fire] : []),
-          ...(S.order[side1] ? [S.stove[side1]] : []),
-          // Once there's a whole stack on it, somebody has to take that first
-        ].find((o) => o.n > 0 && o.ready < CFG.stack);
-    const busy = queue && (S.townFire || side1 === "forest") && payFor(p, job);
+    const cooks =
+      job === "cook" && day && !p.with && (S.townFire || side1 === "forest") ? cookStep(p, dt, at) : null;
+    const busy = cooks && payFor(p, job);
     if (p.out && job !== "haul") payFor(p, job);
     if ((p.out || p.with) && inForest(p)) p.worked = p.wentOut = true;
     const chase = p.with
@@ -13862,16 +13908,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       stop = p.load?.to === "mail" ? 16 : 6;
       then = trip.then;
     } else if (busy) {
-      t = { x: pot.x + [17, -17, 12, -12][at % 4], y: pot.y + (at % 4 < 2 ? 3 : 14) };
-      then = () => {
-        p.f = pot.x < p.x ? -1 : 1;
-        if (!cookOn(queue, 0.46 * cookSpeed(p), dt)) return;
-        queue.ready++;
-        if (queue === S.hearth) S.given++;
-        else if (queue !== S.fire) cookedOrder(side1);
-        pop(p.x, p.y - 28, "+1 cooked", "#ffcf8a");
-        practice(p, "cook", CFG.works.cook);
-      };
+      t = cooks.at;
+      stop = cooks.stop;
+      then = cooks.then;
     } else if (unload) {
       t = drop(
         Object.keys(PART).find((k) => p[k] > 0 && room(side1, k) > 0) ||
@@ -13960,12 +13999,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     } else if (p.out && job === "hunt") {
       // On their own they look for tracks well away from the pile
       if (!trails.includes(p.tr)) {
-        const theirs = crew()
-          .filter((o) => o !== p)
-          .map((o) => o.tr);
         if (p.tr) p.sn = 0;
-        p.tr = trails
-          .filter((q) => q !== me.tr && !theirs.includes(q) && q.marks.every(away))
+        p.tr = tracksFor(p)
+          .filter((q) => q.marks.every(away))
           .sort((a, c) => {
             const from = groundOf(p) || p;
             return dist(a.marks[a.i], from) - dist(c.marks[c.i], from);
@@ -14046,7 +14082,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     }
     // They won't go near the pile
     const pile = dist(p, DEN),
-      far = side1 === "forest" || p.load?.src === "forest" ? 0 : manFar(p.with ? 0 : 1) + (p.wide || 0);
+      far =
+        side1 === "forest" || p.load?.src === "forest" || p.load?.id === "mail|forest"
+          ? 0
+          : manFar(p.with ? 0 : 1) + (p.wide || 0);
     // If a tree is standing right on that edge, go wider until there's room to get past it
     p.wide = Math.max(0, Math.min(30, (p.wide || 0) + (bumped && pile < far + 14 ? 40 : -8) * dt));
     if (pile < far) {
@@ -14178,18 +14217,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           rocking = null;
         },
       };
-    if (sawing)
-      return {
-        l: `${
-          sawing.ready < CFG.stack || !helpers(here())
-            ? "Stop sawing"
-            : fits("board")
-              ? "Take them and keep going"
-              : "Waiting for a hauler"
-        } (${sawing.n} left)`,
-        f: () =>
-          sawing.ready >= CFG.stack && helpers(here()) && fits("board") ? takeBoards(sawing) : endSaw(),
-      };
     if (sewing)
       return {
         l: `${
@@ -14199,24 +14226,12 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
               ? "Get more and keep going"
               : sewing.wait
                 ? "Waiting for a hauler"
-                : `Stop making ${low(RECIPES[sewing.k].name)}`
+                : `Stop ${makingIt(sewing.k)}`
         } (${sewing.n - sewing.made} left)`,
         f: () =>
           sewing.wait === "bring" || (sewing.wait === "take" && fits(Object.keys(RECIPES[sewing.k].gives)[0]))
             ? carryOn()
             : stopSewing(),
-      };
-    if (cooking)
-      return {
-        l: `${
-          !fireHelp(cooking) || (cooking.ready < CFG.stack && cooking.n)
-            ? "Stop cooking"
-            : cooking.ready >= CFG.stack && fits("cooked")
-              ? "Take it and keep going"
-              : "Waiting for a hauler"
-        } (${cooking.n + (cooking.want || 0)} left)`,
-        f: () =>
-          fireHelp(cooking) && cooking.ready >= CFG.stack && fits("cooked") ? takeCooked(cooking) : endCook(),
       };
     if (down) return denOption();
     if (hutIn) return hutOption();
@@ -14315,7 +14330,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                 // He can't get home during a flood, so this is his bed unless he has a hut
                 ...(flooded() && sky() !== "light" && !S.huts.some((h) => h.mine && inVillage(h))
                   ? { l: "Sleep by the fire", f: () => sleepTalk(CAMP) }
-                  : fireButton(S.hearth, "Use the town fire")),
+                  : { l: "Use the town fire", f: () => useFire(S.hearth) }),
               },
             ]
           : []),
@@ -14370,10 +14385,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const bench = S.benches.find((q) => dist(q, me) < 27);
     if (bench)
       return {
-        l:
-          bench.ready && (wasTeaching() || !crewOf(benchId(bench)).length)
-            ? `Take ${list({ board: bench.ready })}`
-            : "Use the workbench",
+        l: "Use the workbench",
         f: () => useBench(bench),
       };
     const place = [...S.looms, ...S.spots].find((q) => dist(q, me) < 27);
@@ -14381,7 +14393,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const chair = ownChairs().find((q) => dist(q, me) < 24);
     if (chair) return { l: "Sit in your chair", f: () => rock(chair) };
     const fire = ownFires().find((q) => dist(q, me) < 28);
-    if (fire) return fireButton(fire, "Use the fire");
+    if (fire) return { l: "Use the fire", f: () => useFire(fire) };
     if (S.den && dist(DOOR, me) < 20) return { l: "Go into the den", f: enterDen };
     const plot =
       S.farming &&
@@ -14458,30 +14470,37 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     }
   }
   // Pick up the ones he made himself
-  function grabMade() {
+  // all: whatever somebody else made there, too
+  function grabMade(all) {
     const [m] = Object.keys(RECIPES[sewing.k].gives),
       out = (sewing.at.out ||= {}),
-      n = pocketIn(m, Math.min(out[m] || 0, sewing.mine));
+      n = pocketIn(m, all ? out[m] || 0 : Math.min(out[m] || 0, sewing.mine));
     if (n) lessOf(out, m, n);
     sewing.mine = Math.max(0, Math.min(out[m] || 0, sewing.mine - n));
     return n;
   }
   // The first one of some things goes straight to him
   const firstOne = (k) =>
-    ["whistle", "pole"].includes(k) || (k === "bag" && !S.bag) || (k === "necklace" && !S.tooth);
+      ["whistle", "pole"].includes(k) ||
+      (k === "bag" && !S.bag) ||
+      (k === "necklace" && !S.tooth) ||
+      (k === "cooked" && !S.tasted) ||
+      (k === "board" && S.woodQ === 5),
+    makingIt = (k) => ({ cooked: "cooking", board: "sawing" })[k] || `making ${low(RECIPES[k].name)}`;
   // One at a time, standing still. What it takes is only gone once it's done. After a whole stack, a hauler has to take it
   // away and bring what the next one takes. If nobody hauls, he puts the stack in his pocket.
   function sew(dt) {
     const { k, at: q } = sewing,
-      { gives } = RECIPES[k];
-    if (boy().mv || dist(q, boy()) > 30) return stopSewing(true);
+      gives = givesOf(k);
+    // He sits right at a crafting spot, but only stands next to a fire
+    if (boy().mv || dist(q, boy()) > (usingA("fire") || usingA("bench") ? 46 : 30)) return stopSewing(true);
     const [[what, each]] = Object.entries(gives),
       first = firstOne(k),
-      help = helpers(here());
-    if (!first && (q.out?.[what] || 0) + each > stackOf(what)) {
-      if (help && room(here(), what) > 0) return void (sewing.wait = "take");
-      grabMade();
-      if ((q.out?.[what] || 0) + each > stackOf(what)) return stopSewing();
+      help = helpAt(q);
+    if (!first && doneIn(q, what) >= stackOf(what)) {
+      if (help && !wasTeaching() && room(here(), what) > 0) return void (sewing.wait = "take");
+      grabMade(true);
+      if (doneIn(q, what) >= stackOf(what)) return stopSewing();
     }
     if (!inReach(k, first || (sewing.made - sewing.from) * each < stackOf(what))) {
       if (help && inReach(k, true)) return void (sewing.wait = "bring");
@@ -14536,15 +14555,33 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       return whistleTalk();
     }
     spendMats(k);
-    (q.out ||= {})[m] = (q.out[m] || 0) + n;
+    addTo(q, "out", m, n);
     sewing.mine += n;
-    spend(CFG.cost.pick);
-    pop(me.x, me.y - 28, `+${list({ [m]: n })}`, "#e0b98a");
+    sewing.got += n;
+    pop(me.x, me.y - 28, `+${list({ [m]: n })}`, k === "cooked" ? "#ffcf8a" : "#e0b98a");
     sewing.made++;
     sewing.t = 0;
     const done = sewing.made >= sewing.n;
-    woodwork(CFG.makeGain[k] ?? CFG.makeGain.tool);
-    if (sewing && done) stopSewing();
+    if (k === "cooked") {
+      if (me.cook) improve("cook", 0.08);
+      teach("cook");
+      if (q === S.hearth) S.given++;
+      if (!S.tasted) return firstBite(q);
+    } else {
+      spend(CFG.cost.pick);
+      woodwork(k === "board" ? CFG.woodGain : (CFG.makeGain[k] ?? CFG.makeGain.tool));
+    }
+    if (!sewing) return;
+    // The old man is still showing him, so he keeps every board on him
+    if (k === "board" && wasTeaching()) grabMade();
+    if (k === "board" && S.woodQ === 5) {
+      sewing = null;
+      S.sawedOne = true;
+      return;
+    }
+    // He might have gotten faster at it
+    sewing.of = timeFor(k);
+    if (done) stopSewing();
   }
   // He doesn't feel like waiting for the hauler, so he takes what's done, gets what the next stack needs out of storage,
   // and keeps going
@@ -14564,24 +14601,27 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
   // left: he walked away before he was done
   function stopSewing(left) {
-    const { k, at: q, made } = sewing || {};
+    const { k, at: q, made, got: n } = sewing || {};
+    if (sewing && !made && !left && doneIn(q, Object.keys(RECIPES[k].gives)[0]) >= CFG.stack)
+      toast(`There's no room here until somebody takes what's done. ${makeRoom()}`);
     if (sewing && (made || left)) {
       const [m] = Object.keys(RECIPES[k].gives),
-        what = low(THINGS[m] || RECIPES[k].name);
+        who = k === "cooked" ? "cook" : "crafter",
+        id = stationId(q);
       grabMade();
       toast(
         (made
-          ? `You made ${list({ [m]: made })}${left ? ", and then you walked away" : ""}.`
-          : `You stopped making ${what}.`) +
+          ? `You made ${list({ [m]: n })}${left ? ", and then you walked away" : ""}.`
+          : `You stopped ${makingIt(k)}.`) +
           (sewing.mine
-            ? " What you can't carry is still there."
+            ? ` What you can't carry is still there.${hisFire(q) ? ` ${makeRoom()}` : ""}`
             : made && !left && m === "bags"
               ? " Give one to somebody next to you, or sell it."
               : "") +
-          (left && S.payKnown && !firstOne(k)
-            ? crewOf(stationId(q)).length
-              ? " Ask a crafter for it if you want it made while you're gone."
-              : " Put a crafter to work here if you want it made while you're gone."
+          (left && S.payKnown && !firstOne(k) && id && !(crewOf(id).length && orderOf(q, k))
+            ? crewOf(id).length
+              ? ` Ask a ${who} for it if you want it made while you're gone.`
+              : ` Put a ${who} to work here if you want it made while you're gone.`
             : ""),
       );
     }
@@ -14598,20 +14638,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   // What pressing E does: everything he can gather. It has its own button, so it never gets in the way of a hunt.
   function reach() {
     const me = boy();
-    if (
-      talking ||
-      menu ||
-      fading ||
-      placing ||
-      down ||
-      hutIn ||
-      shop ||
-      resting() ||
-      cooking ||
-      sawing ||
-      sewing
-    )
-      return null;
+    if (talking || menu || fading || placing || down || hutIn || shop || resting() || sewing) return null;
     if (vend && atShop(vend.side)) return { l: "Close the shop", f: () => stopVend() };
     if (carving) return { l: "Harvesting", f: () => {} };
     if (chop) return { l: "Chopping", f: () => {} };
@@ -14692,13 +14719,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       );
     return null;
   }
-  // What pressing Space at a fire does
-  const fireButton = (f, text) =>
-    f.ready
-      ? { l: `Take ${f.ready} cooked meat`, f: () => useFire(f) }
-      : f.n && !pocket("meat")
-        ? { l: `Keep cooking (${f.n} left)`, f: () => startCooking(f) }
-        : { l: text, f: () => useFire(f) };
   // ---------- Scavenging ----------
   // Every bush and stone deposit gives each thing once a day
   const leftIn = (i, b = boy()) =>
@@ -14750,7 +14770,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     menu = which;
     sfx("open");
     working = false;
-    wreck = sawing = sewing = null;
+    wreck = null;
+    // A quick look at the menu doesn't stop him
+    if (!["panel", "log"].includes(which)) sewing = null;
     openedAt = performance.now();
     keys = {};
     stick = null;
@@ -14928,7 +14950,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     sitting = working = false;
     vend = null;
     rocking = null;
-    cooking = sawing = sewing = carving = grab = rally = null;
+    sewing = carving = grab = rally = null;
     chop = null;
     inside = hut;
     // Anyone who's with you goes home, or the wolves wouldn't sleep
@@ -15324,22 +15346,24 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (m) S[key(side, m[0])] -= m[1];
       return m?.[0];
     };
+  // One cooked meat, right off the fire if there's any, and then out of storage
+  const atFire = (side) => (hisFire(fireOf(side)) ? 0 : doneIn(fireOf(side), "cooked"));
+  function eatCooked(side) {
+    if (atFire(side) > 0) lessOf(fireOf(side).out, "cooked", 1);
+    else if (S[key(side, "cooked")] >= 1) S[key(side, "cooked")]--;
+    else return null;
+    return "cooked";
+  }
   // Somebody in the village eats: cooked meat if there is any, then carrots, then berries
   function feedPerson(p) {
     p.hungry = false;
     if (woodsy(p) !== stranded(p)) {
       // Whatever the forest has. Not raw, not yet
-      const st = S.stove.forest;
-      p.ate = st.ready > 0 || S.cooked >= 1 ? "cooked" : plainMeal("forest");
-      if (p.ate === "cooked") st.ready > 0 ? st.ready-- : S.cooked--;
+      p.ate = eatCooked("forest") || plainMeal("forest");
       p.hungry = !p.ate;
       return !p.hungry;
     }
-    const st = S.stove.village;
-    p.ate = "cooked";
-    if (st.ready > 0) st.ready--;
-    else if (S.townCooked >= 1) S.townCooked--;
-    else p.ate = plainMeal("village");
+    p.ate = eatCooked("village") || plainMeal("village");
     p.hungry = !p.ate;
     return !p.hungry;
   }
@@ -15690,7 +15714,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (!way) return;
     if (S.energy <= 0) return toast("You're too tired to fish. Eat something or get some sleep.");
     spend(CFG.fishing.cost);
-    grab = carving = chop = cooking = sawing = sewing = null;
+    grab = carving = chop = sewing = null;
     working = false;
     me.f = way;
     faceY = "s";
@@ -16946,25 +16970,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (sewing) sew(dt);
     if (talking) return;
     if (vend) vendStep(dt);
-    if (sawing && (me.mv || !sawing.n || dist(sawing, me) > 46)) endSaw();
-    // A whole stack of boards is waiting there
-    if (sawing && sawing.ready >= CFG.stack && !wasTeaching()) {
-      if (!helpers(here()) || room(here(), "board") < 1) {
-        if (fits("board")) takeBoards(sawing);
-        if (sawing.ready >= CFG.stack) endSaw();
-      }
-    } else if (sawing) saw(dt);
-    if (
-      cooking &&
-      (me.mv || (!cooking.n && !(cooking.want > 0 && fireHelp(cooking))) || dist(spotOf(cooking), me) > 46)
-    )
-      endCook();
-    if (cooking && cooking.ready >= CFG.stack) {
-      if (!fireHelp(cooking) || room(here(), "cooked") < 1) {
-        if (fits("cooked")) takeCooked(cooking);
-        if (cooking.ready >= CFG.stack) endCook();
-      }
-    } else if (cooking && cookOn(cooking, cookSpeed(me) * strength(), dt)) cookedOne(cooking);
     if (talking) return;
     if (me.mv) {
       lying = sitting = working = false;
@@ -17019,7 +17024,8 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (S.stage === "play") {
       S.t += dt;
       // Keep the forest stocked with fresh trails
-      if (trails.length < trailMax() && (regrow -= dt) <= 0) {
+      const used = trailMax() - trails.length;
+      if (used > 0 && (regrow -= dt * used) <= 0) {
         regrow = CFG.trailRegrow;
         addTrail();
       }
@@ -17259,7 +17265,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         : side)(
         "Finish your " + low(RECIPES[site.k].name),
         Object.keys(more).length
-          ? `It still needs ${list(more)}. Walk up to it with some and press Space.${!site.at && !HIS_OWN.includes(site.k) && hands().some((b) => b.job === "craft" && workOf(b)?.kind === "spot" && workOf(b).side === sideOf(site)) ? " Or let a hauler bring it, and whoever works at your crafting spot will build it." : ""}`
+          ? `It still needs ${list(more)}. Walk up to it with some and press Space.${!site.at && !HIS_OWN.includes(site.k) && builders(sideOf(site)).length ? " Or let a hauler bring it, and any crafter on this side will stop and build it." : ""}`
           : "Walk up to it and press Space.",
       );
     }
@@ -17381,11 +17387,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         "Your turn to cook",
         pocket("cooked")
           ? "Click on the cooked meat you're carrying, and use it."
-          : S.hearth.ready
+          : doneIn(S.hearth, "cooked")
             ? fits("cooked")
-              ? "It's done. Take it off the town fire, and try it."
+              ? "It's done. Use the town fire to take it, and try it."
               : `It's done, but your hands are full. ${makeRoom()} Then take it off the fire.`
-            : `Put some raw meat on the town fire, and stay next to it.${
+            : `Bring some raw meat to the town fire, cook it, and stay next to it.${
                 filled() < slots()
                   ? ""
                   : pocket("berries")
@@ -18017,7 +18023,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         `There are no ${CROPS[dry[1]].bag} in the ${dry[0]}'s storage, so ${dry[2] > 1 ? `${dry[2]} spots are` : "1 spot is"} empty. ${CROPS[dry[1]].from}`,
       );
     if (S.mailKnown && !S.mails.length && !building("mailbox"))
-      side("Write to the city", `Press C to build a mailbox in the village. You have ${needs("mailbox")}.`);
+      side("Write to the city", `Press C to build a mailbox. You have ${needs("mailbox")}.`);
     if (S.shift?.day === S.day + 1)
       side(
         "Work tomorrow",
@@ -18169,28 +18175,28 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     id,
     name: RECIPES[id].name,
     about:
-      id === "fire" && hutIn
-        ? inRoom("fire")
-        : id === "bed" && S.den
-          ? wildAbout(id).replace("in the pile", "in the den")
-          : wildAbout(id),
+      id === "board"
+        ? `One log makes ${boards(boy())}.`
+        : id === "fire" && hutIn
+          ? inRoom("fire")
+          : id === "bed" && S.den
+            ? wildAbout(id).replace("in the pile", "in the den")
+            : wildAbout(id),
     needs: Object.entries(RECIPES[id].needs).map(([m, n]) => ({
       id: m,
       name: THINGS[m],
       have: have(m) + (RECIPES[id].gives ? atIt(m) : 0),
       need: n,
     })),
+    verb: { cooked: "Cook", board: "Saw" }[id] || "Make",
+    // He usually wants to cook or saw everything he brought
+    start: ["cooked", "board"].includes(id) ? Math.max(1, pocket(Object.keys(RECIPES[id].needs)[0])) : 1,
     cannot: cannot(id),
     group: shelfOf(id),
     gives: !!RECIPES[id].gives,
     // The first bag is a lesson, so there's only one of those
-    most:
-      RECIPES[id].gives && !cannot(id)
-        ? (id === "bag" && !S.bag) || (id === "necklace" && !S.tooth) || ["whistle", "pole"].includes(id)
-          ? 1
-          : canMake(id)
-        : 0,
-    time: CFG.makeTime[id] ?? CFG.makeTime.tool,
+    most: RECIPES[id].gives && !cannot(id) ? (firstOne(id) ? 1 : canMake(id)) : 0,
+    time: RECIPES[id].gives ? timeFor(id) : 0,
   });
   const craftMenu = () => ({
     kind: "craft",
@@ -18222,34 +18228,50 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       .sort((p, q) => shelfRank(p) - shelfRank(q))
       .map(recipeRow),
   });
-  // Everything he can make at the one he walked up to, by himself or by asking a crafter
+  // Everything he can make at the one he walked up to, by himself or by asking whoever works there. It's the same for every
+  // kind of station.
   const stationMenu = () => {
-    const side = here(),
-      kind = stationKind(station);
+    const kind = stationKind(station),
+      fire = kind === "fire",
+      id = crewId(),
+      crew = id ? crewOf(id).length : 0,
+      here1 = known().filter((k) => MADE_AT[k] === kind),
+      // Who he can ask, if there's anybody yet
+      asks = !id
+        ? false
+        : fire
+          ? crew > 0 && (station !== S.hearth || S.taught)
+          : kind === "bench"
+            ? S.payKnown && (crew > 0 || wantOf(station) >= 0)
+            : S.bag && (crew > 0 || here1.some((k) => orderOf(station, k))),
+      // What it takes, and boards or cooked meat
+      uses = new Set([
+        ...here1.flatMap((k) => Object.keys(RECIPES[k].needs)),
+        ...(here1.length === 1 ? Object.keys(RECIPES[here1[0]].gives) : []),
+      ]);
     return {
       kind: "station",
-      title: RECIPES[kind].name,
+      title: fire ? (station === S.hearth ? "The town fire" : "Your fire") : RECIPES[kind].name,
       hotkey: "E",
-      have: materials(),
+      have: KINDS.filter((k) => uses.has(k)).map((k) => ({ id: k, name: THINGS[k], n: have(k) })),
       sites: [],
-      made: Object.entries(station.out || {}).map(([id, n]) => [id, list({ [id]: n })]),
+      made: Object.entries(station.out || {}).map(([k, n]) => [k, list({ [k]: n }), n]),
       there: list(station.has || {}),
-      crew: crewMenu(crewId()),
-      asking:
-        S.bag && (crewOf(crewId()).length > 0 || known().some((k) => MADE_AT[k] === kind && toMake(side, k))),
-      note:
-        kind === "spot" && S.payKnown && S.bag
-          ? "Whoever works here builds what you picked a spot for, once everything it needs is there. Then they make what you ask for, a stack at a time. Haulers take each stack to storage and bring what the next one takes. If nobody hauls, they do that too, but it's slower."
+      trade: tradeMenu(),
+      acts: stationActs(station),
+      crew: id ? crewMenu(id) : null,
+      asking: asks,
+      asks: fire ? "the cook" : "a crafter",
+      note: !id
+        ? fire && S.haulKnown
+          ? "Only you use this one. Cooks and haulers use the first one you built in the forest."
+          : ""
+        : S.payKnown && (kind !== "spot" || S.bag)
+          ? `Whoever works here makes what you ask for, a stack at a time. Haulers bring what it takes and put away what's done. If nobody hauls, they do that too, but it's slower.${
+              kind === "bench" ? " They also chop down trees." : ""
+            }${fire ? "" : " When something you picked a spot for has all its materials, they stop and build that first."}`
           : "",
-      recipes: known()
-        .filter((k) => MADE_AT[k] === kind)
-        .map((id) => ({
-          ...recipeRow(id),
-          order:
-            ["whistle", "pole"].includes(id) || (id === "bag" && !S.bag) || (id === "necklace" && !S.tooth)
-              ? null
-              : toMake(side, id),
-        })),
+      recipes: here1.map((k) => ({ ...recipeRow(k), order: firstOne(k) ? null : orderOf(station, k) })),
     };
   };
   const shopMenu = () => ({
@@ -18332,17 +18354,15 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const l = b.load,
       side = mySide(b),
       place = (id) =>
-        id === "stove" || id === "fire"
+        id.startsWith("fire|")
           ? "the fire"
-          : id.startsWith("bench|")
-            ? "a workbench"
-            : id.startsWith("site|")
-              ? "what you're building"
-              : id.startsWith("mail|")
-                ? "the mailbox"
-                : stationOf({ st: id })
-                  ? `a ${low(RECIPES[stationKind(stationOf({ st: id }))].name)}`
-                  : "a station";
+          : id.startsWith("site|")
+            ? "what you're building"
+            : id.startsWith("mail|")
+              ? "the mailbox"
+              : stationOf({ st: id })
+                ? `a ${low(RECIPES[stationKind(stationOf({ st: id }))].name)}`
+                : "a station";
     if (l.act === "drop")
       return `Bringing ${low(THINGS[b.drops.find((d) => d.id === l.id)?.k] || "things")} to ${place(l.id)}`;
     if (l.act === "stock") {
@@ -18357,7 +18377,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       {
         body: "Getting what was caught",
         log: "Getting logs",
-        bench: "Getting boards from a workbench",
       }[l.from] || `Getting ${low(THINGS[l.k])} from ${place(madeAt(l))}`
     );
   }
@@ -18366,13 +18385,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     Object.keys(spareIn(b)).length && !b.with && !b.load && !stowable(b).length
       ? `No room in the ${mySide(b)} storage`
       : "";
-  // The cook made a whole stack, and it's still there
-  const cookFull = (side) => {
-    const st = S.stove[side];
-    return st.ready >= CFG.stack && fireOf(side) && !(fireOf(side).n > 0 && fireOf(side).ready < CFG.stack)
-      ? stuck(side, "cooked", st.ready, true) + (haulers(side).length ? "" : ". Nobody is hauling over here")
-      : "";
-  };
   // Why somebody who hauls is standing around while there are things on the ground
   function idle(b) {
     const side = mySide(b),
@@ -18435,7 +18447,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
               "Showing you how to chop down a tree",
               "Waiting for you to try it",
               "Waiting for his workbench",
-              S.benches.some((q) => q.n && inVillage(q))
+              S.benches.some((q) => inIt(q, "log") && inVillage(q))
                 ? "Making boards out of your logs"
                 : "Waiting for logs",
               "Watching you saw",
@@ -18484,29 +18496,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (away) return broke + (none ? "There's no room for anything" : rest);
       if (b.id === "hauler" && S.haulOff === S.day) return "Taking the day off";
       if (job === "haul") return broke + (day() ? (b.load ? carrying(b) : idle(b)) : rest);
-      if (job === "cook" && day() && cookFull(mine)) return broke + cookFull(mine);
-      if (job === "cook" && mine === "forest")
-        return (
-          broke +
-          (!S.fire
-            ? "No fire to cook on"
-            : S.fire.n || S.stove.forest.n
-              ? "Cooking on your fire"
-              : `Waiting for somebody to bring ${him(b)} meat`)
-        );
-      if (job === "cook")
-        return (
-          broke +
-          (S.hearth.n || (S.stove.village.n && S.order.village)
-            ? "Cooking for the village"
-            : !S.townFire
-              ? "Boiling berries"
-              : !S.order.village
-                ? "Not cooking, because you said so"
-                : S.town
-                  ? `Waiting for somebody to bring ${him(b)} meat`
-                  : "Looking after the town fire")
-        );
+      if (job === "cook") return broke + (day() ? cookNote(b) : rest);
       if (b.job === "guard")
         return (
           broke +
@@ -18572,17 +18562,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                       : light && extra(b) && !isPaid(b) && !wage(b, b.job)
                         ? cantPay(b)
                         : b.job === "cook" && light && job !== "cook"
-                          ? held(mySide(b), "meat")
-                            ? "Nobody brings it any raw meat"
-                            : "No raw meat to cook"
+                          ? cookNote(b)
                           : "";
-    if (job === "cook" && cookFull(mySide(b))) return cookFull(mySide(b));
-    if (job === "cook")
-      return (fireOf(mySide(b))?.n || 0) + S.stove[mySide(b)].n
-        ? mySide(b) === "village"
-          ? "Cooking for the village"
-          : "Cooking on your fire"
-        : "Waiting for somebody to bring it meat";
+    if (job === "cook") return cookNote(b);
     if (job === "farm") return farmNote(b);
     if (job === "fish") return fishNote(b);
     if (job === "craft") return craftNote(b);
@@ -18593,15 +18575,17 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         ? ""
         : pal(b)
           ? `Hunting with ${pal(b).human ? low1(pal(b)) : low(pal(b).name)}`
-          : quarry().length
-            ? S.front === b.id
+          : prizes(b).length
+            ? chasers(b)[0] === b
               ? "Leading the chase"
               : "Chasing something"
-            : tracker() !== b
-              ? "Following whoever is tracking"
+            : tracker(b) !== b
+              ? `Hunting with ${low(tracker(b).name)}, who's tracking`
               : b.tr
-                ? "Following tracks, out in front"
-                : "Looking for tracks";
+                ? `Following tracks${teamNow(b)[1] ? `, and ${low(teamNow(b)[1].name)} is ready to hunt` : ""}`
+                : tracksFor(b).length
+                  ? "Looking for tracks"
+                  : "There aren't enough tracks for everybody, so it's helping";
     if (stuck) return stuck + (now ? ". " + now : "");
     if (b.full) return "Bringing home what it caught";
     if (now) return now;
@@ -19364,27 +19348,25 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       menu:
         menu === "slot"
           ? { kind: "slot" }
-          : menu === "orders"
-            ? ordersMenu()
-            : menu === "craft"
-              ? craftMenu()
-              : menu === "station"
-                ? stationMenu()
-                : menu === "who"
-                  ? whoMenu()
-                  : menu === "store"
-                    ? storeMenu()
-                    : menu === "mail"
-                      ? mailMenu()
-                      : menu === "shop"
-                        ? shopMenu()
-                        : menu === "panel"
-                          ? panel()
-                          : menu === "report"
-                            ? { kind: "report", ...report }
-                            : menu === "log"
-                              ? { kind: "log", log: S.history }
-                              : null,
+          : menu === "craft"
+            ? craftMenu()
+            : menu === "station"
+              ? stationMenu()
+              : menu === "who"
+                ? whoMenu()
+                : menu === "store"
+                  ? storeMenu()
+                  : menu === "mail"
+                    ? mailMenu()
+                    : menu === "shop"
+                      ? shopMenu()
+                      : menu === "panel"
+                        ? panel()
+                        : menu === "report"
+                          ? { kind: "report", ...report }
+                          : menu === "log"
+                            ? { kind: "log", log: S.history }
+                            : null,
     };
     const k = JSON.stringify(ui);
     if (k !== lastUi) {
@@ -19877,6 +19859,17 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     }
     g.globalAlpha = 1;
   }
+  // A fire, and how far along it is. at: where it goes in the picture, which is somewhere else inside the den
+  const drawPot = (f, at = f) => {
+    const his = sewing?.at === f && !sewing.wait;
+    drawFire(
+      at.x,
+      at.y,
+      his ? sewing.t / sewing.of : f.left > 0 ? 1 - f.left / f.of : 0,
+      his || inIt(f, "meat") > 0,
+      doneIn(f, "cooked"),
+    );
+  };
   // A fire, with whatever is cooking or waiting on it
   function drawFire(wx, wy, done, cooking, ready = 0) {
     const x = (wx - cam.x) | 0,
@@ -20388,12 +20381,15 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     spr(BENCH, q.x, q.y);
     const x = Math.round(q.x - cam.x),
       y = Math.round(q.y - cam.y) - BENCH.height;
-    const busy = sawing === q || hands().some((b) => b.log && b.sn > 0 && busyNow(b) && benchFor(b) === q);
-    if (q.n || busy) g.drawImage(LOG, x - 9 + (busy ? Math.round(Math.sin(clock * 14)) : 0), y + 1);
+    const logs = inIt(q, "log"),
+      busy =
+        (sewing?.at === q && !sewing.wait) ||
+        hands().some((b) => b.log && b.sn > 0 && busyNow(b) && benchFor(b) === q);
+    if (logs || busy) g.drawImage(LOG, x - 9 + (busy ? Math.round(Math.sin(clock * 14)) : 0), y + 1);
     // More of them on the ground next to it
-    for (let i = 0; i < Math.min(3, q.n - 1); i++) g.drawImage(LOG, x - 27 + (i % 2) * 3, y + 15 - i * 4);
-    for (let i = 0; i < Math.min(3, Math.ceil(q.ready / 4)); i++) g.drawImage(BOARD, x + 2, y + 2 - i * 2);
-    if (sawing === q) drawBar(q.x, q.y, BENCH.height + 8, 1 - q.left / q.of);
+    for (let i = 0; i < Math.min(3, logs - 1); i++) g.drawImage(LOG, x - 27 + (i % 2) * 3, y + 15 - i * 4);
+    for (let i = 0; i < Math.min(3, Math.ceil(doneIn(q, "board") / 4)); i++)
+      g.drawImage(BOARD, x + 2, y + 2 - i * 2);
   }
   function drawBar(wx, wy, up, done) {
     const x = (wx - cam.x) | 0,
@@ -20687,15 +20683,17 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     }
     const at = carving
         ? S.bodies.find((o) => o.id === carving.id) || b
-        : working || grab || sawing || (chop && trees[chop.i]),
+        : working || grab || usingA("bench") || (chop && trees[chop.i]),
       f = at ? (at.x < b.x ? -1 : 1) : b.f,
       him = { ...b, f };
     let im,
       way = "s",
       extra = null,
       nudge = 0;
-    if (grab || carving || sewing) im = me.s[POSE.low[Math.floor(clock * (sewing ? 2.4 : 4)) % 2]];
-    else if (sawing) {
+    const stands = usingA("bench") || usingA("fire");
+    if (grab || carving || (sewing && !stands))
+      im = me.s[POSE.low[Math.floor(clock * (sewing ? 2.4 : 4)) % 2]];
+    else if (usingA("bench") && !sewing.wait) {
       nudge = (Math.floor(clock * 7) % 2) * f;
       im = me.s[POSE.down];
       if (nudge && Math.random() < 0.2) chips(b.x + f * 12, b.y - 9, 1, ["#e8c48e", "#cfa066"]);
@@ -21321,11 +21319,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     }
     const bed = at(ROOM.bunk);
     if (bunk) L.push([-1e4, () => spr(BUNK, bed.x, bed.y + 14)]);
-    const drawPotHere = () => {
-      const p = at(ROOM.fire);
-      drawFire(p.x, p.y, fire.left > 0 ? 1 - fire.left / fire.of : 0, fire.n > 0, fire.ready);
-    };
-    if (fire) L.push([at(ROOM.fire).y, drawPotHere]);
+    if (fire) L.push([at(ROOM.fire).y, () => drawPot(fire, at(ROOM.fire))]);
     for (const w of roomies()) {
       const p = at(ROOM.spots[all[w.id].s]);
       L.push([p.y + 3, () => (w.human ? drawAsleep : drawWolf)({ ...w, x: p.x, y: p.y + 4 })]);
@@ -21377,7 +21371,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       glowOn(g, p.x - cam.x, p.y - 8 - cam.y, 58, 0.12 + 0.1 * night, "255,120,40");
       g.globalCompositeOperation = "source-over";
     }
-    if (sewing) drawBar(DOOR.x, DOOR.y, 38, sewing.t / sewing.of);
+    if (sewing && !usingA("fire")) drawBar(DOOR.x, DOOR.y, 38, sewing.t / sewing.of);
     if (touch && !talking && !menu && !placing && !fading) drawStick(vh);
     drawFloats();
   }
@@ -21719,13 +21713,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             smoke(h.x + CHIMNEY.house.x, h.y + CHIMNEY.house.y, 5, 0.4, "#e6e8e4", 34);
         },
       ]);
-    // What he's cooking, or what the cook is
-    const drawPot = (at, mine, st) => {
-      const f = mine.n || mine.ready || !(st.n || st.ready) ? mine : st;
-      drawFire(at.x, at.y, f.left > 0 ? 1 - f.left / f.of : 0, f.n > 0, f.ready);
-    };
-    L.push([FIRE.y, () => drawPot(FIRE, S.hearth, S.stove.village)]);
-    for (const f of ownFires()) L.push([f.y, () => drawPot(f, f, f === S.fire ? S.stove.forest : f)]);
+    for (const f of [S.hearth, ...ownFires()]) L.push([f.y, () => drawPot(f)]);
     rocks.forEach(
       (k, i) =>
         on(k.x, k.y) && L.push([k.y + 3, () => spr(ROCK[leftIn(i).length ? 0 : 1], k.x, k.y + 4, 1, 0, 20)]),
@@ -21775,7 +21763,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     for (const q of S.looms) L.push([q.y, () => drawLoom(q)]);
     for (const q of [...S.looms, ...S.spots]) if (q.has || q.out) L.push([q.y + 1, () => drawStock(q)]);
     for (const b of hands())
-      if (b.mat && b.sn > 0)
+      if (b.mat && b.sn > 0 && busyNow(b))
         L.push([
           b.y + 30,
           () => drawBar(b.x, b.y, b.human ? 38 : 26, b.sn / (CFG.makeTime[b.mat] ?? CFG.makeTime.tool)),
@@ -21916,7 +21904,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       const q = S.bodies.find((o) => o.id === carving.id);
       if (q) drawBar(q.x, q.y, 24, carving.t / carving.of);
     }
-    if (sewing) drawBar(boy().x, boy().y, 38, sewing.t / sewing.of);
+    if (sewing && !usingA("fire")) drawBar(boy().x, boy().y, 38, sewing.t / sewing.of);
     if (grab) drawBar(grab.x, grab.y, 24, grab.t / grab.of);
     if (placing) drawPlacing();
     // What the hunter left behind, while that's the boy's job
@@ -22132,7 +22120,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (
         k === "escape" ||
         k === { craft: "c", panel: "f", log: "l" }[menu] ||
-        (k === "e" && ["mail", "shop", "who", "store", "orders", "slot", "station"].includes(menu))
+        (k === "e" && ["mail", "shop", "who", "store", "slot", "station"].includes(menu))
       ) {
         e.preventDefault();
         closeMenu();
@@ -22308,7 +22296,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     rocking = null;
     checked = -9;
     rally = station = null;
-    wreck = lesson = shoo = cooking = sawing = sewing = carving = grab = null;
+    wreck = lesson = shoo = sewing = carving = grab = null;
     told = placing = report = scene = chop = inside = down = hutIn = shop = lessonAt = null;
     setLand([]);
     townStones();
@@ -22439,6 +22427,31 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (saved.site) S.sites = [{ id: "c0", ...saved.site }];
     delete S.site;
     for (const q of S.sites) if (q.k === "hearth") q.k = "fire";
+    // Fires and workbenches used to count what was on them in their own way, and a cook's meat was separate from his
+    Object.assign(S.hearth, { x: FIRE.x, y: FIRE.y });
+    const sameWay = (q, raw, done) => {
+      if (!q) return;
+      addTo(q, "has", raw, q.n || 0);
+      addTo(q, "out", done, q.ready || 0);
+      for (const k of ["n", "ready"]) delete q[k];
+    };
+    for (const q of S.benches) {
+      sameWay(q, "log", "board");
+      for (const k of ["left", "of"]) delete q[k];
+    }
+    for (const f of [S.hearth, ...ownFires(), ...denFires()]) {
+      sameWay(f, "meat", "cooked");
+      delete f.want;
+      f.of ||= 1;
+    }
+    for (const side of ["forest", "village"]) {
+      const f = fireOf(side),
+        st = saved.stove?.[side];
+      if (!f || !st) continue;
+      addTo(f, "has", "meat", st.n);
+      addTo(f, "out", "cooked", st.ready);
+    }
+    delete S.stove;
     // Fill in anything newer than the save
     S.mine = { ...fresh().mine, ...S.mine };
     // The whole pack used to get something for a catch, so whoever hunts today still does
@@ -22539,7 +22552,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       });
       delete S.store;
       for (const q of S.sites) q.has = { ...RECIPES[q.k].needs };
-      for (const f of [S.fire, S.hearth]) if (f) Object.assign(f, { want: 0, left: 0, of: 1 });
+      for (const f of [S.fire, S.hearth]) if (f) Object.assign(f, { left: 0, of: 1 });
     }
     // Before beds were built, wolves were given them. Before that, bags and gifts didn't take up room.
     if (!Array.isArray(saved.beds)) {
@@ -22577,8 +22590,14 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       delete S.toMake[side].board;
     }
     // Before the city bought bones
-    S.standing.bones ??= fresh().standing.bones;
-    S.standing.board ??= fresh().standing.board;
+    // and before each side could have its own mailbox
+    if (!S.standing.forest) S.standing = { forest: { ...S.standing }, village: { ...S.standing } };
+    for (const side of SIDES) {
+      const was = S.standing[side];
+      S.standing[side] = Object.fromEntries(
+        Object.entries(fresh().standing[side]).map(([k, o]) => [k, { ...o, ...was[k] }]),
+      );
+    }
     if (!saved.owedLot) S.owedLot = { fur: saved.owedFur || 0 };
     delete S.owedFur;
     // Nobody carries nothing
@@ -22834,7 +22853,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       return floats;
     },
     get cooking() {
-      return cooking;
+      return usingA("fire");
     },
     settle,
     sides,
@@ -22857,17 +22876,31 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       return sewing;
     },
     get sawing() {
-      return sawing;
+      return usingA("bench");
     },
     dropAt,
     dropLogs,
     looseLogs,
-    queueTalk,
     haulers,
     madeErrand,
     needsOn,
     wantsAt,
-    fireTalk,
+    useFire,
+    cookStep,
+    craftStep,
+    stationsOn,
+    tradeMenu,
+    stationMenu,
+    huntTeams,
+    tracksFor,
+    prizes,
+    routes,
+    bothMails,
+    mailMenu,
+    standing,
+    get menu() {
+      return menu;
+    },
     nextCraft,
     tracker,
     chasers,
@@ -23123,7 +23156,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   return {
     act,
     gather: gatherUp,
-    order,
+    stationDo,
     gesture,
     slotDo,
     moveAll,
@@ -23134,7 +23167,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     move: moveThing,
     keep: setKeep,
     lookIn,
-    swap,
     unbuild,
     wreck: startWreck,
     upgrade,

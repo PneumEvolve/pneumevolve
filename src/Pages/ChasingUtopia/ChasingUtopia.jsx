@@ -901,53 +901,6 @@ function Dialogue({ talk, onChoose, onAsk, act }) {
   );
 }
 
-// What the cook should do with the raw meat in storage: any number, forever, or nothing
-function Orders({ menu, onOrder, onClose }) {
-  const box = useRef(null);
-  useEffect(() => {
-    box.current?.querySelector(".cu-close")?.focus({ preventScroll: true });
-  }, []);
-  const { n } = menu,
-    from = Math.max(0, n);
-  return (
-    <div className="cu-talk cu-orders" role="dialog" aria-label="Orders for the cook" ref={box}>
-      <h2>Orders for the cook</h2>
-      <p aria-live="polite">{menu.text}</p>
-      <div className="cu-count">
-        {[-10, -1].map((d) => (
-          <button key={d} disabled={n < 1} onClick={() => onOrder(from + d < 0 ? 0 : from + d)}>
-            {d}
-          </button>
-        ))}
-        <input
-          type="text"
-          inputMode="numeric"
-          aria-label="How many more to cook"
-          value={n < 0 ? "∞" : n}
-          onFocus={(e) => e.target.select()}
-          onChange={(e) => onOrder(+e.target.value.replace(/\D/g, ""))}
-        />
-        {[1, 10].map((d) => (
-          <button key={d} onClick={() => onOrder(from + d)}>
-            +{d}
-          </button>
-        ))}
-      </div>
-      <div className="cu-choices">
-        <button aria-pressed={n < 0} onClick={() => onOrder(-1)}>
-          Keep cooking forever
-        </button>
-        <button aria-pressed={n === 0} onClick={() => onOrder(0)}>
-          Stop cooking
-        </button>
-        <button className="cu-close" onClick={onClose}>
-          Done
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // Human clothes come with their own picture
 const face = (id, look) => (typeof look === "string" ? look : portrait(id, look));
 // The top of every full-screen menu
@@ -1303,11 +1256,11 @@ function Slots({ label, slots, off, onPick, tall, one, full, picked = [], could 
     onPick(s[0], one !== e.shiftKey ? 1 : s[2], i);
   };
   return (
-    <div className="cu-swap" style={tall && { flexDirection: "column", alignItems: "flex-start" }}>
+    <div className="cu-swap" style={tall ? { flexDirection: "column", alignItems: "flex-start" } : undefined}>
       <span>{label}</span>
       <div
         className="cu-pocket"
-        style={tall && { flexWrap: "wrap", justifyContent: "flex-start", gap: 3 }}
+        style={tall ? { flexWrap: "wrap", justifyContent: "flex-start", gap: 3 } : undefined}
         role="group"
         aria-label={label}
       >
@@ -1333,6 +1286,150 @@ function Slots({ label, slots, off, onPick, tall, one, full, picked = [], could 
         ))}
       </div>
     </div>
+  );
+}
+
+// His slots next to somebody else's: storage, a station, a wolf or a person. A click moves things over, and when there's no
+// room for a stack, it can be swapped for one on the other side.
+// trade: what's on both sides, and can: { give, take, no, stays } for each thing. words: what to call that side.
+// made: what's done at a station, which gets a big button of its own.
+const IN_HERE = { none: "Nothing you have goes in here.", there: "something in here", more: "from in here" };
+function Trade({
+  trade,
+  label,
+  words = IN_HERE,
+  tall = true,
+  made = [],
+  off,
+  onSlot,
+  onSwap,
+  onTake,
+  children,
+}) {
+  const [one, setOne] = useOne();
+  // what is the stack that didn't fit, his is whether it's one of his, and others is what he wants to swap it for, which is
+  // only more than one when a log needs two slots
+  const [swap, setSwap] = useState(null),
+    [said, setSaid] = useState(null), // [which place it's about, what it says]
+    side = (his) => (his ? trade.mine : trade.theirs),
+    there = (his, [i, id, n]) => side(his)[i]?.[0] === id && side(his)[i][2] === n,
+    can = (id) => trade.can[id] || {},
+    stuck = (his, id) => !(his ? can(id).give : can(id).take);
+  // It's off as soon as anything about it isn't true anymore
+  const on =
+    swap &&
+    swap.id === trade.id &&
+    there(swap.his, swap.what) &&
+    stuck(swap.his, swap.what[1]) &&
+    side(!swap.his).some(Boolean) &&
+    swap.others.every((o) => there(!swap.his, o))
+      ? swap
+      : null;
+  if (swap && !on) setSwap(null);
+  const say = (text) => setSaid(text && [trade.id, text]);
+  // Both halves of a log light up
+  const lit = (his, all) =>
+    all.flatMap(([i]) => {
+      const out = [i];
+      while (side(his)[i + 1]?.[2] === 0) out.push(++i);
+      return out;
+    });
+  const pick = (his, id, n, i) => {
+    say(null);
+    // Holding one down only moves things
+    if (i === undefined) return onSlot(id, n, his);
+    while (i && !side(his)[i][2]) i--;
+    const what = [i, id, side(his)[i][2]];
+    if (on && on.his === his && on.what[0] === i) return setSwap(null);
+    if (on && on.his !== his) {
+      const again = on.others.some((o) => o[0] === i),
+        others = again ? on.others.filter((o) => o[0] !== i) : [...on.others, what];
+      if (again) return setSwap({ ...on, others });
+      if (his && can(id).no) return say(can(id).no);
+      const plain = (all) => all.map(([, k, m]) => [k, m]),
+        no = his ? onSwap(plain(others), plain([on.what])) : onSwap(plain([on.what]), plain(others));
+      if (no !== "give" && no !== "get") return setSwap(null);
+      // It's the log that needs another stack, so if that was the second thing he picked, it goes first now
+      return setSwap(
+        on.his === (no === "give") && others.length === 1
+          ? { ...on, his, what, others: [on.what] }
+          : { ...on, others },
+      );
+    }
+    if (!stuck(his, id)) {
+      setSwap(null);
+      return onSlot(id, n || 1, his);
+    }
+    setSwap(null);
+    if (his && can(id).no) return say(can(id).no);
+    if (!his && can(id).stays) return;
+    // Is there anything on the other side that he could swap it for?
+    if (!side(!his).some((s) => s && (his ? !can(s[0]).stays : !can(s[0]).no)))
+      return say(`There's no room for it.${his ? "" : ` ${words.none} ${trade.tip}`}`);
+    setSwap({ id: trade.id, his, what, others: [] });
+  };
+  const about = said?.[0] === trade.id ? said[1] : "",
+    ask = !on
+      ? about
+      : on.others.length
+        ? `${[on.what, ...on.others].some((o) => o[1] === "log") ? "A log takes up 2 slots" : "That isn't enough room"}. Pick one more ${on.his ? words.more : "of yours"}.`
+        : `${about || "There's no room for it."} Pick ${on.his ? words.there : "one of yours"} to swap it for, or pick it again to cancel.`;
+  const slotsOf = (his) => ({
+    tall,
+    one,
+    off,
+    slots: side(his),
+    onPick: (id, n, i) => pick(his, id, n, i),
+    full: (id) => !!on || stuck(his, id),
+    picked: !on ? [] : lit(his, on.his === his ? [on.what] : on.others),
+    could: on && on.his !== his ? (id) => (his ? !can(id).no : !can(id).stays) : undefined,
+  });
+  const any = [...trade.theirs, ...trade.mine].some(Boolean);
+  return (
+    <>
+      {made.length > 0 && (
+        <div
+          className="cu-made"
+          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "4px 0 12px" }}
+        >
+          <span>Done</span>
+          {made.map(([id, name, n]) => (
+            <button
+              key={id}
+              style={PICK}
+              onClick={() => {
+                // With no room for any of it, it's the same as clicking on its slot
+                if (stuck(false, id))
+                  return pick(
+                    false,
+                    id,
+                    n,
+                    trade.theirs.findIndex((s) => s?.[0] === id),
+                  );
+                say(null);
+                onTake(id);
+              }}
+            >
+              <img src={ICONS[id]} alt="" style={PICTURE} />
+              <span>
+                <strong>Take {name}</strong>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="cu-swaps" style={tall ? { marginBottom: 12, position: "relative" } : undefined}>
+        {any && !off && <OneOrStack one={one} onChange={setOne} />}
+        <Slots label={label[0]} {...slotsOf(false)} />
+        {!off && <Slots label={label[1]} {...slotsOf(true)} />}
+        {ask && (
+          <p className="cu-ask" role="status">
+            {ask}
+          </p>
+        )}
+        {children}
+      </div>
+    </>
   );
 }
 
@@ -1435,10 +1532,9 @@ function Gear({ slots, off, onPick }) {
 }
 
 // One wolf or person, from clicking on them
-function Who({ menu, onGesture, onSwap, onJob, onClose }) {
+function Who({ menu, onGesture, onSlot, onSwap, onJob, onClose }) {
   const box = useRef(null);
   const [open, setOpen] = useState(false);
-  const [one, setOne] = useOne();
   const { who, acts } = menu;
   // Buttons disappear once they're used, so keep the focus somewhere useful
   useEffect(() => {
@@ -1474,27 +1570,22 @@ function Who({ menu, onGesture, onSwap, onJob, onClose }) {
             <Gear key={who.id} slots={menu.gear} off={!menu.near} onPick={onGesture} />
           )}
           {menu.swap && (
-            <div className="cu-swaps">
-              {menu.swap.near && (menu.swap.mine.length > 0 || menu.swap.theirs.some(Boolean)) && (
-                <OneOrStack one={one} onChange={setOne} />
-              )}
-              <Slots
-                one={one}
-                label={`${menu.swap.who} has`}
-                slots={menu.swap.theirs}
-                off={!menu.swap.near}
-                onPick={(id, n) => onSwap(id, n || 1, true)}
-              />
-              {menu.swap.near && menu.swap.mine.length > 0 && (
-                <Slots
-                  one={one}
-                  label="You have"
-                  slots={menu.swap.mine}
-                  onPick={(id, n) => onSwap(id, n || 1, false)}
-                />
-              )}
+            <Trade
+              tall={false}
+              // From too far away, it's only for looking
+              trade={menu.swap.trade || { id: who.id, theirs: menu.swap.theirs, mine: [], can: {} }}
+              off={!menu.swap.trade}
+              label={[`${menu.swap.who} has`, "You have"]}
+              words={{
+                none: `${menu.swap.who} can't carry anything you have.`,
+                there: `something ${menu.swap.who.toLowerCase()} has`,
+                more: `thing ${menu.swap.who.toLowerCase()} has`,
+              }}
+              onSlot={onSlot}
+              onSwap={onSwap}
+            >
               {menu.swap.note && <small role="status">{menu.swap.note}</small>}
-            </div>
+            </Trade>
           )}
         </Card>
       </ul>
@@ -2034,7 +2125,7 @@ const SHELF = {
 };
 // Pick how many, and make them. Each one takes a few seconds.
 function HowMany({ r, onMake }) {
-  const [want, setWant] = useState(1),
+  const [want, setWant] = useState(r.start || 1),
     n = Math.max(1, Math.min(want, r.most));
   return (
     <span style={{ display: "grid", gap: 6, justifyItems: "stretch", minWidth: 120 }}>
@@ -2042,9 +2133,9 @@ function HowMany({ r, onMake }) {
         <Slider label={`How many: ${r.name}`} min={1} max={r.most} value={n} onChange={setWant} />
       )}
       <button disabled={!!r.cannot} onClick={() => onMake(r.id, n)}>
-        Make {n > 1 ? n : "it"} yourself
+        {r.verb} {n > 1 ? n : "it"} yourself
       </button>
-      <small style={{ textAlign: "center" }}>{r.time * n} seconds</small>
+      <small style={{ textAlign: "center" }}>{Math.round(r.time * n)} seconds</small>
     </span>
   );
 }
@@ -2058,24 +2149,28 @@ const ASK = {
   borderColor: "var(--cu-line)",
 };
 // How many of something a crafter should make: any number, or as many as they can
-function Ask({ r, onAsk }) {
+function Ask({ r, who, onAsk }) {
   const n = r.order,
     from = Math.max(0, n);
   return (
     <div
       className="cu-count"
-      style={{ justifyContent: "flex-start", alignItems: "center", margin: "8px 0 0" }}
+      style={{ flexWrap: "wrap", justifyContent: "flex-start", alignItems: "center", margin: "8px 0 0" }}
       role="group"
-      aria-label={`${r.name}: how many a crafter should make`}
+      aria-label={`${r.name}: how many ${who} should make`}
     >
-      <small>Ask a crafter for</small>
-      <button style={ASK} aria-label="One less" disabled={n < 1} onClick={() => onAsk(r.id, from - 1)}>
-        −
-      </button>
-      <b style={{ minWidth: 24, textAlign: "center" }}>{n < 0 ? "∞" : n}</b>
-      <button style={ASK} aria-label="One more" onClick={() => onAsk(r.id, from + 1)}>
-        +
-      </button>
+      <small style={{ flexBasis: "100%" }}>Ask {who} for</small>
+      {[-10, -1].map((d) => (
+        <button key={d} style={ASK} disabled={n < 1} onClick={() => onAsk(r.id, Math.max(0, from + d))}>
+          −{-d}
+        </button>
+      ))}
+      <b style={{ minWidth: 30, textAlign: "center" }}>{n < 0 ? "∞" : n}</b>
+      {[1, 10].map((d) => (
+        <button key={d} style={ASK} onClick={() => onAsk(r.id, from + d)}>
+          +{d}
+        </button>
+      ))}
       <button
         style={n < 0 ? { ...ASK, borderColor: "var(--cu-leaf)" } : ASK}
         aria-pressed={n < 0}
@@ -2130,7 +2225,9 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) 
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
     (
-      find(".cu-recipe > button:not(:disabled), .cu-recipe > span button:not(:disabled)") || find("button")
+      find(".cu-made button") ||
+      find(".cu-recipe > button:not(:disabled), .cu-recipe > span button:not(:disabled)") ||
+      find("button")
     )?.focus({ preventScroll: true });
   }, []);
   // A short list is just a list. A long one gets folded up, and remembers what was open last time.
@@ -2163,7 +2260,7 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) 
         {!r.gives && !r.cannot && r.needs.some((m) => m.have < m.need) && (
           <p>You can pick a spot now, and bring the rest a little at a time.</p>
         )}
-        {menu.asking && r.order !== null && <Ask r={r} onAsk={onAsk} />}
+        {menu.asking && r.order !== null && <Ask r={r} who={menu.asks} onAsk={onAsk} />}
       </div>
       {r.gives ? (
         <HowMany r={r} onMake={onMake} />
@@ -2190,21 +2287,25 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) 
           <HutSum sum={menu.sum} />
         </p>
       )}
-      {menu.note && <p className="cu-note">{menu.note}</p>}
-      {menu.made?.length > 0 && (
-        <div
-          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "4px 0 12px" }}
-        >
-          <span>Done</span>
-          {menu.made.map(([id, name]) => (
-            <button key={id} style={PICK} onClick={() => act.takeMade(id)}>
-              <img src={ICONS[id]} alt="" style={PICTURE} />
-              <span>
-                <strong>Take {name}</strong>
-              </span>
+      {menu.note && menu.kind === "craft" && <p className="cu-note">{menu.note}</p>}
+      {menu.acts?.length > 0 && (
+        <div className="cu-all">
+          {menu.acts.map(([id, name]) => (
+            <button key={id} onClick={() => act.stationDo(id)}>
+              {name}
             </button>
           ))}
         </div>
+      )}
+      {menu.trade && (
+        <Trade
+          trade={menu.trade}
+          label={["In here", "You"]}
+          made={menu.made}
+          onSlot={act.moveSlot}
+          onSwap={act.swapStacks}
+          onTake={act.takeMade}
+        />
       )}
       {menu.there && <p className="cu-note">Waiting here to be used: {menu.there}.</p>}
       {menu.crew && <Crew key={menu.crew.id} crew={menu.crew} act={act} fold />}
@@ -2241,6 +2342,11 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) 
           );
         })}
       {menu.recipes.length === 0 && <p className="cu-note">You don't know how to build anything yet.</p>}
+      {menu.note && menu.kind === "station" && (
+        <p className="cu-note" style={{ paddingTop: 14 }}>
+          {menu.note}
+        </p>
+      )}
     </div>
   );
 }
@@ -2248,84 +2354,6 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) 
 // What's in storage on this side of the river: one page for each stockpile, with its own things in it
 function Store({ menu, act, onMove, onSlot, onSwap, onAll, onKeep, onUnbuild, onUpgrade, onOpen, onClose }) {
   const box = useRef(null);
-  const [one, setOne] = useOne();
-  // When there's no room for a stack, he can swap it for one on the other side. what is that stack, his is whether it's
-  // one of his, and others is what he wants to swap it for, which is only more than one when a log needs two slots.
-  const [swap, setSwap] = useState(null),
-    [said, setSaid] = useState(null), // [which one it's about, what it says]
-    side = (his) => (his ? menu.pocket : menu.boxes),
-    there = (his, [i, id, n]) => side(his)[i]?.[0] === id && side(his)[i][2] === n;
-  const row = (id) => menu.rows.find((x) => x.id === id),
-    stuck = (his, id) => (his ? row(id)?.min >= row(id)?.mine : row(id)?.max <= row(id)?.mine);
-  // It's off as soon as anything about it isn't true anymore
-  const on =
-    swap &&
-    swap.open === menu.open &&
-    there(swap.his, swap.what) &&
-    stuck(swap.his, swap.what[1]) &&
-    side(!swap.his).some(Boolean) &&
-    swap.others.every((o) => there(!swap.his, o))
-      ? swap
-      : null;
-  if (swap && !on) setSwap(null);
-  // Both halves of a log light up
-  const lit = (his, all) =>
-    all.flatMap(([i]) => {
-      const out = [i];
-      while (side(his)[i + 1]?.[2] === 0) out.push(++i);
-      return out;
-    });
-  const pick = (his, id, n, i) => {
-    setSaid(null);
-    // Holding one down only moves things
-    if (i === undefined) return onSlot(id, n, his);
-    while (i && !side(his)[i][2]) i--;
-    const what = [i, id, side(his)[i][2]];
-    if (on && on.his === his && on.what[0] === i) return setSwap(null);
-    if (on && on.his !== his) {
-      const again = on.others.some((o) => o[0] === i),
-        others = again ? on.others.filter((o) => o[0] !== i) : [...on.others, what];
-      if (again) return setSwap({ ...on, others });
-      const plain = (all) => all.map(([, k, m]) => [k, m]),
-        no = his ? onSwap(plain(others), plain([on.what])) : onSwap(plain([on.what]), plain(others));
-      if (no === "no") return setSaid([menu.open, `${menu.name} isn't for ${row(id).name.toLowerCase()}. `]);
-      if (no !== "give" && no !== "get") return setSwap(null);
-      // It's the log that needs another stack, so if that was the second thing he picked, it goes first now
-      return setSwap(
-        on.his === (no === "give") && others.length === 1
-          ? { ...on, his, what, others: [on.what] }
-          : { ...on, others },
-      );
-    }
-    if (!row(id)) return;
-    if (!stuck(his, id)) {
-      setSwap(null);
-      return onSlot(id, n || 1, his);
-    }
-    setSwap(null);
-    if (!side(!his).some(Boolean)) return;
-    if (his && !row(id).goes)
-      return setSaid([
-        menu.open,
-        `${menu.name} isn't for ${row(id).name.toLowerCase()}. You can change that below.`,
-      ]);
-    setSwap({ open: menu.open, his, what, others: [] });
-  };
-  const about = said?.[0] === menu.open ? said[1] : "",
-    ask = !on
-      ? about
-      : on.others.length
-        ? `${[on.what, ...on.others].some((o) => o[1] === "log") ? "A log takes up 2 slots" : "That isn't enough room"}. Pick one more ${on.his ? "from in here" : "of yours"}.`
-        : `${about || "There's no room for it. "}Pick ${on.his ? "something in here" : "one of yours"} to swap it for, or pick it again to cancel.`;
-  const slotsOf = (his) => ({
-    tall: true,
-    one,
-    slots: side(his),
-    onPick: (id, n, i) => pick(his, id, n, i),
-    full: (id) => !!on || stuck(his, id),
-    picked: !on ? [] : lit(his, on.his === his ? [on.what] : on.others),
-    could: on && on.his !== his ? (id) => !his || !!row(id)?.goes : undefined,
-  });
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
     (find(".cu-slider") || find("button"))?.focus({ preventScroll: true });
@@ -2365,16 +2393,7 @@ function Store({ menu, act, onMove, onSlot, onSwap, onAll, onKeep, onUnbuild, on
           </button>
         ))}
       </div>
-      <div className="cu-swaps" style={{ marginBottom: 12, position: "relative" }}>
-        {menu.rows.length > 0 && <OneOrStack one={one} onChange={setOne} />}
-        <Slots label="In here" {...slotsOf(false)} />
-        <Slots label="You" {...slotsOf(true)} />
-        {ask && (
-          <p className="cu-ask" role="status">
-            {ask}
-          </p>
-        )}
-      </div>
+      {menu.trade && <Trade trade={menu.trade} label={["In here", "You"]} onSlot={onSlot} onSwap={onSwap} />}
       {menu.crew && <Crew key={menu.crew.id} crew={menu.crew} act={act} fold />}
       {menu.rows.length === 0 && <p>It's empty, and you aren't carrying anything.</p>}
       {menu.rows.length > 0 && (
@@ -2504,7 +2523,8 @@ function Letter({ thing, text, children, one, onSend }) {
 }
 
 // Something the haulers send by themselves. He picks how much stays home on each side.
-function Standing({ thing, onStanding }) {
+// With two mailboxes, each one only counts its own side.
+function Standing({ thing, side, both, onStanding }) {
   return (
     <div className="cu-recipe">
       <div>
@@ -2514,10 +2534,17 @@ function Standing({ thing, onStanding }) {
           </span>
           <small>{thing.price}</small>
         </p>
-        <p>
-          Keep <b>{thing.keep}</b> on each side. The village has {thing.there[0]}, and the forest has{" "}
-          {thing.there[1]}.
-        </p>
+        {both ? (
+          <p>
+            Keep <b>{thing.keep}</b> in the {side}'s storage. It has {thing.there[side === "village" ? 0 : 1]}
+            .
+          </p>
+        ) : (
+          <p>
+            Keep <b>{thing.keep}</b> on each side. The village has {thing.there[0]}, and the forest has{" "}
+            {thing.there[1]}.
+          </p>
+        )}
         <Slider
           label={`${thing.name} to keep`}
           max={thing.top}
@@ -2535,29 +2562,18 @@ function Standing({ thing, onStanding }) {
 // Contracts from the city
 function Mail({ menu, onSend, onStanding, onJob, onClose }) {
   const [one, setOne] = useOne();
-  const { job } = menu,
-    [person, wolf, scary] = menu.haulers,
-    post = [
-      person ? "" : "Nobody in the village has the Haul job.",
-      wolf
-        ? ""
-        : scary
-          ? "The wolf who hauls needs a collar, or to be 70 wild or less, to come into the village."
-          : "No wolf has the Haul job.",
-    ]
-      .filter(Boolean)
-      .join(" ");
+  const { job, side, both } = menu;
   return (
     <div className="cu-menu cu-craft cu-shop" role="dialog" aria-label="The mailbox">
-      <MenuTop title="The mailbox" hotkey="E" onClose={onClose} />
+      <MenuTop title={both ? `The ${side}'s mailbox` : "The mailbox"} hotkey="E" onClose={onClose} />
       <p className="cu-carry">
         <span>
           <img src={ICONS.copper} alt="" /> <b>{menu.owed}</b> copper coming in the morning
         </span>
       </p>
       <p>
-        You can send what you're carrying and what's in the village's storage. The village eats from there
-        too.
+        You can send what you're carrying and what's in the {side}'s storage.
+        {side === "village" && " The village eats from there too."}
       </p>
       <OneOrStack one={one} onChange={setOne} />
       <h3>Contracts</h3>
@@ -2576,9 +2592,15 @@ function Mail({ menu, onSend, onStanding, onJob, onClose }) {
         </Letter>
       ))}
       <h3>Standing orders</h3>
-      <p>Whoever hauls brings these to the mailbox every day, without you. {post}</p>
+      <p>
+        Whoever hauls {both ? `in the ${side} ` : ""}brings these to the mailbox every day, without you.{" "}
+        {both
+          ? `They only count for the ${side}. The other mailbox has its own.`
+          : "They count for both sides of the river."}{" "}
+        {menu.haulers}
+      </p>
       {menu.open.map((o) => (
-        <Standing key={o.id} thing={o} onStanding={onStanding} />
+        <Standing key={o.id} thing={o} side={side} both={both} onStanding={onStanding} />
       ))}
       <h3>A job in the city</h3>
       <div className="cu-recipe">
@@ -2684,6 +2706,9 @@ export default function ChasingUtopia() {
     letGo: (who) => game.current?.letGo(who),
     blow: (id, job) => game.current?.blow(id, job),
     takeMade: (id) => game.current?.takeMade(id),
+    stationDo: (id) => game.current?.stationDo(id),
+    moveSlot: (id, n, put) => game.current?.moveSlot(id, n, put),
+    swapStacks: (give, get) => game.current?.swapStacks(give, get),
   };
   const showSaves = (on) => {
     game.current?.hold(on);
@@ -2859,13 +2884,6 @@ export default function ChasingUtopia() {
             onClose={() => game.current?.closeMenu()}
           />
         )}
-        {ui?.menu?.kind === "orders" && (
-          <Orders
-            menu={ui.menu}
-            onOrder={(n) => game.current?.order(n)}
-            onClose={() => game.current?.closeMenu()}
-          />
-        )}
         {ui?.menu?.kind === "mail" && (
           <Mail
             menu={ui.menu}
@@ -2888,8 +2906,8 @@ export default function ChasingUtopia() {
             act={act}
             menu={ui.menu}
             onMove={(id, n) => game.current?.move(id, n)}
-            onSlot={(id, n, put) => game.current?.moveSlot(id, n, put)}
-            onSwap={(give, get) => game.current?.swapStacks(give, get)}
+            onSlot={act.moveSlot}
+            onSwap={act.swapStacks}
             onAll={(put) => game.current?.moveAll(put)}
             onKeep={(id, group) => game.current?.keep(id, group)}
             onUnbuild={(id) => game.current?.unbuild(id)}
@@ -2902,7 +2920,8 @@ export default function ChasingUtopia() {
           <Who
             menu={ui.menu}
             onGesture={(id) => game.current?.gesture(id)}
-            onSwap={(id, n, take) => game.current?.swap(id, n, take)}
+            onSlot={act.moveSlot}
+            onSwap={act.swapStacks}
             onJob={(id, job) => game.current?.setJob(id, job)}
             onClose={() => game.current?.closeMenu()}
           />
