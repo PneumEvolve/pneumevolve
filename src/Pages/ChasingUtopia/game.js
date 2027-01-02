@@ -1032,7 +1032,6 @@ export const CFG = {
   awake: 2, // staying up all night makes him this much wilder. It isn't a comfort
   // Where he spends his day isn't either: a point for every 20 seconds on one side, and 5 at most
   lean: { every: 20, most: 5 },
-  heapHalf: 2, // sleeping in the village pile. It's worth the same to everybody else who's in it
   woodsHalf: 2, // a hut in the forest: this much for each half, so it doesn't change him
   townHalf: 3, // a hut in the village, on top of being indoors. The den's match
   // What the boy wears, every night. Fur clothes and a bone necklace add wildness. Human clothes, a village necklace and a
@@ -1048,14 +1047,12 @@ export const CFG = {
     table: { worth: 2, at: ["left", "right"], way: -1 },
     sculpture: { worth: 2, at: ["left", "right"], way: 1 },
   },
-  heapRoom: 9, // people in one village pile
   // Every comfort also makes somebody wilder (1) or tamer (-1), by exactly as much as it's worth.
   // Anything that isn't here is just home or food, and doesn't change anybody.
   ways: {
     boy: {
       meal: 1,
       pile: 1,
-      heap: 1,
       den: 1,
       howl: 1,
       hunt: 1,
@@ -1104,7 +1101,6 @@ export const CFG = {
       necklace: 1,
       beads: -1,
       shirt: -1,
-      heap: 1,
       wildgoods: 1,
       tamegoods: -1,
       wildwork: 1,
@@ -1252,7 +1248,7 @@ export const CFG = {
   found: 60, // how wild he turns out to be when he finally looks at himself
   feral: 70, // above this the village doesn't understand him anymore
   deaf: 30, // below this they don't understand him anymore
-  hunts: 40, // learning to hunt makes a person at least this wild
+  hunts: 40, // whoever learned to hunt before anybody knew about wildness starts out this wild
 
   // Growing the village
   storeGoal: 25, // meat that has to go into the storehouse, raw or cooked, to get the word out
@@ -1281,9 +1277,8 @@ export const CFG = {
     shirt: 2, // human clothes, the opposite of fur clothes
     necklace: 2, // made of bones
     beads: 2, // the village's own
-    heap: 2,
     talk: 2, // he understood them, and gave them an answer that fits
-  }, // each night, for each person. guard is a wolf looking after the carrots, pelt is fur clothes, and heap is sleeping in the village pile
+  }, // each night, for each person. guard is a wolf looking after the carrots, and pelt is fur clothes
   chop: 2.5, // seconds to chop down a tree
   // The farm. The farmer moves in once somebody in the village is this wild.
   farmWild: 15,
@@ -1697,14 +1692,6 @@ RECIPES.bell = {
   work: 4,
   where: "any",
   big: -2,
-};
-RECIPES.heap = {
-  name: "Village pile",
-  about: `Anybody who's ${CFG.deaf} wild or more sleeps here instead of at home. +${CFG.villageComfort.heap} comfort and +${CFG.villageComfort.heap} wildness. Room for ${CFG.heapRoom}, and you.`,
-  needs: { fur: 9, branch: 10 },
-  work: 8,
-  where: "village",
-  big: 14,
 };
 RECIPES.mailbox = {
   name: "Mailbox",
@@ -2376,8 +2363,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     roomKnown: false, // he's been inside a hut
     // What's inside the houses that were already there. The old man's bed isn't worth anything, because it's just home.
     houses: { 0: { bed: "oldbed" }, 1: {}, 2: {}, 3: {} },
-    heapKnown: false, // somebody in the village fell asleep on the ground, and liked it
-    heaps: [], // village piles: { x, y }
     townLantern: 0,
     beds: [], // little beds in the pile: { x, y }. The first one belongs to the first wolf, and so on
     listed: {}, // which of the three lists he has filled in, and when
@@ -3465,7 +3450,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
         "shirt",
         "necklace",
         "beads",
-        "heap",
         "talk",
       ])
         delete always[k]; // these are extra
@@ -4186,10 +4170,17 @@ export function createGame(canvas, onUi, saveNo = 1) {
       ],
     ]);
   }
+  // What somebody was doing before they lost him, and where, so they can pick it up again. Anything that's their own job
+  // anyway doesn't need it. Whoever was following him goes back to the place they had before that.
+  function remember(b) {
+    const job = b.job === "follow" ? b.work?.job : b.job;
+    if (!b.before && job && job !== ownJob(b)) b.before = { job, id: b.work?.job === job ? b.work.id : null };
+  }
   // Everybody who doesn't understand him anymore goes back to what they do best
   function ownWork() {
     for (const b of hands().filter(cantHear)) {
       if (b.id === "hunter" && !S.taught) continue; // he's still learning
+      remember(b);
       if (!b.human && !isKin(b)) {
         goWild(b);
         continue;
@@ -4218,7 +4209,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
           () =>
             talk(
               "You forgot how to talk to wolves",
-              `To ${w.id === "pup" ? "him" : "it"}, it's just noise.\n\nThey've all gone back to what they do best. Sleep ${S.den ? "in the den" : "in the pile"}, howl and hunt until you're ${CFG.deaf} wild again. Until then, only dogs and wolves who are under ${CFG.deaf} too know what you mean.`,
+              `To ${w.id === "pup" ? "him" : "it"}, it's just noise.\n\nThey've all gone back to what they do best, until they understand you again. Then they'll pick up the jobs you gave them.\n\nSleep ${S.den ? "in the den" : "in the pile"}, howl and hunt until you're ${CFG.deaf} wild again. Until then, only dogs and wolves who are under ${CFG.deaf} too know what you mean.`,
               [["Okay", save]],
             ),
         ],
@@ -4239,7 +4230,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         () =>
           talk(
             "You forgot how to talk to people",
-            `The village won't understand a thing you say, except anybody who's over ${CFG.feral} too. The others have gone back to their own jobs, and the trader won't trade with you. Nobody lets you into their house, either. You can still sleep in your own hut.\n\nEat cooked meals, sit in your chair, sleep in a village hut and don't howl, until you're ${CFG.feral} wild again.`,
+            `The village won't understand a thing you say, except anybody who's over ${CFG.feral} too. The others have gone back to their own jobs, until they understand you again. Then they'll pick up the ones you gave them.\n\nThe trader won't trade with you. Nobody lets you into their house, either. You can still sleep in your own hut.\n\nEat cooked meals, sit in your chair, sleep in a village hut and don't howl, until you're ${CFG.feral} wild again.`,
             [["Okay", save]],
           ),
       ],
@@ -4347,6 +4338,33 @@ export function createGame(canvas, onUi, saveNo = 1) {
           ? `${CFG.wage} copper`
           : `${CFG.pay} cooked meat`,
     untilFed = (b) => `until ${b.human ? low(He(b)) : "it"} eats`,
+    // The real reason somebody isn't getting paid
+    cantPay = (b, job = b.job, side = mySide(b)) => {
+      const raw = !b.human || isKin(b),
+        meat = raw ? "raw meat" : "cooked meat",
+        n = held(side, raw ? "meat" : "cooked"),
+        where = `in the ${side}'s storage`,
+        it = b.human ? him(b) : "it",
+        wants = `${b.human ? low(He(b)) : "it"} wants ${CFG.pay}`;
+      if (S.payCoin && !raw)
+        return `${He(b)} wants ${CFG.wage} copper, and you ${S.copper ? `only have ${S.copper}` : "don't have any"}`;
+      if (n >= CFG.pay && job === "cook")
+        return `There's only ${n} ${meat} ${where}. That's enough to pay ${it}, but not to cook`;
+      return n
+        ? `There's only ${n} ${meat} ${where}, and ${wants}`
+        : `There's no ${meat} ${where} to pay ${it} with`;
+    },
+    // What a job costs, and whether there's enough for it
+    perDay = (b, job) =>
+      `${price(b)} a day${
+        tooHungry(b, job)
+          ? `, but not ${untilFed(b)}`
+          : isPaid(b, job)
+            ? ", paid today"
+            : wage(b, job)
+              ? ""
+              : ", but there isn't enough"
+      }`,
     // Why somebody turns down a job he's trying to give them
     refusal = (b, w, job) => {
       if (tooHungry(b, job))
@@ -4357,9 +4375,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
         hens = guards && w.side === "village";
       if ((hens ? b.hen : b.paid) === S.day) return "";
       if (hens) return S.farm?.hens > 0 ? "" : "No chickens left to pay it";
-      return (guards ? held(w.side, "meat") >= CFG.pay : wage(b, job, w.side))
-        ? ""
-        : `Wants ${price(b)} first, and there isn't enough`;
+      return (guards ? held(w.side, "meat") >= CFG.pay : wage(b, job, w.side)) ? "" : cantPay(b, job, w.side);
     };
   function payFor(b, job) {
     if (tooHungry(b, job)) return false;
@@ -4741,56 +4757,12 @@ export function createGame(canvas, onUi, saveNo = 1) {
     w.vest = on;
     pop(w.x, w.y - 22, on ? "♥" : "brr", on ? "#ff9db0" : "#ffe27a");
   }
-  // ---------- The village pile ----------
-  const HEAPSPOTS = [
-    [-20, -8],
-    [4, -12],
-    [24, -5],
-    [-28, 3],
-    [-6, 0],
-    [16, 5],
-    [-17, 11],
-    [5, 13],
-    [28, 11],
-  ];
-  // Whoever is wild enough sleeps there, the wildest first
-  const heapSpots = () => {
-    const out = {};
-    if (!S.heaps.length) return out;
-    S.people
-      .filter((p) => !retired(p) && p.wild >= CFG.deaf && !woodsy(p) && task(p) !== "guard")
-      .sort((a, b) => b.wild - a.wild)
-      .slice(0, S.heaps.length * CFG.heapRoom)
-      .forEach((p, i) => {
-        const q = S.heaps[(i / CFG.heapRoom) | 0],
-          [x, y] = HEAPSPOTS[i % CFG.heapRoom];
-        out[p.id] = { x: q.x + x, y: q.y + y };
-      });
-    return out;
-  };
-  const piled = (p) => {
-    const at = sky() !== "light" && !p.mv && (outdoors(p) ? wildBed(p) : S.heaps.length && heapSpots()[p.id]);
+  // Somebody asleep on the ground, which is only the ones who live in the forest without a hut
+  const onGround = (p) => {
+    const at = sky() !== "light" && !p.mv && outdoors(p) && wildBed(p);
     return at && Math.hypot(at.x - p.x, at.y - p.y) < 5;
   };
-  function napTalk(p) {
-    S.heapKnown = true;
-    talk(
-      p.name,
-      `${He(p)} has leaves in ${his(p)} hair. ${He(p)} slept on the ground last night, curled up in a ball, and ${low(He(p))} looks great.\n\nThe cook steps over ${him(p)} to get to the fire. Then he stops, and lies down too. Just for a second.`,
-      [
-        [
-          "Lie down with them",
-          () =>
-            talk(
-              "You learned to make a village pile",
-              `It's just like yours, but with people in it. Anybody who's ${CFG.deaf} wild or more will sleep there instead of at home.\n\nPress C, and pick a spot in the village.`,
-              [["Get up", save]],
-            ),
-        ],
-      ],
-    );
-  }
-  // Things he only thinks of because of somebody in the village. One at a time: the bell, then fur clothes, then the pile
+  // Things he only thinks of because of somebody in the village. One at a time: the bell, then fur clothes
   const wearIdea = () =>
       goalsOn() &&
       day() &&
@@ -4804,9 +4776,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
       !S.coinPay &&
       S.sold &&
       S.copper >= CFG.wage &&
-      workers().find((p) => extra(p) && idle1(p)),
-    napIdea = () =>
-      goalsOn() && !S.heapKnown && S.peltKnown && workers().find((p) => p.wild >= CFG.deaf && idle1(p));
+      workers().find((p) => extra(p) && idle1(p));
   // ---------- Inside the huts ----------
   // Every hut he built, and the three houses where the cook, the hunter and the hauler live.
   // { id, x, y, who: whose it is (nobody means it's his), has: what's in each spot }
@@ -5189,7 +5159,7 @@ export function createGame(canvas, onUi, saveNo = 1) {
   // A night in the den adds a few more things
   const wolfHalf = () =>
       sum(S.mine, Object.keys(CFG.wolfHalf)) +
-      ["den", "heap", "wildroom", "pelt", "necklace"].reduce((a, k) => a + (S.mine[k] || 0), 0),
+      ["den", "wildroom", "pelt", "necklace"].reduce((a, k) => a + (S.mine[k] || 0), 0),
     humanHalf = () =>
       sum(S.mine, Object.keys(CFG.humanHalf)) +
       ["room", "hearth", "bunk", "town", "bell", "tameroom", "shirt", "beads", "collar"].reduce(
@@ -6348,7 +6318,6 @@ export function createGame(canvas, onUi, saveNo = 1) {
     [() => goalsOn() && S.dinnerKnown && S.townHowl && !S.bellKnown && fromTown("cook"), bellTalk, true],
     [() => wearIdea(), wearTalk],
     [() => coinIdea(), coinTalk],
-    [() => napIdea(), napTalk, true],
     // The river
     [
       () =>
@@ -7435,6 +7404,12 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       least = was - Math.min(was, q?.keep[groupOf(k)] ? spaceFor(q, k) : 0),
       now = Math.max(least, Math.min(most, Math.round(mine)));
     if (now === was) return;
+    nowHas(q, side, k, now);
+    emit();
+  }
+  // He's carrying this many of something now, and the rest is in this place
+  function nowHas(q, side, k, now) {
+    const was = pocket(k);
     // Hauling is bringing something new, or bringing something over from the other side of the river. What came out of
     // this side's storage doesn't count when it goes back in.
     const ours = S.took[side],
@@ -7467,7 +7442,32 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (now < was) S.got[key(side, k)] = got + was - now;
       else S.got[k] = (S.got[k] || 0) + now - was;
     }
+  }
+  // Trade stacks when there's no room to move them: what he gives, and what he gets, as [what, how many].
+  // Nothing moves unless all of it fits. Returns what's wrong: "no" if this place isn't for what he's giving, and "give"
+  // or "get" if he has to give or get another stack first, like for a log that takes two slots.
+  function swapStacks(give, get) {
+    const side = here(),
+      q = menu === "store" && openPlace(side);
+    if (!q) return "gone";
+    const mine = { ...S.pocket },
+      theirs = { ...q.has },
+      pass = (from, to, all) =>
+        all.every(([k, n]) => {
+          if (!KINDS.includes(k) || !(n > 0) || !(from[k] >= n)) return false;
+          if (!(from[k] -= n)) delete from[k];
+          to[k] = (to[k] || 0) + n;
+          return true;
+        });
+    if (!pass(mine, theirs, give) || !pass(theirs, mine, get)) return "gone";
+    if (give.some(([k]) => !q.keep[groupOf(k)])) return "no";
+    if (usedBy(mine) > Math.max(slots(), filled())) return "give";
+    if (usedBy(theirs) > Math.max(q.size, usedBy(q.has))) return "get";
+    const changed = KINDS.filter((k) => (mine[k] || 0) !== pocket(k));
+    for (const k of changed.sort((a, b) => (mine[a] || 0) - pocket(a) - (mine[b] || 0) + pocket(b)))
+      nowHas(q, side, k, mine[k] || 0);
     emit();
+    return "";
   }
   // One slot at a time: into storage, or into his pockets
   function moveSlot(k, n, put) {
@@ -7643,6 +7643,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
           theirs,
           min: mine - Math.min(mine, space),
           max: mine + Math.min(theirs, fits(k)),
+          goes: !!q?.keep[groupOf(k)],
         };
       }),
       slots: `${filled()} of ${slots()}`,
@@ -8095,7 +8096,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     ...(S.toolsKnown ? knownTools() : []),
     ...(S.bellKnown ? ["bell"] : []),
     ...(S.mailKnown ? ["mailbox"] : []),
-    ...(S.heapKnown ? ["heap"] : []),
     ...(S.roomKnown
       ? [
           ...(S.furKnown ? ["furbed"] : []),
@@ -8228,8 +8228,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       return "Not on the plot";
     if (rocks.some((t) => dist(t, p) < 17 + big)) return "Not on the stones";
     const planted = S.planted.filter((q) => !q.gone);
-    if (S.heaps.some((q) => Math.abs(q.x - p.x) < 40 + big && Math.abs(q.y - p.y) < 26 + big))
-      return "Something's in the way";
     if (blocks().some((o) => !planted.some((q) => q.x === o.x && q.y === o.y) && dist(o, p) < o.r + 22 + big))
       return "Something's in the way";
     const { tree, bush } = under(p);
@@ -8512,7 +8510,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         const w = wolves()[S.beds.indexOf(q)];
         add("bed", flat(q), q, drop("beds", q), { info: w ? `${w.name} sleeps in it` : "" });
       }
-    each("heaps", "heap");
     for (const q of ownChairs().filter(mine))
       add("chair", flat(q), q, () => {
         const left = ownChairs().filter((o) => o !== q);
@@ -8695,9 +8692,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     } else if (site.k === "bell") {
       S.bells.push({ x: site.x, y: site.y });
       told("You built a dinner bell. Ring it after sunset.");
-    } else if (site.k === "heap") {
-      S.heaps.push({ x: site.x, y: site.y });
-      told("You built the village a pile.");
     } else if (site.k === "hut") {
       const side = sideOf(site),
         // The first one in the forest is his own idea, so it's his until he gives it to somebody
@@ -9021,6 +9015,56 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       ? `Learning to ${what} from ${name(o)}`
       : `Waiting for ${o ? name(o) : "somebody"} to teach ${b.human ? him(b) : "it"}`;
   }
+  // They understand him again, so they go back to what he had them doing. If their place is gone or somebody took it, they
+  // look for another one like it. Otherwise they stay with their own job, and it says why.
+  function rejoin(b) {
+    const { job, id } = b.before;
+    if (!WORK.includes(job)) {
+      setJob(b.id, job);
+      return true;
+    }
+    const all = [
+        findWork(id),
+        ...(job === "guard"
+          ? S.posts.map((q) => findWork(`post|${q.id}`))
+          : job === "trade"
+            ? SIDES.map((side) => findWork(`shop|${side}`))
+            : sitesFor(job)),
+      ].filter(Boolean),
+      here1 = findWork(id)?.side || mySide(b),
+      roomy = all.filter((w) => crewOf(w.id, job).filter((o) => o !== b).length < w.jobs[job]),
+      fits1 = roomy.filter((q) => !unfit(b, q, job)),
+      // The same one, then another one on the same side
+      w = fits1.find((q) => q.id === id) || fits1.find((q) => q.side === here1) || fits1[0];
+    if (w) {
+      putTo(b, w.id, job);
+      return true;
+    }
+    if (flooded()) return false; // it's only the river, so they wait
+    b.before = null;
+    const no = roomy.length
+      ? unfit(b, roomy[0], job)
+      : all.length
+        ? "Somebody else has the spot"
+        : "The spot is gone";
+    note(`${b.name} can't go back to ${low(WORKING[job])}: ${low(no)}.`);
+    return false;
+  }
+  function rejoinAll() {
+    // The ones who know how go first, so there's somebody to learn from
+    const all = hands().filter((b) => b.before && !cantHear(b) && !cutOff(b));
+    if (!all.length) return;
+    // Everybody leaves the place they've been filling in at, so nobody is in somebody else's way
+    for (const b of all) if (b.work && b.job === b.work.job) b.work = null;
+    const back = all
+      .sort((a, b) => able(b, b.before.job) - able(a, a.before.job))
+      .filter(rejoin)
+      .map((b, i) => (i ? calledIn(b) : b.name));
+    if (!back.length) return;
+    const some =
+      back.length > 3 ? `${back.length} of them` : back.join(" and ").replace(/ and (?=.* and )/, ", ");
+    note(`${some} went back to the job${back.length > 1 ? "s" : ""} you gave them.`);
+  }
   // A station that's gone, or somebody who got too wild or too tame to work there
   let checked = -9;
   function keepPlaces(now) {
@@ -9029,9 +9073,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     for (const p of S.people) rehome(p);
     for (const w of wolves()) resettle(w);
     keepSpread();
+    rejoinAll();
     for (const b of hands()) {
       // Too far apart to understand each other, so they stop following
       if (b.job === "follow" && cantHear(b) && !(b.id === "hunter" && !S.taught)) {
+        remember(b);
         Object.assign(b, {
           job: ownJob(b) || "rest",
           tr: null,
@@ -12043,11 +12089,18 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   }
   // How much faster everyone learns from him: 1 is normal
   const teaching = () => 1 + CFG.teachBonus * Math.max(0, boy().teach - 1);
-  // Nobody learns to hunt without getting a little wild
+  // Somebody knows how to hunt now. It doesn't change how wild they are. That only happens overnight, a little at a time.
+  // The ones who learned before there was a number start out wild enough for it.
   function hunts(p) {
-    if (p.track < 1 || p.kill < 1 || p.wild >= CFG.hunts) return;
-    p.wild = CFG.hunts;
-    if (S.wildTown) note(`${p.name} learned to hunt, and it made ${him(p)} ${CFG.hunts} wild.`);
+    if (p.track < 1 || p.kill < 1) return;
+    if (!S.wildTown) p.wild = Math.max(p.wild, CFG.hunts);
+    if (p.id === "hunter") return; // he has a scene for it
+    note(
+      `${p.name} can hunt now.` +
+        (mayRoam(p)
+          ? ""
+          : ` ${He(p)} has to be ${CFG.deaf} wild to go without you, and ${low(He(p))}'s at ${Math.round(p.wild)}.`),
+    );
   }
   // Somebody got good enough at something to do it by themselves
   function learned(b, k, was) {
@@ -12082,7 +12135,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         leaveWord("wolfCook", b);
       }
     } else if (b.id === "cook" && b.track >= 1 && b.kill >= 1) {
-      note("The cook can hunt now.");
       leaveWord("laugh", b);
     }
   }
@@ -13762,15 +13814,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         !kill &&
         !(p.out && job === "hunt" && (spare(p) > 0 || chase || (fetched() && !isKin(p))));
     if (!kill) p.cut = 0;
-    // At night, the wild ones go to the pile, and everybody else goes in
+    // At night, everybody goes in
     const inn = !day && S.cozyTown && !outdoors(p) && bedroom(p),
       drop = (k) =>
         side1 === "forest"
           ? errandSpot(p, "store", k, side1)
           : { x: STORE.x + 8 - (at % 4) * 8, y: STORE.y + 15 + (at >> 2) * 8 };
-    let t =
-        (!day && heapSpots()[p.id]) ||
-        (inn ? doorOf(inn) : p.id === "man" && saving(p) ? { x: MAN.x, y: MAN.y + 12 } : homeOf(p)),
+    let t = inn ? doorOf(inn) : p.id === "man" && saving(p) ? { x: MAN.x, y: MAN.y + 12 } : homeOf(p),
       stop = p.id === "man" && !bedtime(p) ? 12 : 2, // close enough to sit down
       quick = 1,
       then = null; // what to do on arriving
@@ -13886,7 +13936,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       else if (q && day && job === "trade" && payFor(p, job)) {
         t = backOf(tradeSide(p), p);
         then = () => (p.f = 1);
-      } else if (!day) t = heapSpots()[p.id] || t;
+      }
     } else if (chase) {
       t = chase;
       stop = 12;
@@ -14208,18 +14258,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         f: () => goIn(inn),
       };
     }
-    // After dark there are people lying all over it, and sleeping comes before waking them up
-    const heap =
-        !me.mv &&
-        !working &&
-        !wreck &&
-        !S.sites.some((q) => dist(q, me) < 30) &&
-        S.heaps.find((q) => Math.hypot(q.x - me.x, (q.y - me.y) * 1.5) < 44),
-      sleepHere = {
-        l: "Sleep in the pile",
-        f: () => sleepTalk({ x: heap?.x, y: heap?.y, heap: true, has: {} }),
-      };
-    if (S.stage === "play" && heap && sky() !== "light") return sleepHere;
     // Whoever is closest, or the town fire
     const free = (p) => (p.mv || inBed(p) || p.out || p.with || p.load || p.mate ? 999 : dist(me, p)),
       near = [
@@ -14311,7 +14349,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const pile = S.stores.filter((q) => !q.up).sort((a, b) => dist(a, me) - dist(b, me))[0];
     if (pile && dist(pile, me) < 32)
       return { l: `Open the ${pile.shed ? "storehouse" : "stockpile"}`, f: () => openStore(pile.id) };
-    if (heap) return sleepHere;
     for (const [side, q] of Object.entries(S.signs))
       if (q && dist(q, me) < 26) return { l: "Read the sign", f: () => signTalk(side) };
     if (S.tradeKnown)
@@ -14753,6 +14790,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     const b = by(id) || person(id);
     if (b && job === "work") return backToWork(b);
     if (b && cantHear(b)) return toast(`${nameOf(b)} doesn't understand you.`);
+    if (b) b.before = null;
     // Hunting is the one job that doesn't need a station, so they leave the one they had
     if (b && job === "solo") {
       if (b.mat) dropMat(b);
@@ -14862,23 +14900,15 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       left = nap || !goalsOn() ? [] : today().mine.filter((x) => !x.done && !x.tonight);
     talk(
       (nap ? "Sleep until dark?" : "Sleep until morning?") +
-        (hut?.camp
-          ? " By the fire?"
-          : hut?.heap
-            ? " In the village pile?"
-            : hut && hut !== DOOR
-              ? " In here?"
-              : ""),
+        (hut?.camp ? " By the fire?" : hut && hut !== DOOR ? " In here?" : ""),
       hut && !nap
         ? hut === DOOR
           ? `It's warm, and somebody's tail is in your mouth.\n\nIt's +${CFG.wolfHalf.pile + CFG.denHalf.den} wildness for the pack, and up to −${CFG.denHalf.room + CFG.denHalf.hearth + CFG.denHalf.bunk} wildness for the roof, a fire and your own bed.`
-          : hut.heap
-            ? `Somebody's elbow is in your ear. Somebody else is snoring. It's just like home, but with fewer tails.\n\nIt's +${CFG.heapHalf} wildness.`
-            : hut.camp
-              ? `The ground is hard, but it's warm here. The cook moves over a little.\n\nIt's −${CFG.humanHalf.fire} wildness.`
-              : inForest(hut)
-                ? `It's warm, and nobody's tail is in your mouth. The wolves will wonder where you are.\n\nIt's +${CFG.woodsHalf} and −${CFG.woodsHalf}, so the hut itself won't change your wildness.${roomNote(hut)}`
-                : `Nobody snores. Nobody kicks. It's so quiet that you can hear yourself think in words.\n\nIt's −${CFG.humanHalf.fire + CFG.townHalf} wildness.${roomNote(hut)}${hut.mine ? "" : "\n\nNobody lives here yet."}`
+          : hut.camp
+            ? `The ground is hard, but it's warm here. The cook moves over a little.\n\nIt's −${CFG.humanHalf.fire} wildness.`
+            : inForest(hut)
+              ? `It's warm, and nobody's tail is in your mouth. The wolves will wonder where you are.\n\nIt's +${CFG.woodsHalf} and −${CFG.woodsHalf}, so the hut itself won't change your wildness.${roomNote(hut)}`
+              : `Nobody snores. Nobody kicks. It's so quiet that you can hear yourself think in words.\n\nIt's −${CFG.humanHalf.fire + CFG.townHalf} wildness.${roomNote(hut)}${hut.mine ? "" : "\n\nNobody lives here yet."}`
         : left.length
           ? "Still on today's list: " + left.map((x) => low(x.label)).join(", ") + "."
           : "",
@@ -15014,9 +15044,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             S.den
               ? { label: "Sleep in the den", tonight: true, one: "sleep", worth: a.pile + CFG.denHalf.den }
               : { label: "Sleep in the pile", tonight: true, one: "sleep", worth: a.pile },
-            ...(S.heaps.length
-              ? [{ label: "Sleep in the village pile", tonight: true, one: "sleep", worth: CFG.heapHalf }]
-              : []),
             {
               label: "Eat like a person: 1 cooked meat",
               human: true,
@@ -16214,10 +16241,9 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       flame = !!nearFire(),
       lit = flame || lamp,
       inDen = slept && inside === DOOR,
-      inHeap = slept && !!inside?.heap, // with the villagers
-      indoors = slept && !!inside && !inDen && !inHeap,
+      indoors = slept && !!inside && !inDen,
       woods = indoors && inForest(inside), // a hut on the wolves' side
-      inPile = slept && !indoors && !inHeap, // the den counts too: the whole pile is in there
+      inPile = slept && !indoors, // the den counts too: the whole pile is in there
       d = CFG.denHalf,
       spots = S.den ? denSpots() : {},
       c = CFG.wolfComfort,
@@ -16255,12 +16281,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       meal: yes(ateMeal(), a.meal),
       pile: inPile ? a.pile : woods ? CFG.woodsHalf : 0,
       den: yes(inDen, d.den),
-      heap: yes(inHeap, CFG.heapHalf),
       howl: yes(S.howled, a.howl),
       hunt: yes(boy().worked, a.hunt),
       cooked: yes(S.comfort && S.eaten.cooked, b.cooked),
       fire: yes(
-        S.fireKnown && S.comfort && (indoors || (!inDen && !inHeap && S.fireWarm && (slept ? lit : sitting))),
+        S.fireKnown && S.comfort && (indoors || (!inDen && S.fireWarm && (slept ? lit : sitting))),
         woods ? CFG.woodsHalf : b.fire,
       ),
       town: yes(S.comfort && indoors && !woods && !inside.camp, CFG.townHalf),
@@ -16275,7 +16300,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       awake: yes(!slept, CFG.awake),
       ...worn(),
     };
-    S.slept = inHeap ? "heap" : inDen ? "den" : woods ? "hut" : indoors ? "town" : inPile ? "pile" : null;
+    S.slept = inDen ? "den" : woods ? "hut" : indoors ? "town" : inPile ? "pile" : null;
     // One night on his own in the forest, and they come looking for him
     if (woods && !S.denKnown && !deaf()) S.denAsk = true;
     const left = S.den && pack.find((w) => !wildHome(w) && !spots[w.id]);
@@ -16292,7 +16317,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         (p) =>
           !p.hungry && !woodsy(p) && (!S.dinnerKnown || called()) && S.townCarrot > 0 && !!S.townCarrot--,
       ),
-      heaped = heapSpots(),
       vc = CFG.villageComfort,
       guarded = [...pack, ...S.kin].some((w) => w.hen === S.day),
       came = [];
@@ -16313,11 +16337,10 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         shirt: yes(p.shirt, vc.shirt),
         necklace: yes(p.neck === "necklace", vc.necklace),
         beads: yes(p.neck === "beads", vc.beads),
-        heap: yes(heaped[p.id], vc.heap),
         talk: yes(p.talked, vc.talk),
         ...fromShop(p),
         ...workedWith(p),
-        ...(heaped[p.id] ? {} : roomFor(bedroom(p))),
+        ...roomFor(bedroom(p)),
       };
     });
     const more = goalsOn() && shareFood();
@@ -16539,7 +16562,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     if (slept) {
       for (const x of S.beings) x.tr = null;
       prey = [];
-      const at = inside && { x: inside.x, y: inside === DOOR ? DOOR.y : inside.y + (inside.heap ? 26 : 12) };
+      const at = inside && { x: inside.x, y: inside === DOOR ? DOOR.y : inside.y + 12 };
       home();
       S.kin.forEach(kinHome);
       if (at) Object.assign(boy(), at);
@@ -16727,7 +16750,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   const WOLF_WHY = {
     meal: "ate",
     pile: "pile",
-    heap: "village pile",
     den: "den",
     howl: "howled",
     hunt: "hunt", // his own
@@ -16779,7 +16801,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     shirt: "human clothes",
     necklace: "bone necklace",
     beads: "village necklace",
-    heap: "village pile",
     talk: "talked with you",
     wildgoods: "bought something from the forest",
     tamegoods: "bought something from the village",
@@ -16824,7 +16845,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       CFG.wolfHalf.pile,
     ],
     ...(S.mine.den ? [["Slept in the den", S.mine.den, CFG.denHalf.den]] : []),
-    ...(S.mine.heap ? [["Slept in the village pile", S.mine.heap, CFG.heapHalf]] : []),
     ["Howled", S.mine.howl, CFG.wolfHalf.howl],
     ["Tracked or hunted", S.mine.hunt, CFG.wolfHalf.hunt],
     ...["pelt", "necklace"].filter((k) => S.mine[k]).map((k) => [`Wore ${WORN[k][0]}`, S.mine[k], S.mine[k]]),
@@ -17853,11 +17873,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         "A place of your own",
         `${freeHuts().length ? "There's an empty hut in the village. Go" : "Build a hut in the village, then go"} to its door, and pick yourself. You can go inside and put a bed in it.`,
       );
-    if (S.heapKnown && !S.heaps.length && !building("heap"))
-      side(
-        "A pile for the people",
-        `Press C, and pick a spot in the village. You have ${needs("heap")}. It needs a lot of room, so you might have to chop some trees, or buy more land at the sign on the far right.`,
-      );
     if (goalsOn() && S.sold && !S.coinPay && workers().some((p) => extra(p)))
       side(
         "Pay somebody in copper",
@@ -18132,7 +18147,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     };
   const SHELF = Object.fromEntries(
     Object.entries({
-      "Homes and beds": "den bed heap hut chair fire lamp".split(" "),
+      "Homes and beds": "den bed hut chair fire lamp".split(" "),
       [IN_HUT]: "furbed woodbed tree table sculpture".split(" "),
       [IN_DEN]: ["floor", "bunk"],
       Growing: ["patch", "post"],
@@ -18406,7 +18421,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             : tooHungry(b)
               ? "Too hungry to run the shop"
               : extra(b) && !isPaid(b) && !wage(b, "trade")
-                ? `Wants ${price(b)} first`
+                ? cantPay(b)
                 : seller(tradeSide(b)) === b
                   ? `Running the ${tradeSide(b) === "village" ? "shop" : "trading hut"}. ${soldAt(tradeSide(b))} of ${mostAt(b)} customers today`
                   : "On the way to the shop";
@@ -18446,7 +18461,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         broke = tooHungry(b)
           ? "Too hungry for extra work. "
           : extra(b) && !isPaid(b) && !wage(b, b.job)
-            ? `Wants ${price(b)} first. `
+            ? `${cantPay(b)}. `
             : "",
         away = {
           hunt: pal(b) ? `Hunting with ${low(pal(b).name)}` : "Hunting in the forest",
@@ -18454,7 +18469,11 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         }[job],
         mine = mySide(b),
         rest = abedAt(b);
-      if (job === "hunt" && !mayRoam(b)) return `Too tame to hunt. ${He(b)} has to be ${CFG.deaf} wild`;
+      // Hunting could be the job he gave them, or what they'd do instead of the one they aren't getting paid for
+      if (job === "hunt" && !mayRoam(b))
+        return broke
+          ? `${broke}${He(b)}'s too tame to hunt instead`
+          : `Too tame to hunt. ${He(b)} has to be ${CFG.deaf} wild`;
       if (b.id === "hunter" && !S.taught && job === "scav") return day() ? "Picking berries" : "At home";
       if (b.id === "cook" && showing())
         return S.shed ? "Holding the storehouse door open" : "Holding a big leaf";
@@ -18534,7 +18553,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
             : mayGuard(b)
               ? forHens(b)
                 ? "No chickens left to pay it"
-                : `Wants ${price(b)} from storage first`
+                : cantPay(b)
               : "The farmer won't let it in without a collar"
           : b.job === "scav" && !mySides(b).some(canStore)
             ? tooTame(b) || S.stores.some((q) => sideOf(q) === "forest")
@@ -18551,7 +18570,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                     : b.job === "cook" && !fireOf(mySide(b))
                       ? "No fire to cook on"
                       : light && extra(b) && !isPaid(b) && !wage(b, b.job)
-                        ? `Wants ${price(b)} from storage first`
+                        ? cantPay(b)
                         : b.job === "cook" && light && job !== "cook"
                           ? held(mySide(b), "meat")
                             ? "Nobody brings it any raw meat"
@@ -18628,7 +18647,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       if (!WORK.includes(job)) return "";
       if (!extra(b, job)) return "free";
       if (job === "guard" && forHens(b)) return "1 chicken a night";
-      return `${price(b)} a day${tooHungry(b, job) ? `, but not ${untilFed(b)}` : isPaid(b, job) ? ", paid today" : ""}`;
+      return perDay(b, job);
     };
   // Every skill somebody has at least started on: [the skill, its number, learned or not, is it their job right now]
   const emblems = (b) =>
@@ -18679,9 +18698,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                   [
                     "solo",
                     "Hunt",
-                    !extra(b, "hunt")
-                      ? "free"
-                      : `${price(b)} a day${isPaid(b, "hunt") ? ", paid today" : ""}`,
+                    extra(b, "hunt") ? perDay(b, "hunt") : "free",
                     (b.human ? mayRoam(b) : !tooTame(b))
                       ? flooded() && sideOf(b) === "village"
                         ? "Once the water goes down"
@@ -18838,7 +18855,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
                   ...(b.last.shirt ? { shirt: "Wore human clothes" } : {}),
                   ...(b.last.necklace ? { necklace: "Wore a bone necklace" } : {}),
                   ...(b.last.beads ? { beads: "Wore a village necklace" } : {}),
-                  ...(b.last.heap ? { heap: "Slept in the village pile" } : {}),
                   ...(b.last.wildgoods ? { wildgoods: "Bought something from the forest" } : {}),
                   ...(b.last.tamegoods ? { tamegoods: "Bought something from the village" } : {}),
                   ...(b.last.wildwork ? { wildwork: "Worked with a wolf" } : {}),
@@ -19064,13 +19080,13 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       lost: !deaf()
         ? ""
         : wolves().every(cantHear)
-          ? "The wolves don't understand you anymore, so they've all gone back to what they do best."
-          : `Only the wolves who are under ${CFG.deaf} wild still understand you. The rest have gone back to what they do best.`,
+          ? "The wolves don't understand you anymore, so they've all gone back to what they do best. They'll pick up the jobs you gave them once they understand you again."
+          : `Only the wolves who are under ${CFG.deaf} wild still understand you. The rest have gone back to what they do best. They'll pick up the jobs you gave them once they understand you again.`,
       noise: !feral()
         ? ""
         : workers().every(cantHear)
-          ? "The village doesn't understand you anymore, so they've all gone back to what they do best."
-          : `Only the people who are over ${CFG.feral} wild still understand you. The rest have gone back to what they do best.`,
+          ? "The village doesn't understand you anymore, so they've all gone back to what they do best. They'll pick up the jobs you gave them once they understand you again."
+          : `Only the people who are over ${CFG.feral} wild still understand you. The rest have gone back to what they do best. They'll pick up the jobs you gave them once they understand you again.`,
     };
   }
   // On a touch screen there are no keys, so the words name the buttons instead
@@ -19622,7 +19638,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         ...S.patches.map((q) => [q, 27, 20]),
         ...S.spots.map((q) => [q, 25, 16]),
         ...S.huts.map((q) => [q, 24, 12]),
-        ...[...S.stores, ...S.heaps, S.stall, S.stand, S.den && { x: DEN.x, y: DEN.y }]
+        ...[...S.stores, S.stall, S.stand, S.den && { x: DEN.x, y: DEN.y }]
           .filter((q) => q && !q.up)
           .map((q) => [q, q.x === DEN.x ? 58 : 25, 18]),
         ...[
@@ -20427,12 +20443,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       table: TABLE,
       sculpture: SCULPTURE,
     }[kind];
-    if (kind === "heap") {
-      g.globalAlpha = 0.3 + 0.7 * Math.min(1, done);
-      drawHeap(wx, wy);
-      g.globalAlpha = 1;
-      return drawBar(wx, wy, 26, done);
-    }
     if (kind === "patch") {
       drawPatch(
         { x: wx, y: wy },
@@ -20540,7 +20550,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     g.globalAlpha = 0.75;
     if (im) spr(im, placing.x, placing.y);
     else if (placing.k === "stock") drawStore(placing.x, placing.y, 0.99);
-    else if (placing.k === "heap") drawHeap(placing.x, placing.y);
     else if (placing.k === "spot") drawSpot(placing);
     else if (placing.k === "loom") drawLoom(placing);
     else if (placing.k === "patch") drawPatch(placing, Array(CFG.patch).fill(0));
@@ -20612,7 +20621,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       look = lookOf(p),
       tired =
         (p.id === "hauler" && S.haulOff === S.day && !p.mv && !p.mate) || !awake(p) || (p.mate && p.lie);
-    if (piled(p)) return drawAsleep(p);
+    if (onGround(p)) return drawAsleep(p);
     if (tired) {
       // Flat on his back, on top of everything he owns
       const im = look.s[POSE.blink];
@@ -20655,7 +20664,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
   function drawBoy(b) {
     const q = strideOf(b, "boy"),
       me = lookOf({ ...b, id: "boy" }, !!S.bag);
-    if (rocking || (lying && inside && !inside.heap && !down && !hutIn)) return;
+    if (rocking || (lying && inside && !down && !hutIn)) return;
     if (lying) {
       const im = lookOf({ ...b, id: "boy" }, false).s[POSE.blink];
       shadow(b.x - cam.x, b.y - cam.y + 2, 20, 7);
@@ -20995,25 +21004,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     g.drawImage(im, -8, -(im.width >> 1));
     g.restore();
     drawSnore(p.x - 10, p.y + 6);
-  }
-  function drawHeap(wx, wy) {
-    const x = Math.round(wx - cam.x),
-      y = Math.round(wy - cam.y);
-    g.fillStyle = "#0c201a44";
-    g.beginPath();
-    g.ellipse(x, y + 4, 46, 24, 0, 0, 6.3);
-    g.fill();
-    for (const [a, b] of [
-      [-22, -9],
-      [4, -13],
-      [25, -6],
-      [-29, 3],
-      [-4, 0],
-      [22, 6],
-      [-17, 12],
-      [7, 14],
-    ])
-      g.drawImage(BED, x + a - (BED.width >> 1), y + b - (BED.height >> 1));
   }
   // ---------- The weaving shop ----------
   // A towel, a blanket or a shirt, in its own colors
@@ -21552,7 +21542,6 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
         drawSpot(q, sewing?.at === q || hands().some((b) => b.mat && dist(b, q) < 9));
     // Standing next to a guard post shows what it protects
     for (const q of S.posts) if (dist(q, me) < 40) drawReach(q);
-    for (const q of S.heaps) drawHeap(q.x, q.y);
     // The little beds, under everybody
     for (const p of S.den ? [] : S.beds)
       g.drawImage(BED, Math.round(p.x - cam.x - BED.width / 2), Math.round(p.y - cam.y - BED.height + 5));
@@ -22677,6 +22666,25 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       delete b.seen;
     }
     for (const k of ["chats", "coins", "moved"]) delete S[k];
+    // There used to be a pile in the village that took everybody 30 wild or more out of their own huts. What it was made
+    // of is on the ground where it was.
+    const wasPile = [
+      ...(saved.heaps || []).map((q) => ({ ...q, has: { fur: 9, branch: 10 } })),
+      ...S.sites.filter((q) => q.k === "heap"),
+    ];
+    S.sites = S.sites.filter((q) => q.k !== "heap");
+    wasPile.forEach((q, i) => {
+      const has = Object.fromEntries(Object.entries(q.has || {}).filter(([, n]) => n > 0));
+      if (Object.keys(has).length) S.piles.push({ id: `heap-${S.day}-${i}`, x: q.x, y: q.y, has });
+    });
+    if (saved.heaps?.length)
+      S.history.push([
+        S.day,
+        "The village pile is gone. Its fur and branches are on the ground where it was.",
+      ]);
+    for (const k of ["heaps", "heapKnown"]) delete S[k];
+    for (const p of S.people) if (p.last) delete p.last.heap;
+    if (S.mine) delete S.mine.heap;
     // Before guard posts. Whoever was guarding gets one where they stood, so nobody's carrots are suddenly alone.
     if (!saved.posts)
       for (const b of [...S.beings, ...S.people]) {
@@ -23033,8 +23041,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
       return hutIn;
     },
     abodes,
-    heapSpots,
-    piled,
+    onGround,
     HUTROOM,
     DOOR,
     ROOM,
@@ -23123,6 +23130,7 @@ ${p ? "The old man watches the door close" : hut ? "The old man looks at the ten
     askFor,
     takeMade,
     moveSlot,
+    swapStacks,
     move: moveThing,
     keep: setKeep,
     lookIn,

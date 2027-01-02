@@ -241,6 +241,12 @@ const FLATCSS = `
 .cu-root .cu-step .cu-on{color:var(--cu-night)}
 .cu-root .cu-swaps>.cu-step{flex-basis:132px;margin-right:calc(100% - 132px)}
 .cu-root .cu-swap .cu-pocket button:not(:disabled):active{transform:scale(.92)}
+.cu-root .cu-swap .cu-pocket button{border:0}
+.cu-root.cu-root .cu-swap .cu-pocket button.cu-could{box-shadow:inset 0 0 0 2px #ffe27a99}
+.cu-root.cu-root .cu-swap .cu-pocket button.cu-could:hover{box-shadow:inset 0 0 0 3px #ffe27a}
+.cu-root.cu-root .cu-swap .cu-pocket button.cu-picked{background:#4a4115;box-shadow:inset 0 0 0 3px #ffe27a}
+.cu-root .cu-swap .cu-pocket em{position:absolute;z-index:2;left:50%;top:-9px;transform:translateX(-50%);padding:0 5px;background:#ffe27a;color:#1d1a08;font-size:12px;font-style:normal;font-weight:700;line-height:16px;white-space:nowrap;pointer-events:none}
+.cu-root .cu-swaps>.cu-ask{flex-basis:100%;margin:0;color:#ffe27a;font-size:15px;line-height:1.35}
 .cu-root .cu-sort{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px}
 .cu-root .cu-sort span{color:var(--cu-soft);margin-right:4px}
 .cu-root .cu-sort button{min-height:40px;padding:2px 12px;border:2px solid var(--cu-line);background:#0f211c;line-height:1.1}
@@ -1255,12 +1261,13 @@ function OneOrStack({ one, onChange }) {
     </button>
   );
 }
-function Slots({ label, slots, off, onPick, tall, one }) {
+// picked: the slots that are about to be swapped. could: the ones they could be swapped for.
+function Slots({ label, slots, off, onPick, tall, one, full, picked = [], could }) {
   // Holding a slot down keeps moving one at a time, and gets faster
-  const now = useRef({ slots, onPick }),
+  const now = useRef({ slots, onPick, full }),
     held = useRef({});
   useEffect(() => {
-    now.current = { slots, onPick };
+    now.current = { slots, onPick, full };
   });
   const letGo = () => clearTimeout(held.current.timer);
   // The slot could be empty by the time he lets go, so this listens everywhere
@@ -1280,7 +1287,7 @@ function Slots({ label, slots, off, onPick, tall, one }) {
       const h = held.current,
         had = now.current.slots.reduce((a, o) => a + (o?.[0] === k ? o[2] || 0 : 0), 0);
       // It ran out, or there's no more room for it
-      if (!had || (had === h.had && ++h.same > 3)) return;
+      if (!had || now.current.full?.(k) || (had === h.had && ++h.same > 3)) return;
       if (had !== h.had) {
         Object.assign(h, { had, same: 0, moved: h.moved + 1 });
         now.current.onPick(k, 1);
@@ -1289,11 +1296,11 @@ function Slots({ label, slots, off, onPick, tall, one }) {
     };
     held.current.timer = setTimeout(again, 320);
   };
-  const click = (e, s) => {
+  const click = (e, s, i) => {
     letGo();
     if (held.current.moved) return void (held.current.moved = 0);
     // Shift does the other one
-    onPick(s[0], one !== e.shiftKey ? 1 : s[2]);
+    onPick(s[0], one !== e.shiftKey ? 1 : s[2], i);
   };
   return (
     <div className="cu-swap" style={tall && { flexDirection: "column", alignItems: "flex-start" }}>
@@ -1309,16 +1316,19 @@ function Slots({ label, slots, off, onPick, tall, one }) {
             key={i}
             disabled={!s || off}
             title={s?.[1]}
+            className={picked.includes(i) ? "cu-picked" : s && could?.(s[0]) ? "cu-could" : undefined}
+            aria-pressed={picked.includes(i) || undefined}
             style={{ touchAction: "manipulation", WebkitTouchCallout: "none", userSelect: "none" }}
             onPointerDown={(e) => !e.button && hold(s[0])}
             onPointerUp={letGo}
             onPointerLeave={letGo}
             onPointerCancel={letGo}
             onContextMenu={(e) => one && e.preventDefault()}
-            onClick={(e) => click(e, s)}
+            onClick={(e) => click(e, s, i)}
           >
             {s && <img src={ICONS[s[0]]} alt={s[1]} />}
             {s?.[2] > 0 && <b>{s[2]}</b>}
+            {picked[0] === i && could === undefined && <em>Swap?</em>}
           </button>
         ))}
       </div>
@@ -2236,9 +2246,86 @@ function CraftMenu({ menu, act, onMake, onAsk, onTakeApart, onWreck, onClose }) 
 }
 
 // What's in storage on this side of the river: one page for each stockpile, with its own things in it
-function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onUpgrade, onOpen, onClose }) {
+function Store({ menu, act, onMove, onSlot, onSwap, onAll, onKeep, onUnbuild, onUpgrade, onOpen, onClose }) {
   const box = useRef(null);
   const [one, setOne] = useOne();
+  // When there's no room for a stack, he can swap it for one on the other side. what is that stack, his is whether it's
+  // one of his, and others is what he wants to swap it for, which is only more than one when a log needs two slots.
+  const [swap, setSwap] = useState(null),
+    [said, setSaid] = useState(null), // [which one it's about, what it says]
+    side = (his) => (his ? menu.pocket : menu.boxes),
+    there = (his, [i, id, n]) => side(his)[i]?.[0] === id && side(his)[i][2] === n;
+  const row = (id) => menu.rows.find((x) => x.id === id),
+    stuck = (his, id) => (his ? row(id)?.min >= row(id)?.mine : row(id)?.max <= row(id)?.mine);
+  // It's off as soon as anything about it isn't true anymore
+  const on =
+    swap &&
+    swap.open === menu.open &&
+    there(swap.his, swap.what) &&
+    stuck(swap.his, swap.what[1]) &&
+    side(!swap.his).some(Boolean) &&
+    swap.others.every((o) => there(!swap.his, o))
+      ? swap
+      : null;
+  if (swap && !on) setSwap(null);
+  // Both halves of a log light up
+  const lit = (his, all) =>
+    all.flatMap(([i]) => {
+      const out = [i];
+      while (side(his)[i + 1]?.[2] === 0) out.push(++i);
+      return out;
+    });
+  const pick = (his, id, n, i) => {
+    setSaid(null);
+    // Holding one down only moves things
+    if (i === undefined) return onSlot(id, n, his);
+    while (i && !side(his)[i][2]) i--;
+    const what = [i, id, side(his)[i][2]];
+    if (on && on.his === his && on.what[0] === i) return setSwap(null);
+    if (on && on.his !== his) {
+      const again = on.others.some((o) => o[0] === i),
+        others = again ? on.others.filter((o) => o[0] !== i) : [...on.others, what];
+      if (again) return setSwap({ ...on, others });
+      const plain = (all) => all.map(([, k, m]) => [k, m]),
+        no = his ? onSwap(plain(others), plain([on.what])) : onSwap(plain([on.what]), plain(others));
+      if (no === "no") return setSaid([menu.open, `${menu.name} isn't for ${row(id).name.toLowerCase()}. `]);
+      if (no !== "give" && no !== "get") return setSwap(null);
+      // It's the log that needs another stack, so if that was the second thing he picked, it goes first now
+      return setSwap(
+        on.his === (no === "give") && others.length === 1
+          ? { ...on, his, what, others: [on.what] }
+          : { ...on, others },
+      );
+    }
+    if (!row(id)) return;
+    if (!stuck(his, id)) {
+      setSwap(null);
+      return onSlot(id, n || 1, his);
+    }
+    setSwap(null);
+    if (!side(!his).some(Boolean)) return;
+    if (his && !row(id).goes)
+      return setSaid([
+        menu.open,
+        `${menu.name} isn't for ${row(id).name.toLowerCase()}. You can change that below.`,
+      ]);
+    setSwap({ open: menu.open, his, what, others: [] });
+  };
+  const about = said?.[0] === menu.open ? said[1] : "",
+    ask = !on
+      ? about
+      : on.others.length
+        ? `${[on.what, ...on.others].some((o) => o[1] === "log") ? "A log takes up 2 slots" : "That isn't enough room"}. Pick one more ${on.his ? "from in here" : "of yours"}.`
+        : `${about || "There's no room for it. "}Pick ${on.his ? "something in here" : "one of yours"} to swap it for, or pick it again to cancel.`;
+  const slotsOf = (his) => ({
+    tall: true,
+    one,
+    slots: side(his),
+    onPick: (id, n, i) => pick(his, id, n, i),
+    full: (id) => !!on || stuck(his, id),
+    picked: !on ? [] : lit(his, on.his === his ? [on.what] : on.others),
+    could: on && on.his !== his ? (id) => !his || !!row(id)?.goes : undefined,
+  });
   useEffect(() => {
     const find = (q) => box.current?.querySelector(q);
     (find(".cu-slider") || find("button"))?.focus({ preventScroll: true });
@@ -2280,14 +2367,13 @@ function Store({ menu, act, onMove, onSlot, onAll, onKeep, onUnbuild, onUpgrade,
       </div>
       <div className="cu-swaps" style={{ marginBottom: 12, position: "relative" }}>
         {menu.rows.length > 0 && <OneOrStack one={one} onChange={setOne} />}
-        <Slots
-          tall
-          one={one}
-          label="In here"
-          slots={menu.boxes}
-          onPick={(id, n) => onSlot(id, n || 1, false)}
-        />
-        <Slots tall one={one} label="You" slots={menu.pocket} onPick={(id, n) => onSlot(id, n || 1, true)} />
+        <Slots label="In here" {...slotsOf(false)} />
+        <Slots label="You" {...slotsOf(true)} />
+        {ask && (
+          <p className="cu-ask" role="status">
+            {ask}
+          </p>
+        )}
       </div>
       {menu.crew && <Crew key={menu.crew.id} crew={menu.crew} act={act} fold />}
       {menu.rows.length === 0 && <p>It's empty, and you aren't carrying anything.</p>}
@@ -2803,6 +2889,7 @@ export default function ChasingUtopia() {
             menu={ui.menu}
             onMove={(id, n) => game.current?.move(id, n)}
             onSlot={(id, n, put) => game.current?.moveSlot(id, n, put)}
+            onSwap={(give, get) => game.current?.swapStacks(give, get)}
             onAll={(put) => game.current?.moveAll(put)}
             onKeep={(id, group) => game.current?.keep(id, group)}
             onUnbuild={(id) => game.current?.unbuild(id)}
